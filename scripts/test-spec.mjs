@@ -331,6 +331,72 @@ check('5.0-М', 'мутанти 5.1, 5.2, 5.3 є й посилаються на 
   }
 });
 
+// ---------- Фаза 6 (завдання 6.0): гонки, шляхи доступу й мутанти посилаються на наявні критерії ----------
+
+const phase6 = read('docs/spec/phase-6.md');
+// Номери критеріїв історії P6.N: «1. …» у розділі «### P6.N».
+const known6 = new Set(
+  [1, 2, 3, 4].flatMap((n) => (section(phase6, `### P6.${n} `).match(/^\d+(?=\. )/gm) ?? []).map((x) => `P6.${n}.${x}`)),
+);
+// Будь-яка історія P6.N: посилання на неіснуючу (P6.9.4) має червоніти, а не зникати з перевірки.
+const refs6 = (text) => text.match(/P6\.\d+\.\d+/g) ?? [];
+const rowsWithCriteria = (rows, idRe, min, what) => {
+  assert(rows.length >= min, `${what}: рядків ${rows.length} < ${min}`);
+  for (const row of rows) {
+    const id = row[0];
+    assert(idRe.test(id), `${what}: рядок без id: «${id}»`);
+    const r = refs6(row[row.length - 1]);
+    assert(r.length > 0, `${id}: немає критерію`);
+    for (const x of r) assert(known6.has(x), `${id}: критерію ${x} немає`);
+  }
+};
+
+check('6.0-Г', 'кожна гонка розділу 11 має поведінку й наявний критерій', () => {
+  const rows = tableRows(section(phase6, '## 11. '));
+  rowsWithCriteria(rows, /^Г\d+$/, 3, 'гонки');
+  for (const [id, , behaviour] of rows) assert(behaviour && behaviour.length > 10, `${id}: немає поведінки`);
+  // Три гонки з промпту 6.0: один код двома, код + новий, дата посеред таймера.
+  const text = rows.map((r) => r[1]).join(' ');
+  for (const w of ['один код', 'генерує новий', 'таймером']) assert(text.includes(w), `немає гонки «${w}»`);
+});
+
+check('6.0-Ш', 'кожен шлях доступу має читача й наявний критерій; читачі R1–R4 перелічено', () => {
+  const rows = tableRows(section(phase6, '### Шляхи доступу'));
+  rowsWithCriteria(rows, /^Ш\d+$/, 8, 'шляхи');
+  const sec = section(phase6, '## 5. ');
+  for (const f of ['src/app.ts', 'src/cron.ts', 'src/reminders.ts', 'src/rest/timer-do.ts']) assert(sec.includes(f), `читача ${f} не перелічено`);
+  for (const w of ['вебхук', 'крон', 'недільний', 'alarm', 'ші']) assert(rows.some((r) => r[1].toLowerCase().includes(w)), `немає шляху «${w}»`);
+});
+
+check('6.0-М', 'мутанти 6.1 є й посилаються на наявні критерії', () => {
+  const line = section(phase6, '## 14. ').split('\n').find((l) => l.startsWith('**6.1:**'));
+  assert(line, 'немає мутантів 6.1');
+  const r = refs6(line);
+  assert(r.length >= 15, `посилань ${r.length} < 15`);
+  for (const x of r) assert(known6.has(x), `критерію ${x} немає`);
+});
+
+check('6.0-Д', 'межа дати = 2027-01-01 00:00 Київ; таблиця грошей для 10, 20, 50 гостей', () => {
+  const ms = Date.UTC(2026, 11, 31, 22, 0, 0);
+  assert(phase6.includes(String(ms)), `немає ${ms}`);
+  const kyiv = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+  assert(kyiv === '2027-01-01, 00:00', `межа в Києві — ${kyiv}`);
+  // Гроші — у зрізі phase-6-ops.md (рев'ю 6.0: phase-6.md переріс 40 КБ).
+  const money = tableRows(section(read('docs/spec/phase-6-ops.md'), '## 1. Гроші')).map((r) => r[0]);
+  for (const n of ['10', '20', '50']) assert(money.includes(n), `немає рядка ${n} гостей`);
+});
+
+check('6.0-В', 'мутанти М10, М12, М13 ведуть на критерії, що їх справді вбивають (рев\'ю 6.0, В1–В3)', () => {
+  const line = section(phase6, '## 14. ').split('\n').find((l) => l.startsWith('**6.1:**'));
+  const target = (m) => (line.match(new RegExp(`${m} [^·]*`)) ?? [''])[0];
+  // М13 (дедуп після погашення) вбиває лише повтор невалідного параметра; М12 — запрошення за скороченою межею; М10 — видалений guest_access.
+  for (const [m, crit, must] of [['М13', 'P6.2.7', 'невалідний параметр'], ['М12', 'P6.2.13', 'скорочену'], ['М10', 'P6.2.14', 'видалено']]) {
+    assert(target(m).includes(crit), `${m} не веде на ${crit}`);
+    const text = item(section(phase6, '### P6.2 '), crit.split('.').pop());
+    assert(text.includes(must), `${crit} без сценарію «${must}»`);
+  }
+});
+
 for (const r of results) {
   console.log(`${r.ok ? '✅' : '❌'} ${r.id} — ${r.name}${r.ok ? '' : `\n     ${r.why}`}`);
 }

@@ -58,7 +58,7 @@
 | 5.3 | Кнопка «Чому ця вправа?» (ворота лише 5.0) | Sonnet 5.5 | medium | phase-5/03-why-exercise | ✅ | — |
 | 5.4 | Деплой Фази 5 у прод | Opus 5.5 | xhigh | phase-5/04-prod-release | ✅ | ✅ |
 | R-5 | Рев'ю Фази 5 | Opus 5.5 | xhigh | review/phase-5 | ⬜ | — |
-| 6.0 | Специфікація Фази 6: гостьові запрошення на місяць | Opus 5.5 | high | docs/spec-phase-6 | ⬜ | ⬜ |
+| 6.0 | Специфікація Фази 6: гостьові запрошення на місяць | Opus 5.5 | high | docs/spec-phase-6 | ✅ | ✅ |
 | 6.1 | Запрошення, гостьовий доступ, межа дати | Sonnet 5.5 | high | phase-6/01-guest-invites | ⬜ | ⬜ |
 | 6.2 | Реліз Фази 6 у прод | Opus 5.5 | xhigh | phase-6/02-prod-release | ⬜ | ⬜ |
 
@@ -127,6 +127,7 @@
 
 ## Нотатка для наступного кроку
 
+- 6.0 ✅, рев'ю ✅ (PR #74; `docs/reviews/6.0.md` — ПРИЙНЯТИ ПІСЛЯ ВИПРАВЛЕНЬ, В1–В5 і Д1–Д7 закрито): `docs/spec/phase-6.md` + зріз `phase-6-ops.md` (гроші, очистка). Міграція 0015 (`invites` з хешем коду, `guest_access`), `/zaproshennia` (не в меню), шлях `/start <код>` у кроці 4 вебхука (дедуп до погашення, погашення одним `DB.batch`, будь-який виняток — лог без відповіді), одна функція доступу `src/access.ts` для R1–R4, межа `GUEST_ACCESS_UNTIL_MS` = 2027-01-01 00:00 Київ. **Для 6.1:** годинник DO — поле `clock` (тести не залежать від справжньої дати); `createBot` отримує `isMember`; коментар `domain/rest.ts:46` переписати. 👤 до 6.2: межа дати, `GUESTS_MAX` (чернетка 20), ліміт Anthropic Console (рекомендація $30/міс — `phase-6-ops.md`).
 - 5.4 ✅, рев'ю ✅ (PR #70; `docs/reviews/5.4.md` — ПРИЙНЯТИ ПІСЛЯ ВИПРАВЛЕНЬ, В1–В2 і Д1–Д7 закрито): прод `main 5ace8a3`, версія `98b340ce` (визначати за `deployments list`), міграції 0000–0014, DO `RestTimer`; дані до релізу не змінені (лічильники й хеші 23 таблиць). **`wrangler rollback` на версію без класу DO API відхиляє** — ціль відкату `092066df` явно за id (гілка `rollback/pre-phase-5`), таймер — вимикач `rest_reminders = 0`; після `versions upload` збірки — одразу `deploy:prod`, інакше ламається `secret put`: RUNBOOK «Реліз Фази 5». Живий пакет — у «Борг».
 - 5.2 ✅ (PR — `phase-5/02-rest-reminders`; деплою немає — 5.4): етап 2 у `restAlarmDecision` — `dueAt₁ + REST_REMIND2_AFTER_SEC` від `s₀.dueAt`, далі `delete t`; тексти `restRemind2Set/Next`. Міграція `0014` — `users.rest_reminders` (DEFAULT 1, CHECK) + `repo.getRestReminders`; вимикач `s:r:<0|1>` у `/nalashtuvannia` (`cancel` до `UPDATE`), перевірка перед `arm` і в alarm. Мутанти `docs/mutants/5.2.md` 11/11; М14 у `5.1.toml` оновлено під новий рядок (5.1 — 25/25). 5.4: `npm run backup:prod` перед `0014`.
 - 5.1 ✅, рев'ю ✅ (PR #68; `docs/reviews/5.1.md` — ПРИЙНЯТИ, Д1–Д5 закрито тестами й мутантами R-D2…R-D4; деплою немає — 5.4): DO `RestTimer` (`src/rest/timer-do.ts`, `exports` SQLite + binding `REST_TIMER` у кожному env), порт `src/rest/port.ts`, рішення — `src/domain/rest.ts`; `STALE_AFTER_MS` переїхав у `config.ts` (repo реекспортує). Мутанти `docs/mutants/5.1.toml` — див. `docs/mutants/5.1.md`. **Уточнення спеки:** alarm у тестах **спрацьовує сам**, щойно настав його час (не так, як у розділі 9) — тести ставлять `dueAt` у майбутнє й «перемотують» `t.dueAt` перед `runDurableObjectAlarm`. +1 запит D1 (`users.tz`) на ✅ із підказкою — бюджет F-1 8 → 9.
