@@ -381,8 +381,20 @@ check('6.0-Д', 'межа дати = 2027-01-01 00:00 Київ; таблиця �
   assert(phase6.includes(String(ms)), `немає ${ms}`);
   const kyiv = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
   assert(kyiv === '2027-01-01, 00:00', `межа в Києві — ${kyiv}`);
-  const money = tableRows(section(phase6, '## 8. ')).map((r) => r[0]);
+  // Гроші — у зрізі phase-6-ops.md (рев'ю 6.0: phase-6.md переріс 40 КБ).
+  const money = tableRows(section(read('docs/spec/phase-6-ops.md'), '## 1. Гроші')).map((r) => r[0]);
   for (const n of ['10', '20', '50']) assert(money.includes(n), `немає рядка ${n} гостей`);
+});
+
+check('6.0-В', 'мутанти М10, М12, М13 ведуть на критерії, що їх справді вбивають (рев\'ю 6.0, В1–В3)', () => {
+  const line = section(phase6, '## 14. ').split('\n').find((l) => l.startsWith('**6.1:**'));
+  const target = (m) => (line.match(new RegExp(`${m} [^·]*`)) ?? [''])[0];
+  // М13 (дедуп після погашення) вбиває лише повтор невалідного параметра; М12 — запрошення за скороченою межею; М10 — видалений guest_access.
+  for (const [m, crit, must] of [['М13', 'P6.2.7', 'невалідний параметр'], ['М12', 'P6.2.13', 'скорочену'], ['М10', 'P6.2.14', 'видалено']]) {
+    assert(target(m).includes(crit), `${m} не веде на ${crit}`);
+    const text = item(section(phase6, '### P6.2 '), crit.split('.').pop());
+    assert(text.includes(must), `${crit} без сценарію «${must}»`);
+  }
 });
 
 for (const r of results) {
