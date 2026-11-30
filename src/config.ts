@@ -139,3 +139,14 @@ export const REST_BETWEEN_EXTRA_SEC = 30;
 export const REST_REMIND2_AFTER_SEC = 120;
 /** Alarm раніше за `dueAt − REST_EARLY_MS` — передчасний (повтор доставки), нічого не шле. */
 export const REST_EARLY_MS = 1000;
+
+// --- Фаза 6: гостьові запрошення (docs/spec/phase-6.md, розділ 3). ---
+
+/** Перший момент БЕЗ гостьового доступу: 2027-01-01 00:00 за Києвом (UTC+2). Останній день гостя — 31.12.2026. Людина змінює лише цей рядок. */
+export const GUEST_ACCESS_UNTIL_MS = Date.UTC(2026, 11, 31, 22, 0, 0);
+/** Запрошення діє 72 год від створення, але не довше за GUEST_ACCESS_UNTIL_MS. */
+export const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
+/** Запрошень на учасника за ковзні 24 год (використані й ні). */
+export const INVITES_PER_DAY = 5;
+/** Максимум рядків guest_access за весь час — межа грошей (phase-6-ops.md), 👤. */
+export const GUESTS_MAX = 20;

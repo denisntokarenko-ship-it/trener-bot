@@ -22,7 +22,16 @@
 
 ## 2. Що прибрати після дати (окреме майбутнє завдання; не 6.1)
 
-Рішення людини (👤): видаляти дані гостей чи лишити. Якщо видаляти — одна міграція-скрипт на гостя (`user_id IN (SELECT user_id FROM guest_access WHERE user_id NOT IN <учасники>)`), після `npm run backup:prod`, у порядку FK: `meal_items` (через `meals`) → `meals`, `workout_sets` (через `workouts`) → `workouts`, `program_exercises`/`program_days` (через `programs`) → `programs`, `ai_proposals`, `ai_usage`, `chat_turns`, `body_weights`, `start_weights`, `nutrition_targets`, `user_profiles`, `onboarding_state`, `reminders_sent` → `guest_access` → `users`; `invites` — лишити (аудит) або видалити після `guest_access`. Сховище DO `RestTimer` гостя — `cancel()` (alarm уже стоп після дати). Бекапи й Time Travel тримають дані ще до 30 днів — сказати гостям це в разі запиту. Код: команду й шлях запрошення можна лишити (після дати мовчать) або прибрати окремим PR.
+Рішення людини (👤): видаляти дані гостей чи лишити. Якщо видаляти — одна міграція-скрипт на гостя (`user_id IN (SELECT user_id FROM guest_access WHERE user_id NOT IN <учасники>)`), після `npm run backup:prod`, у порядку FK: `meal_items` (через `meals`) → `meals` → оцінки гостя в каталозі `DELETE FROM foods WHERE created_by IN (<гості>)` (`private_food_aliases` — каскадом; на них посилались лише прийоми самого гостя, phase-6.md розділ 16), `workout_sets` (через `workouts`) → `workouts`, `program_exercises`/`program_days` (через `programs`) → `programs`, `ai_proposals`, `ai_usage`, `chat_turns`, `body_weights`, `start_weights`, `nutrition_targets`, `user_profiles`, `onboarding_state`, `reminders_sent` → `guest_access` → `users`; `invites` — лишити (аудит) або видалити після `guest_access`. Сховище DO `RestTimer` гостя — `cancel()` (alarm уже стоп після дати). Бекапи й Time Travel тримають дані ще до 30 днів — сказати гостям це в разі запиту. Код: команду й шлях запрошення можна лишити (після дати мовчать) або прибрати окремим PR.
+
+## 3. Тексти (перенесено з `phase-6.md`, розділ 9, щоб розділ 16 умістився в бюджет 40 КБ)
+
+- `INVITE_LINK(link, date)`: «🎟 Запрошення для однієї людини: {link}\nДіє 72 год, доступ — до {date} включно. Увійде той, хто натисне першим — не пересилай у групи.»
+- `INVITE_LIMIT`: «За добу вже 5 запрошень. Спробуй пізніше.» (число — з константи; «завтра» не годиться — ліміт ковзний).
+- `INVITE_FULL`: «Гостей уже максимум ({GUESTS_MAX}). Нові запрошення не створюються.»
+- `INVITE_CLOSED(date)`: «Гостьовий доступ закрито {date}. Нові запрошення не створюються.»
+- `INVITE_INVALID`: «Посилання не діє. Попроси нове в того, хто його надіслав.» — **єдиний** текст на всі причини невдачі.
+- `GUEST_WELCOME(date)` — приватність, перед звичайним екраном `/start`: «👋 Ти тут гостем до {date} включно. Бот зберігає твоє ім'я в Telegram, відповіді анкети, тренування, вагу, їжу й листування з ШІ-тренером. Фото їжі й повідомлення ШІ-тренеру (разом із потрібними йому даними тренувань і харчування) бот передає в Anthropic для обробки; самих фото бот не зберігає. Після {date} бот перестане відповідати, а дані залишаться, доки їх не видалять. Хочеш видалити раніше — напиши тому, хто дав посилання.»
 
 ## Посилання (перевірено 2026-11-30)
 

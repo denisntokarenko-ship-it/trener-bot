@@ -372,8 +372,12 @@ export const foods = sqliteTable(
     /** fdc_id у USDA SR Legacy для `seed`; ключ ідемпотентності сиду. */
     fdcRef: text("fdc_ref"),
     createdAt: integer("created_at").notNull(),
+    /** Фаза 6 (0015): Telegram ID гостя — автора `ai_estimate`, видимого лише йому; NULL — спільний каталог (seed, оцінки учасників). */
+    createdBy: integer("created_by"),
   },
   (t) => [
+    check("foods_created_by", sql`${t.createdBy} IS NULL OR ${t.source} = 'ai_estimate'`),
+    index("foods_created_by").on(t.createdBy).where(sql`${t.createdBy} IS NOT NULL`),
     check("foods_name_len", sql`length(${t.nameUk}) BETWEEN 1 AND 60`),
     check("foods_kcal", sql`${t.kcal100} BETWEEN 0 AND 900`),
     check("foods_protein", sql`${t.protein100Dg} BETWEEN 0 AND 1000`),
@@ -556,4 +560,47 @@ export const chatTurns = sqliteTable(
     check("chat_turns_text", sql`length(${t.text}) BETWEEN 1 AND 3500`),
     index("chat_turns_user_id").on(t.userId, t.id),
   ],
+);
+
+/** Одноразові запрошення (Фаза 6, 0015): у БД лише sha256(код); used_by — Telegram ID гостя, без FK (рядка users ще немає). */
+export const invites = sqliteTable(
+  "invites",
+  {
+    id: integer("id").primaryKey(),
+    codeHash: text("code_hash").notNull().unique(),
+    createdBy: integer("created_by").notNull().references(() => users.id),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    usedBy: integer("used_by").unique(),
+    usedAt: integer("used_at"),
+  },
+  (t) => [
+    check("invites_code_hash", sql`length(${t.codeHash}) = 64`),
+    check("invites_expires", sql`${t.expiresAt} > ${t.createdAt}`),
+    check("invites_used_pair", sql`(${t.usedBy} IS NULL) = (${t.usedAt} IS NULL)`),
+    index("invites_created_by").on(t.createdBy, t.createdAt),
+  ],
+);
+
+/** Доступ гостя (Фаза 6, 0015): активний, доки now < min(until_ms, GUEST_ACCESS_UNTIL_MS). user_id — Telegram ID, без FK. */
+export const guestAccess = sqliteTable(
+  "guest_access",
+  {
+    userId: integer("user_id").primaryKey(),
+    inviteId: integer("invite_id").notNull().unique().references(() => invites.id),
+    grantedAt: integer("granted_at").notNull(),
+    untilMs: integer("until_ms").notNull(),
+  },
+  (t) => [check("guest_access_until", sql`${t.untilMs} > ${t.grantedAt}`)],
+);
+
+/** Аліаси оцінок гостя (Фаза 6, 0015): лише для `user_id`; окремо від спільного food_aliases, тож та сама назва не конфліктує. */
+export const privateFoodAliases = sqliteTable(
+  "private_food_aliases",
+  {
+    userId: integer("user_id").notNull(),
+    alias: text("alias").notNull(),
+    foodId: integer("food_id").notNull().references(() => foods.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.alias] }), check("private_food_aliases_alias", sql`${t.alias} <> ''`), index("private_food_aliases_food").on(t.foodId)],
 );

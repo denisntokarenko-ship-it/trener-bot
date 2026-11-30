@@ -1,11 +1,15 @@
 // Порядок обробки запиту — phase-0.md, «Порядок обробки запиту». Кроки 1–4 не пишуть у БД і не кличуть Telegram.
 import { BotError } from "grammy";
 import type { Update, UserFromGetMe } from "grammy/types";
-import { isAllowed, parseAllowedIds, privateSenderId, secretMatches } from "./access";
+import { hasAccess, isMember, memberIds, privateSenderId, secretMatches } from "./access";
 import { createBot, replyFailure } from "./bot/bot";
+import { INVITE_INVALID } from "./bot/texts";
+import { GUEST_ACCESS_UNTIL_MS, GUESTS_MAX, TELEGRAM_SEND_TIMEOUT_MS } from "./config";
 import { WEBHOOK_PATH } from "./constants";
 import { createDb } from "./db/client";
-import { createRepo } from "./db/repo";
+import { createRepo, type Repo } from "./db/repo";
+import { INVITE_CODE_LENGTH, START_PARAM_RE, inviteHash } from "./domain/invite";
+import { sendMessage } from "./reminders";
 import type { Env } from "./env";
 import type { RestTimerPort } from "./domain/rest";
 import { restTimerPort } from "./rest/port";
@@ -67,7 +71,44 @@ export function versionSuffix(env: Env): string {
   return id === "" ? "" : ` v=${id}${tag}`;
 }
 
-export async function handleRequest(request: Request, env: Env, handler: UpdateHandler, now: () => number = Date.now): Promise<Response> {
+/**
+ * Шлях запрошення для відправника без доступу (phase-6.md, розділ 4, кроки 4.3–4.6). Лише `/start <параметр>` від учасників
+ * непорожнього секрету; решта — тиша без записів. Дедуп — до погашення (Г5). Лог — лише `{ invite }`, без коду й тексту (N9).
+ * Повертає true — погашено, апдейт іде в обробник (крок 6).
+ */
+async function redeemPath(update: Update, sender: number, env: Env, repo: Repo, nowMs: number, fetchFn: typeof fetch): Promise<boolean> {
+  const text = update.message?.text;
+  if (typeof text !== "string" || memberIds(env).size === 0) return false;
+  const m = START_PARAM_RE.exec(text);
+  if (!m) return false;
+  // 4.4. Дедуп до погашення: повтор доставки того самого update_id не дає другої відповіді.
+  if (!(await repo.markUpdateProcessed(update.update_id, nowMs))) return false;
+  const param = m[1]!;
+  // 4.5. Усі умови разом; 4.6 — будь-який виняток погашення: лише лог, без відповіді (batch відкочено, код не витрачено).
+  let redeemed: boolean;
+  try {
+    redeemed = nowMs < GUEST_ACCESS_UNTIL_MS && param.length === INVITE_CODE_LENGTH && (await repo.redeemInvite(sender, await inviteHash(param), nowMs, GUEST_ACCESS_UNTIL_MS, GUESTS_MAX));
+  } catch {
+    console.error({ invite: "error" });
+    return false;
+  }
+  if (redeemed) {
+    console.log({ invite: "ok" });
+    return true;
+  }
+  console.log({ invite: "invalid" });
+  // Один текст на всі причини; без grammY і без рядка users.
+  if (env.TELEGRAM_BOT_TOKEN) await sendMessage(env.TELEGRAM_BOT_TOKEN, sender, INVITE_INVALID, fetchFn, TELEGRAM_SEND_TIMEOUT_MS);
+  return false;
+}
+
+export async function handleRequest(
+  request: Request,
+  env: Env,
+  handler: UpdateHandler,
+  now: () => number = Date.now,
+  opts: { fetch?: typeof fetch } = {},
+): Promise<Response> {
   const { pathname } = new URL(request.url);
 
   // 1. Метод і шлях.
@@ -92,19 +133,29 @@ export async function handleRequest(request: Request, env: Env, handler: UpdateH
   }
   if (typeof update !== "object" || update === null || !Number.isSafeInteger(update.update_id)) return ok();
 
-  // 4. Відправник: білий список і лише приватний чат. Тіло нестандартної форми ({"message":1}) — як чужий.
+  // 4. Відправник: лише приватний чат і доступ (src/access.ts: учасник або активний гість). Тіло нестандартної форми ({"message":1}) — як чужий.
   let sender: number | undefined;
   try {
     sender = privateSenderId(update);
   } catch {
     return ok();
   }
-  if (!isAllowed(sender, parseAllowedIds(env.ALLOWED_TELEGRAM_IDS))) return ok();
+  if (sender === undefined || !Number.isSafeInteger(sender)) return ok();
+  const nowMs = now();
+  const repo = createRepo(createDb(env.DB));
+  // 4.7: виняток D1 у hasAccess летить далі — Worker відповідає 500, Telegram повторить.
+  if (!(await hasAccess(env, repo, sender, nowMs))) {
+    // 4.3–4.6: шлях запрошення; погашено — одразу крок 6 (дедуп уже зроблено в 4.4).
+    if (!(await redeemPath(update, sender, env, repo, nowMs, opts.fetch ?? ((input, init) => fetch(input, init))))) return ok();
+    return runHandler(update, body, handler);
+  }
 
   // 5. Дедуп (at-most-once): рядок лишається, навіть якщо обробник упаде.
-  const repo = createRepo(createDb(env.DB));
   if (!(await repo.markUpdateProcessed(update.update_id))) return ok();
+  return runHandler(update, body, handler);
+}
 
+async function runHandler(update: Update, body: string, handler: UpdateHandler): Promise<Response> {
   // 6. Обробник.
   try {
     await handler(update, body);
@@ -162,9 +213,10 @@ export function telegramHandler(
       foodTimeoutMs: opts.foodTimeoutMs,
       chatTimeoutMs: opts.chatTimeoutMs,
       restTimer: restPortFor(env, opts.restTimer),
+      isMember: (id) => isMember(env, id),
     });
     try {
-      // Без webhookCallback: апдейт уже розібрано й перевірено в handleRequest (шлях, секрет, білий список, дедуп),
+      // Без webhookCallback: апдейт уже розібрано й перевірено в handleRequest (шлях, секрет, доступ, дедуп),
       // тож другий Request і розбір тіла зайві. webhookCallback додавав ще таймаут 10 с, що кидав помилку (і «Щось пішло
       // не так» людині), поки обробник ще працював, — тепер обробник виконується до кінця (ШІ — у waitUntil).
       if (!bot.isInited()) await bot.init();

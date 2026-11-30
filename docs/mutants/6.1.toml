@@ -1,0 +1,341 @@
+# Мутанти завдання 6.1 (гостьові запрошення): М1–М21 з docs/spec/phase-6.md, розділ 14. Кожен — червоний названий критерій.
+# М13 має два варіанти: М13a — без дедупу 4.4, М13b — дедуп ПІСЛЯ відповіді INVITE_INVALID.
+# М27–М33 — каталог їжі гостя (рішення людини на В2 рев'ю 6.1, phase-6.md розділ 16); М27 — задокументований еквівалентний.
+# М22–М26 — після рев'ю 6.1 (docs/reviews/6.1.md): М22 — задокументований еквівалентний (Д1), М23–М24 — ліміт ШІ гостя (В1), М25–М26 — запасний фільтр крону (Д4).
+# М10 — без NOT EXISTS invites … used_by при UNIQUE(used_by) у схемі (варіант «і без UNIQUE» — дві правки у двох файлах, див. звіт).
+test = "npx vitest run --reporter=dot test/guest-invites.test.ts"
+timeout = 600
+
+[[mutant]]
+id = "M1"
+file = "src/access.ts"
+old = '''now < Math.min(guestUntil, GUEST_ACCESS_UNTIL_MS)'''
+new = '''now < guestUntil'''
+why = "canAccess без Math.min з константою: знімок until_ms за межею пускає гостя після дати"
+match = "P6\\.3\\.1"
+
+[[mutant]]
+id = "M2"
+file = "src/access.ts"
+old = '''now < Math.min('''
+new = '''now <= Math.min('''
+why = "<= замість <: у момент межі гість ще має доступ"
+match = "P6\\.3\\.1"
+
+[[mutant]]
+id = "M3"
+file = "src/access.ts"
+old = '''  if (members.size === 0) return false;
+'''
+new = ""
+why = "без fail closed: порожній секрет, а гості й далі мають доступ"
+match = "P6\\.2\\.8|P6\\.3\\.1"
+
+[[mutant]]
+id = "M4"
+file = "src/cron.ts"
+old = '''    access = await accessFilter(env, repo, now);'''
+new = '''    access = (id: number): boolean => (env.ALLOWED_TELEGRAM_IDS ?? "").split(",").map((s) => s.trim()).includes(String(id));'''
+why = "крон із множиною з секрету замість accessFilter: активний гість без нагадувань"
+match = "P6\\.3\\.4"
+
+[[mutant]]
+id = "M5"
+file = "src/access.ts"
+old = '''  return (userId) => canAccess(userId, members, guests.get(userId) ?? null, now);'''
+new = '''  return (userId) => canAccess(userId, members, guests.get(userId) ?? null, 0);'''
+why = "accessFilter без межі гостя (доступ на момент 0): крон пише гостю після дати й після відкликання"
+match = "P6\\.3\\.4|P6\\.3\\.5"
+
+[[mutant]]
+id = "M6"
+file = "src/rest/timer-do.ts"
+old = '''        allowed: await hasAccess(this.env, repo, s0.userId, now),'''
+new = '''        allowed: (this.env.ALLOWED_TELEGRAM_IDS ?? "").split(",").map((s) => s.trim()).includes(String(s0.userId)),'''
+why = "DO з переліком учасників замість hasAccess: активний гість без нагадування таймера"
+match = "P6\\.3\\.6"
+
+[[mutant]]
+id = "M7"
+file = "src/rest/timer-do.ts"
+old = '''        allowed: await hasAccess(this.env, repo, s0.userId, now),'''
+new = '''        allowed: await hasAccess(this.env, repo, s0.userId, 0),'''
+why = "DO без межі гостя (доступ на момент 0): alarm після дати й після відкликання надсилає"
+match = "P6\\.3\\.7"
+
+[[mutant]]
+id = "M7b"
+file = "src/rest/timer-do.ts"
+old = '''    const now = this.clock();'''
+new = '''    const now = Date.now();'''
+why = "DO з Date.now() замість this.clock(): годинник не ін'єктується, межу дати не видно"
+match = "P6\\.3\\.6|P6\\.3\\.7"
+
+[[mutant]]
+id = "M8"
+file = "src/db/repo.ts"
+old = '''WHERE code_hash = ?3 AND used_by IS NULL AND expires_at > ?2'''
+new = '''WHERE code_hash = ?3 AND expires_at > ?2'''
+why = "без used_by IS NULL: другий гість переписує used_by чужого запрошення"
+match = "P6\\.4\\.1"
+
+[[mutant]]
+id = "M9"
+file = "src/db/repo.ts"
+old = '''WHERE code_hash = ?3 AND used_by IS NULL AND expires_at > ?2'''
+new = '''WHERE code_hash = ?3 AND used_by IS NULL'''
+why = "без expires_at > now: прострочене посилання пускає"
+match = "P6\\.2\\.3"
+
+[[mutant]]
+id = "M10"
+file = "src/db/repo.ts"
+old = '''AND NOT EXISTS (SELECT 1 FROM guest_access WHERE user_id = ?1)
+                AND NOT EXISTS (SELECT 1 FROM invites WHERE used_by = ?1)'''
+new = '''AND NOT EXISTS (SELECT 1 FROM guest_access WHERE user_id = ?1)'''
+why = "без NOT EXISTS invites … used_by: колишній гість (рядок guest_access видалено) — UNIQUE кидає, відповіді INVITE_INVALID немає"
+match = "P6\\.2\\.14"
+
+[[mutant]]
+id = "M11"
+file = "src/db/repo.ts"
+old = '''AND NOT EXISTS (SELECT 1 FROM invites WHERE used_by = ?1)
+                AND (SELECT count(*) FROM guest_access) < ?4'''
+new = '''AND NOT EXISTS (SELECT 1 FROM invites WHERE used_by = ?1)'''
+why = "без ліміту GUESTS_MAX у погашенні"
+match = "P6\\.4\\.3|P6\\.2\\.3"
+
+[[mutant]]
+id = "M12"
+file = "src/app.ts"
+old = '''    redeemed = nowMs < GUEST_ACCESS_UNTIL_MS && param.length'''
+new = '''    redeemed = param.length'''
+why = "без перевірки дати в 4.5: запрошення з expires_at за скороченою межею (CHECK until_ms кидає — відповіді INVITE_INVALID немає)"
+match = "P6\\.2\\.13"
+
+[[mutant]]
+id = "M13a"
+file = "src/app.ts"
+old = '''  if (!(await repo.markUpdateProcessed(update.update_id, nowMs))) return false;
+'''
+new = ""
+why = "без дедупу 4.4 на шляху запрошення: повтор доставки — другий INVITE_INVALID"
+match = "P6\\.2\\.7"
+
+[[mutant]]
+id = "M13b"
+file = "src/app.ts"
+old = '''  if (!(await repo.markUpdateProcessed(update.update_id, nowMs))) return false;
+  const param = m[1]!;
+  // 4.5. Усі умови разом; 4.6 — будь-який виняток погашення: лише лог, без відповіді (batch відкочено, код не витрачено).
+  let redeemed: boolean;
+  try {
+    redeemed = nowMs < GUEST_ACCESS_UNTIL_MS && param.length === INVITE_CODE_LENGTH && (await repo.redeemInvite(sender, await inviteHash(param), nowMs, GUEST_ACCESS_UNTIL_MS, GUESTS_MAX));
+  } catch {
+    console.error({ invite: "error" });
+    return false;
+  }
+  if (redeemed) {
+    console.log({ invite: "ok" });
+    return true;
+  }
+  console.log({ invite: "invalid" });
+  // Один текст на всі причини; без grammY і без рядка users.
+  if (env.TELEGRAM_BOT_TOKEN) await sendMessage(env.TELEGRAM_BOT_TOKEN, sender, INVITE_INVALID, fetchFn, TELEGRAM_SEND_TIMEOUT_MS);
+  return false;'''
+new = '''  const param = m[1]!;
+  let redeemed: boolean;
+  try {
+    redeemed = nowMs < GUEST_ACCESS_UNTIL_MS && param.length === INVITE_CODE_LENGTH && (await repo.redeemInvite(sender, await inviteHash(param), nowMs, GUEST_ACCESS_UNTIL_MS, GUESTS_MAX));
+  } catch {
+    console.error({ invite: "error" });
+    return false;
+  }
+  if (redeemed) {
+    if (!(await repo.markUpdateProcessed(update.update_id, nowMs))) return false;
+    console.log({ invite: "ok" });
+    return true;
+  }
+  console.log({ invite: "invalid" });
+  if (env.TELEGRAM_BOT_TOKEN) await sendMessage(env.TELEGRAM_BOT_TOKEN, sender, INVITE_INVALID, fetchFn, TELEGRAM_SEND_TIMEOUT_MS);
+  await repo.markUpdateProcessed(update.update_id, nowMs);
+  return false;'''
+why = "дедуп ПІСЛЯ відповіді INVITE_INVALID (і після погашення): повтор доставки невалідного параметра відповідає вдруге"
+match = "P6\\.2\\.7"
+
+[[mutant]]
+id = "M14"
+file = "src/bot/bot.ts"
+old = '''(ctx.from && isMember(ctx.from.id) ? invite.command(ctx) : next())'''
+new = '''(ctx.from ? invite.command(ctx) : next())'''
+why = "/zaproshennia без isMember: гість створює запрошення"
+match = "P6\\.1\\.5"
+
+[[mutant]]
+id = "M15"
+file = "src/db/repo.ts"
+old = '''created_at > ? - 86400000) < ?`'''
+new = '''created_at > ? - 86400000) <= ?`'''
+why = "ліміт <= : шосте запрошення за добу"
+match = "P6\\.1\\.3"
+
+[[mutant]]
+id = "M16"
+file = "src/db/repo.ts"
+old = '''      const res = await db.$client
+        .prepare(
+          `INSERT INTO invites (code_hash, created_by, created_at, expires_at)
+           SELECT ?, ?, ?, ? WHERE (SELECT count(*) FROM invites WHERE created_by = ? AND created_at > ? - 86400000) < ?`,
+        )
+        .bind(codeHash, memberId, now, expiresAt, memberId, now, perDay)
+        .run();'''
+new = '''      const n = await db.$client.prepare("SELECT count(*) AS n FROM invites WHERE created_by = ? AND created_at > ? - 86400000").bind(memberId, now).first<{ n: number }>();
+      if ((n?.n ?? 0) >= perDay) return false;
+      const res = await db.$client.prepare("INSERT INTO invites (code_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?)").bind(codeHash, memberId, now, expiresAt).run();'''
+why = "ліміт окремим SELECT перед INSERT (TOCTOU): дві паралельні команди дають 6 рядків"
+match = "P6\\.1\\.4"
+
+[[mutant]]
+id = "M17"
+file = "src/bot/invite-flow.ts"
+old = '''await inviteHash(code), t,'''
+new = '''code.padEnd(64, "0"), t,'''
+why = "у invites пишеться сам код замість хешу"
+match = "P6\\.1\\.1"
+
+[[mutant]]
+id = "M18"
+file = "src/domain/invite.ts"
+old = '''new Uint8Array(16)'''
+new = '''new Uint8Array(8)'''
+why = "8 байт замість 16: 11 символів, 64 біти"
+match = "P6\\.1\\.8"
+
+[[mutant]]
+id = "M19"
+file = "src/app.ts"
+old = '''sender, INVITE_INVALID, fetchFn'''
+new = '''sender, param.length === INVITE_CODE_LENGTH ? "Посилання вже використано." : INVITE_INVALID, fetchFn'''
+why = "інший текст для «використаний» (і решти причин з кодом правильної довжини): причину видно чужому"
+match = "P6\\.2\\.3"
+
+[[mutant]]
+id = "M20"
+file = "src/app.ts"
+old = '''  if (!(await hasAccess(env, repo, sender, nowMs))) {'''
+new = '''  if (START_PARAM_RE.test(update.message?.text ?? "") || !(await hasAccess(env, repo, sender, nowMs))) {'''
+why = "/start <код> учасника гасить код (шлях запрошення й для тих, хто має доступ)"
+match = "P6\\.2\\.6"
+
+[[mutant]]
+id = "M21"
+file = "src/db/repo.ts"
+old = '''      const res = await d1.batch([
+        d1
+          .prepare(
+            `UPDATE invites SET used_by = ?1, used_at = ?2'''
+new = '''      const res = await (async (ss: D1PreparedStatement[]) => { const out = []; for (const s of ss) out.push(await s.run()); return out; })([
+        d1
+          .prepare(
+            `UPDATE invites SET used_by = ?1, used_at = ?2'''
+why = "погашення двома окремими операторами без batch: падіння оператора 2 лишає used_by"
+match = "P6\\.4\\.4"
+
+[[mutant]]
+id = "M22"
+file = "src/db/repo.ts"
+old = '''AND NOT EXISTS (SELECT 1 FROM guest_access WHERE user_id = ?1)
+                AND NOT EXISTS (SELECT 1 FROM invites WHERE used_by = ?1)'''
+new = '''AND NOT EXISTS (SELECT 1 FROM invites WHERE used_by = ?1)'''
+why = "еквівалентний (рев'ю 6.1, Д1): кожен рядок guest_access вставляється з invites.used_by = user, тож ту саму людину вже відсікає NOT EXISTS invites … used_by; умову лишаємо як дешевий фільтр, головна — invites"
+expect = "survived"
+
+[[mutant]]
+id = "M23"
+file = "src/db/repo.ts"
+old = '''WHERE u.id = ? AND (SELECT COALESCE(SUM(cost_micro), 0) FROM ai_usage WHERE user_id = u.id AND local_date = ?) + ? <= ?${exclusive}'''
+new = '''WHERE u.id = ? AND (EXISTS (SELECT 1 FROM guest_access g WHERE g.user_id = u.id) OR (SELECT COALESCE(SUM(cost_micro), 0) FROM ai_usage WHERE user_id = u.id AND local_date = ?) + ? <= ?)${exclusive}'''
+why = "гість оминає денний ліміт ШІ (рев'ю 6.1, В1): резервування для рядка guest_access проходить без перевірки суми"
+match = "P6\\.3\\.9"
+
+[[mutant]]
+id = "M24"
+file = "src/bot/meal-flow.ts"
+old = '''limitMicro: AI_DAILY_LIMIT_MICRO },'''
+new = '''limitMicro: Number.MAX_SAFE_INTEGER },'''
+why = "фото їжі без денного ліміту (рев'ю 6.1, В1): резервування не з AI_DAILY_LIMIT_MICRO"
+match = "P6\\.3\\.9"
+
+[[mutant]]
+id = "M25"
+file = "src/cron.ts"
+old = '''    access = membersOnlyFilter(env, now);'''
+new = '''    access = () => false;'''
+why = "збій читання guest_access гасить нагадування й учасникам (рев'ю 6.1, Д4)"
+match = "Д4"
+
+[[mutant]]
+id = "M26"
+file = "src/cron.ts"
+old = '''    cleanupErrors++;
+    console.error("cron access failed"'''
+new = '''    console.error("cron access failed"'''
+why = "збій читання guest_access не рахується помилкою тіку: /health показує ok (рев'ю 6.1, Д4)"
+match = "Д4"
+
+[[mutant]]
+id = "M27"
+file = "src/db/repo.ts"
+old = '''WHERE a.alias = ${key} AND f.created_by IS NULL`);'''
+new = '''WHERE a.alias = ${key}`);'''
+why = "еквівалентний (захист у глибину): у спільний food_aliases пише лише оцінка з ownerId = null, тож рядок гостя спільного аліасу не має"
+expect = "survived"
+
+[[mutant]]
+id = "M28"
+file = "src/db/repo.ts"
+old = '''WHERE a.user_id = ${viewerId} AND a.alias = ${key} AND f.created_by = ${viewerId}`);'''
+new = '''WHERE a.alias = ${key}`);'''
+why = "власні аліаси без фільтра власника: гість отримує оцінку іншого гостя"
+match = "P6\\.5\\.3"
+
+[[mutant]]
+id = "M29"
+file = "src/db/repo.ts"
+old = '''        WHERE f.created_by IS NULL OR f.created_by = ${viewerId}
+'''
+new = ""
+why = "knownFoodNames без фільтра created_by: назви гостя йдуть у <known_foods> учасника й інших гостей"
+match = "P6\\.5\\.[23]"
+
+[[mutant]]
+id = "M30"
+file = "src/db/repo.ts"
+old = '''WHERE f.created_by IS NULL OR f.created_by = ${viewerId}'''
+new = '''WHERE f.created_by IS NULL'''
+why = "knownFoodNames без власних оцінок: гість не бачить своїх назв"
+match = "P6\\.5\\.4"
+
+[[mutant]]
+id = "M31"
+file = "src/bot/meal-flow.ts"
+old = '''now(), deps.estimateOwner(job.userId));'''
+new = '''now(), null);'''
+why = "оцінка гостя пишеться в спільний каталог (без автора): учасник отримує КБЖУ гостя"
+match = "P6\\.5\\.[12]"
+
+[[mutant]]
+id = "M32"
+file = "src/bot/bot.ts"
+old = '''estimateOwner: (userId) => (isMember(userId) ? null : userId),'''
+new = '''estimateOwner: (userId) => userId,'''
+why = "оцінки учасника теж приватні: гість не бачить оцінок учасників"
+match = "P6\\.5\\.4"
+
+[[mutant]]
+id = "M33"
+file = "src/bot/meal-flow.ts"
+old = '''repo.knownFoodNames(FOOD_KNOWN_NAMES_MAX, job.userId)'''
+new = '''repo.knownFoodNames(FOOD_KNOWN_NAMES_MAX)'''
+why = "<known_foods> без відправника: гість не бачить у промпті своїх оцінок"
+match = "P6\\.5\\.4"

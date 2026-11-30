@@ -1,6 +1,6 @@
 // Єдиний вхід у D1. Функції над даними користувача приймають userId (N8): чужий рядок для них не існує —
 // читання дає null / [], запис — false без змін (phase-1.md, «Ізоляція»). Винятки без userId:
-// processed_updates (службова, ключ — update_id), foods і food_aliases (спільний каталог, як exercises), expirePendingMeals, expireProposals, abandonStale і getReminderUsers (крон по всіх користувачах) та cron_state (один рядок).
+// processed_updates (службова, ключ — update_id), foods і food_aliases (спільний каталог, як exercises; оцінки гостя — з видимістю за viewerId), expirePendingMeals, expireProposals, abandonStale і getReminderUsers (крон по всіх користувачах), cron_state (один рядок) і countGuests/getGuestUntils (Фаза 6: лише для функції доступу src/access.ts).
 import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { CHAT_HISTORY_MAX_AGE_MS, CHAT_HISTORY_TURNS, CHAT_INFLIGHT_MS, CHAT_TURN_MAX_CHARS, FOOD_MAX_ITEMS, PROPOSAL_TTL_MS, PROPOSALS_PENDING_MAX, STALE_AFTER_MS } from "../config";
 import type { Db } from "./client";
@@ -408,6 +408,69 @@ export function createRepo(db: Db) {
         .onConflictDoNothing()
         .run();
       return res.meta.changes === 1;
+    },
+
+    // --- Фаза 6: запрошення й гостьовий доступ (docs/spec/phase-6.md, розділи 4 і 6). ---
+
+    /**
+     * Нове запрошення учасника `memberId`, лише якщо за ковзні 24 год у нього менше за `perDay` запрошень (використані теж).
+     * Ліміт і вставка — один оператор `INSERT … SELECT … WHERE count < ?` (Г2): окремий SELECT перед INSERT пропустив би паралельні команди.
+     */
+    async createInvite(memberId: number, codeHash: string, now: number, expiresAt: number, perDay: number): Promise<boolean> {
+      const res = await db.$client
+        .prepare(
+          `INSERT INTO invites (code_hash, created_by, created_at, expires_at)
+           SELECT ?, ?, ?, ? WHERE (SELECT count(*) FROM invites WHERE created_by = ? AND created_at > ? - 86400000) < ?`,
+        )
+        .bind(codeHash, memberId, now, expiresAt, memberId, now, perDay)
+        .run();
+      return res.meta.changes === 1;
+    },
+
+    /** Скільки рядків guest_access за весь час (м'яка перевірка команди; жорстка — у redeemInvite). Міжкористувацьке — лише для доступу (N8). */
+    async countGuests(): Promise<number> {
+      const row = await db.$client.prepare("SELECT count(*) AS n FROM guest_access").first<{ n: number }>();
+      return row?.n ?? 0;
+    },
+
+    /**
+     * Погашення запрошення гостем `userId` — один `DB.batch` (SQL-транзакція D1): провал будь-якого оператора відкочує обидва.
+     * Успіх = оператор 2 вставив рядок guest_access. Винятків не ловить (крок 4.6 вебхука). Окремий SELECT «чи існує» заборонений (TOCTOU).
+     */
+    async redeemInvite(userId: number, codeHash: string, now: number, untilMs: number, max: number): Promise<boolean> {
+      const d1 = db.$client;
+      const res = await d1.batch([
+        d1
+          .prepare(
+            `UPDATE invites SET used_by = ?1, used_at = ?2
+              WHERE code_hash = ?3 AND used_by IS NULL AND expires_at > ?2
+                AND NOT EXISTS (SELECT 1 FROM guest_access WHERE user_id = ?1)
+                AND NOT EXISTS (SELECT 1 FROM invites WHERE used_by = ?1)
+                AND (SELECT count(*) FROM guest_access) < ?4`,
+          )
+          .bind(userId, now, codeHash, max),
+        d1
+          .prepare(
+            `INSERT INTO guest_access (user_id, invite_id, granted_at, until_ms)
+             SELECT used_by, id, used_at, ?4 FROM invites
+              WHERE code_hash = ?3 AND used_by = ?1 AND used_at = ?2
+                AND NOT EXISTS (SELECT 1 FROM guest_access g WHERE g.invite_id = invites.id)`,
+          )
+          .bind(userId, now, codeHash, untilMs),
+      ]);
+      return res[1]?.meta.changes === 1;
+    },
+
+    /** Межа доступу гостя `userId` (`until_ms`); не гість — null. */
+    async getGuestUntil(userId: number): Promise<number | null> {
+      const row = await db.$client.prepare("SELECT until_ms AS u FROM guest_access WHERE user_id = ?").bind(userId).first<{ u: number }>();
+      return row?.u ?? null;
+    },
+
+    /** Усі гості → until_ms. Міжкористувацьке читання лише для `accessFilter` крону (як getReminderUsers), один запит на тік. */
+    async getGuestUntils(): Promise<Map<number, number>> {
+      const { results } = await db.$client.prepare("SELECT user_id AS id, until_ms AS u FROM guest_access").all<{ id: number; u: number }>();
+      return new Map(results.map((r) => [r.id, r.u]));
     },
 
     /** Видаляє записи дедупу, старші за olderThan (UTC мс). Повертає кількість видалених. */
@@ -1086,43 +1149,56 @@ export function createRepo(db: Db) {
 
     // --- Фаза 3: каталог продуктів і прийоми їжі. foods/food_aliases — спільні (без userId), решта — лише власні рядки. ---
 
-    /** Продукт за аліасом (нормалізується тут же, нормалізація ідемпотентна); невалідний аліас або немає — null. */
-    async findFoodByAlias(alias: string): Promise<Food | null> {
+    /**
+     * Продукт за аліасом, видимий `viewerId` (нормалізується тут же, нормалізація ідемпотентна); невалідний аліас або немає — null.
+     * Видимість (Фаза 6, розділ 16): спільний каталог (`created_by IS NULL`, аліас у food_aliases) — усім; власні оцінки гостя
+     * (`created_by = viewerId`, аліас у private_food_aliases) — лише йому. Спершу спільний. viewerId = null — лише спільний.
+     */
+    async findFoodByAlias(alias: string, viewerId: number | null = null): Promise<Food | null> {
       const key = normalizeAlias(alias);
       if (key === null) return null;
-      const rows = await db.all<FoodRow>(sql`
-        SELECT ${sql.raw(FOOD_COLUMNS)} FROM food_aliases a JOIN foods f ON f.id = a.food_id WHERE a.alias = ${key}`);
-      return rows[0] ? toFood(rows[0]) : null;
+      const shared = await db.all<FoodRow>(sql`
+        SELECT ${sql.raw(FOOD_COLUMNS)} FROM food_aliases a JOIN foods f ON f.id = a.food_id WHERE a.alias = ${key} AND f.created_by IS NULL`);
+      if (shared[0]) return toFood(shared[0]);
+      if (viewerId === null) return null;
+      const own = await db.all<FoodRow>(sql`
+        SELECT ${sql.raw(FOOD_COLUMNS)} FROM private_food_aliases a JOIN foods f ON f.id = a.food_id
+         WHERE a.user_id = ${viewerId} AND a.alias = ${key} AND f.created_by = ${viewerId}`);
+      return own[0] ? toFood(own[0]) : null;
     },
 
     /**
      * Оцінка моделі як новий продукт `ai_estimate` з аліасом `normalizeAlias(nameUk)`. Ідемпотентно за аліасом:
      * є — повертає наявний, нового рядка немає (також при гонці: аліас-конфлікт відкочує весь batch).
      * Невалідна назва (порожня після нормалізації, > 60 символів) або значення поза межами схеми — null, нічого не записано.
+     * `ownerId` (Фаза 6, розділ 16): null — у спільний каталог (учасник); id гостя — власна оцінка (`created_by`, private_food_aliases),
+     * видима лише йому; ідемпотентність — за видимим йому аліасом.
      */
-    async insertEstimatedFood(f: EstimatedFood, now: number): Promise<Food | null> {
+    async insertEstimatedFood(f: EstimatedFood, now: number, ownerId: number | null = null): Promise<Food | null> {
       const key = normalizeAlias(f.nameUk);
       if (key === null || [...f.nameUk].length > 60) return null;
       const dg = [f.protein100Dg, f.fat100Dg, f.carbs100Dg];
       if (!Number.isInteger(f.kcal100) || f.kcal100 < 0 || f.kcal100 > 900) return null;
       if (dg.some((v) => !Number.isInteger(v) || v < 0 || v > 1000) || dg[0]! + dg[1]! + dg[2]! > 1000) return null;
-      const existing = await repo.findFoodByAlias(key);
+      const existing = await repo.findFoodByAlias(key, ownerId);
       if (existing) return existing;
       const d1 = db.$client;
       try {
         await d1.batch([
           d1
-            .prepare("INSERT INTO foods (name_uk, kcal_100, protein_100_dg, fat_100_dg, carbs_100_dg, source, fdc_ref, created_at) VALUES (?, ?, ?, ?, ?, 'ai_estimate', NULL, ?)")
-            .bind(f.nameUk, f.kcal100, f.protein100Dg, f.fat100Dg, f.carbs100Dg, now),
+            .prepare("INSERT INTO foods (name_uk, kcal_100, protein_100_dg, fat_100_dg, carbs_100_dg, source, fdc_ref, created_at, created_by) VALUES (?, ?, ?, ?, ?, 'ai_estimate', NULL, ?, ?)")
+            .bind(f.nameUk, f.kcal100, f.protein100Dg, f.fat100Dg, f.carbs100Dg, now, ownerId),
           // Рядок щойно вставлений у цьому ж batch (одна транзакція): MAX(id) — він.
-          d1.prepare("INSERT INTO food_aliases (alias, food_id) VALUES (?, (SELECT MAX(id) FROM foods))").bind(key),
+          ownerId === null
+            ? d1.prepare("INSERT INTO food_aliases (alias, food_id) VALUES (?, (SELECT MAX(id) FROM foods))").bind(key)
+            : d1.prepare("INSERT INTO private_food_aliases (user_id, alias, food_id) VALUES (?, ?, (SELECT MAX(id) FROM foods))").bind(ownerId, key),
         ]);
       } catch (e) {
-        const raced = await repo.findFoodByAlias(key);
+        const raced = await repo.findFoodByAlias(key, ownerId);
         if (raced) return raced;
         throw e;
       }
-      return repo.findFoodByAlias(key);
+      return repo.findFoodByAlias(key, ownerId);
     },
 
     /**
@@ -1501,13 +1577,14 @@ export function createRepo(db: Db) {
     },
 
     /**
-     * Назви каталогу для запиту до моделі (спільний каталог, без userId): спершу `seed` за id, далі решта за кількістю
-     * використань у meal_items, потім за id — детермінований порядок.
+     * Назви каталогу для запиту до моделі, видимі `viewerId` (спільний каталог + власні оцінки гостя, Фаза 6, розділ 16):
+     * спершу `seed` за id, далі решта за кількістю використань у meal_items, потім за id — детермінований порядок.
      */
-    async knownFoodNames(limit: number): Promise<string[]> {
+    async knownFoodNames(limit: number, viewerId: number | null = null): Promise<string[]> {
       const rows = await db.all<{ name_uk: string }>(sql`
         SELECT f.name_uk AS name_uk FROM foods f
         LEFT JOIN (SELECT food_id, COUNT(*) AS n FROM meal_items GROUP BY food_id) u ON u.food_id = f.id
+        WHERE f.created_by IS NULL OR f.created_by = ${viewerId}
         ORDER BY f.source != 'seed', CASE WHEN f.source = 'seed' THEN 0 ELSE -COALESCE(u.n, 0) END, f.id
         LIMIT ${limit}`);
       return rows.map((r) => r.name_uk);

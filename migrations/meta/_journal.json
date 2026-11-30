@@ -106,6 +106,13 @@
       "when": 1795424788697,
       "tag": "0014_rest_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1795425388697,
+      "tag": "0015_guest_invites",
+      "breakpoints": true
     }
   ]
 }

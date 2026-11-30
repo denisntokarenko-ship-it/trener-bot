@@ -7,6 +7,7 @@
 //         🎥 відео · ⚖️ вага · 🔁 заміна · ⏭ пропуск · 🏆 рекорд · 🍽 їжа · 😴 сон.
 import type { Exercise, ProfileRow, ProgramDay, StartWeight } from "../db/repo";
 // `.ts` — бо scripts/set-webhook.ts і set-bot-profile.ts запускає голий node (зняття типів не дописує розширень): значення з src — лише з розширенням.
+import { GUESTS_MAX, INVITES_PER_DAY } from "../config.ts";
 import { GOAL_LABELS, type Goal, type Plan } from "../domain/plan.ts";
 import { NO_UNITS, kgUnit, repsTail, unitsNote, unitsOf, type ExerciseUnits } from "../domain/units.ts";
 
@@ -1086,3 +1087,19 @@ export function prescriptionText(p: { weightKg: number; targetReps: number; reas
 }
 /** Рядок про наслідок зміни діапазону для ваг: прогресія міряє минулу сесію проти поточного слота. */
 export const proposalWeightsLine = (was: string, will: string): string => `Наступне призначення: було ${was} → стане ${will}`;
+
+// --- Фаза 6: гостьові запрошення (docs/spec/phase-6.md, розділ 9). `date` — останній день гостя `ДД.ММ.РРРР` (з константи). ---
+
+export const INVITE_LINK = (link: string, date: string): string =>
+  `🎟 Запрошення для однієї людини: ${link}\nДіє 72 год, доступ — до ${date} включно. Увійде той, хто натисне першим — не пересилай у групи.`;
+/** Ліміт ковзний — «завтра» не годиться. */
+export const INVITE_LIMIT = `За добу вже ${INVITES_PER_DAY} запрошень. Спробуй пізніше.`;
+export const INVITE_FULL = `Гостей уже максимум (${GUESTS_MAX}). Нові запрошення не створюються.`;
+export const INVITE_CLOSED = (date: string): string => `Гостьовий доступ закрито ${date}. Нові запрошення не створюються.`;
+/** Єдиний текст на всі причини невдачі входу (битий, чужий, використаний, прострочений, після дати, ліміт, гість уже був). */
+export const INVITE_INVALID = "Посилання не діє. Попроси нове в того, хто його надіслав.";
+/** Приватність — перед звичайним екраном /start гостя. */
+export const GUEST_WELCOME = (date: string): string =>
+  `👋 Ти тут гостем до ${date} включно. Бот зберігає твоє ім'я в Telegram, відповіді анкети, тренування, вагу, їжу й листування з ШІ-тренером. ` +
+  `Фото їжі й повідомлення ШІ-тренеру (разом із потрібними йому даними тренувань і харчування) бот передає в Anthropic для обробки; самих фото бот не зберігає. ` +
+  `Після ${date} бот перестане відповідати, а дані залишаться, доки їх не видалять. Хочеш видалити раніше — напиши тому, хто дав посилання.`;
