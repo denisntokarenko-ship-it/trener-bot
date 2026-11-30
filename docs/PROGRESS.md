@@ -49,8 +49,15 @@
 | 4.4 | Деплой Фази 4 у прод | Opus 5.5 | xhigh | phase-4/04-prod-release | ✅ | ✅ |
 | R-4 | Фінальне рев'ю MVP | Opus 5.5 | xhigh | review/phase-4 | ✅ | — |
 | F-4 | Виправлення за рев'ю Фази 4 | Opus 5.5 | xhigh | fix/phase-4-review | ✅ | — |
-| W | Розминка: екран кардіо + суглоби (без міграцій) | Sonnet 5.5 | medium | feat/warmup | 🟡 | — |
-| U | Одиниці вправи: вага однієї гантелі, повтори на кожну сторону (міграція 0011) | Sonnet 5.5 | medium | claude/dumbbell-unilateral-units-ad12b5 | 🟡 | — |
+| W | Розминка: екран кардіо + суглоби (без міграцій) | Sonnet 5.5 | medium | feat/warmup | ✅ | — |
+| U | Одиниці вправи: вага однієї гантелі, повтори на кожну сторону (міграція 0011) | Sonnet 5.5 | medium | claude/dumbbell-unilateral-units-ad12b5 | ✅ | — |
+| D | Дані до правила одиниць: гантельні ваги й повтори односторонніх навпіл (міграції 0012, 0013) | Opus 5.5 | high | fix/dumbbell-sum-backfill, fix/unilateral-reps-backfill | ✅ | — |
+| 5.0 | Специфікація Фази 5: таймер відпочинку й «Чому ця вправа?» | Opus 5.5 | high | docs/spec-phase-5 | ⬜ | ⬜ |
+| 5.1 | Таймер відпочинку: DO, alarm, перше нагадування | Sonnet 5.5 | high | phase-5/01-rest-timer | ⬜ | ⬜ |
+| 5.2 | Друге нагадування, вимикач, тексти | Sonnet 5.5 | medium | phase-5/02-rest-reminders | ⬜ | — |
+| 5.3 | Кнопка «Чому ця вправа?» (ворота лише 5.0) | Sonnet 5.5 | medium | phase-5/03-why-exercise | ⬜ | — |
+| 5.4 | Деплой Фази 5 у прод | Opus 5.5 | xhigh | phase-5/04-prod-release | ⬜ | ⬜ |
+| R-5 | Рев'ю Фази 5 | Opus 5.5 | xhigh | review/phase-5 | ⬜ | — |
 
 ## Борг
 
