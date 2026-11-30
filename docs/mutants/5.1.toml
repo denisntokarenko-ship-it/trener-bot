@@ -204,3 +204,34 @@ old = '''    try {
 new = '''    await rest.cancel(userId);'''
 why = "cancel поза try: збій DO зупиняє пропуск і оцінку"
 match = "P5\\.1\\.26"
+
+# --- Рев'ю 5.1 (docs/reviews/5.1.md): тест на кожну дрібницю, що змінювала код або закривала прогалину тестів ---
+
+[[mutant]]
+id = "R-D2"
+file = "src/bot/workout-flow.ts"
+old = '''    try {
+      return restHhmm(a.dueAt, (await repo.getUserTz(userId)) ?? "Europe/Kyiv");
+    } catch (e) {
+      console.warn("rest_hint_failed", { error: e instanceof Error ? e.name : typeof e });
+      return null;
+    }'''
+new = '''    return restHhmm(a.dueAt, (await repo.getUserTz(userId)) ?? "Europe/Kyiv");'''
+why = "Д2: getUserTz поза try — збій читання tz ламає екран після ✅"
+match = "Д2"
+
+[[mutant]]
+id = "R-D3"
+file = "src/app.ts"
+old = '''    console.warn("rest_timer_unbound");'''
+new = ""
+why = "Д3: відсутній binding REST_TIMER вимикає таймер мовчки"
+match = "Д3"
+
+[[mutant]]
+id = "R-D4"
+file = "src/db/repo.ts"
+old = '''        .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))'''
+new = '''        .where(eq(workouts.id, workoutId))'''
+why = "Д4: getWorkout без фільтра userId — alarm власника бачить чуже тренування"
+match = "Д4"

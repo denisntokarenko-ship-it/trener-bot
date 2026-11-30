@@ -114,6 +114,23 @@ export async function handleRequest(request: Request, env: Env, handler: UpdateH
   return ok();
 }
 
+/** Рев'ю 5.1, Д3: binding `REST_TIMER` не успадковується env-блоками — його відсутність вимикає таймер; кажемо про це один раз на ізолят. */
+let restUnboundWarned = false;
+/** Скидає позначку «вже попереджено» (тести). */
+export function resetRestUnboundWarning(): void {
+  restUnboundWarned = false;
+}
+
+function restPortFor(env: Env, explicit: RestTimerPort | undefined): RestTimerPort | undefined {
+  if (explicit) return explicit;
+  if (env.REST_TIMER) return restTimerPort(env.REST_TIMER);
+  if (!restUnboundWarned) {
+    restUnboundWarned = true;
+    console.warn("rest_timer_unbound");
+  }
+  return undefined;
+}
+
 // getMe — один раз на ізолят: далі botInfo передається новим Bot без звернення до Telegram.
 let cachedBotInfo: UserFromGetMe | undefined;
 
@@ -144,7 +161,7 @@ export function telegramHandler(
       anthropicFetch: opts.anthropicFetch,
       foodTimeoutMs: opts.foodTimeoutMs,
       chatTimeoutMs: opts.chatTimeoutMs,
-      restTimer: opts.restTimer ?? (env.REST_TIMER ? restTimerPort(env.REST_TIMER) : undefined),
+      restTimer: restPortFor(env, opts.restTimer),
     });
     try {
       // Без webhookCallback: апдейт уже розібрано й перевірено в handleRequest (шлях, секрет, білий список, дедуп),

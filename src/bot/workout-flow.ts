@@ -101,7 +101,13 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       console.warn("rest_timer_arm_failed", { error: e instanceof Error ? e.name : typeof e });
       return null;
     }
-    return restHhmm(a.dueAt, (await repo.getUserTz(userId)) ?? "Europe/Kyiv");
+    // Підказка — необов'язкова: збій читання tz лише прибирає її, екран і відповідь ідуть далі (рев'ю 5.1, Д2).
+    try {
+      return restHhmm(a.dueAt, (await repo.getUserTz(userId)) ?? "Europe/Kyiv");
+    } catch (e) {
+      console.warn("rest_hint_failed", { error: e instanceof Error ? e.name : typeof e });
+      return null;
+    }
   }
 
   /** `cancel` — після перевірок кнопки, до запису в D1 (рев'ю 5.0, В6); виняток лише логується, дія виконується далі. */

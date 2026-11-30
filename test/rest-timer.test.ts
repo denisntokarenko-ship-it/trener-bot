@@ -6,7 +6,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import type { Update } from "grammy/types";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { seedStatements } from "../scripts/seed-core";
-import { handleRequest, telegramHandler } from "../src/app";
+import { handleRequest, resetRestUnboundWarning, telegramHandler } from "../src/app";
 import { RATING_TEXT } from "../src/bot/texts";
 import { STALE_AFTER_MS } from "../src/config";
 import { createDb } from "../src/db/client";
@@ -288,6 +288,67 @@ describe("P5.1 ✅ ставить таймер", () => {
     expect(view().text).not.toContain("⏱");
     expect(answers()).toHaveLength(2); // розминка + ✅
     expect(warnSpy.mock.calls.some((c) => c[0] === "rest_timer_arm_failed")).toBe(true);
+  });
+});
+
+describe("рев'ю 5.1: дрібниці", () => {
+  it("Д2: getUserTz кидає після успішного arm → екран наступного підходу без ⏱, answerCallbackQuery один, лог rest_hint_failed", async () => {
+    await trening();
+    const tzBroken = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get(t, k) {
+          const v = Reflect.get(t, k) as unknown;
+          if (k === "prepare")
+            return (q: string) => {
+              if (/select "tz" from "users"/i.test(q)) throw new Error("D1_ERROR: tz unavailable");
+              return t.prepare(q);
+            };
+          return typeof v === "function" ? v.bind(t) : v;
+        },
+      }),
+    };
+    const handler = telegramHandler(tzBroken, { fetch: tg.fetch, botInfo, now: () => nowMs, restTimer: port });
+    const before = answers().length;
+    await handleRequest(webhookRequest(cbUpdate(button("✅").callback_data)), tzBroken, handler);
+    expect(await setCount()).toBe(1);
+    expect((await doState(OWNER)).t).toMatchObject({ rows: 1, gen: 1 });
+    expect(view().text).toContain("Підхід 2/3");
+    expect(view().text).not.toContain("⏱");
+    expect(answers()).toHaveLength(before + 1);
+    expect(warnSpy.mock.calls.some((c) => c[0] === "rest_hint_failed")).toBe(true);
+  });
+
+  it("Д3: binding REST_TIMER немає, порт не передано → один warn rest_timer_unbound на ізолят; явний порт — без warn", async () => {
+    resetRestUnboundWarning();
+    const { REST_TIMER: _unbound, ...noDo } = env;
+    void _unbound;
+    for (const update of [textUpdate(updateId++, OWNER, "/trening"), textUpdate(updateId++, OWNER, "/prohrama")]) {
+      await handleRequest(webhookRequest(update), noDo, telegramHandler(noDo, { fetch: tg.fetch, botInfo, now: () => nowMs }));
+    }
+    expect(warnSpy.mock.calls.filter((c) => c[0] === "rest_timer_unbound")).toHaveLength(1);
+    resetRestUnboundWarning();
+    await trening(); // явний порт-шпигун
+    await press("✅");
+    expect(warnSpy.mock.calls.filter((c) => c[0] === "rest_timer_unbound")).toHaveLength(1);
+    expect((await doState(OWNER)).t).not.toBeNull();
+  });
+
+  it("Д4: стан DO власника вказує на тренування іншого користувача → тиша, t видалено (repo фільтрує за userId)", async () => {
+    await repo.upsertUser(OTHER, "Інший", 0);
+    await env.DB.batch(seedStatements(0).map((s) => env.DB.prepare(s)));
+    const day = (await repo.getProgramDay(OTHER, "A"))!;
+    const w = (await repo.startWorkout(OTHER, day.id, Date.now()))!.workout;
+    const slot = day.slots[0]!;
+    await repo.upsertSet(OTHER, { workoutId: w.id, programExerciseId: slot.id, exerciseId: slot.exercise.id, setNo: 1, weightKg: 20, reps: 8, prescribedWeightKg: 20, prescribedReps: 8, skipped: false });
+    // rows 0 — як «чужі рядки не видно»; rows 1 — як справжня кількість рядків чужого тренування.
+    for (const rows of [0, 1]) {
+      await realPort.arm(OWNER, { workoutId: w.id, rows, dueAt: Date.now() + 60_000 });
+      await expire(OWNER);
+      expect(await runDurableObjectAlarm(stub(OWNER))).toBe(true);
+      expect(reminders(), `rows ${rows}`).toEqual([]);
+      expect((await doState(OWNER)).t).toBeNull();
+    }
   });
 });
 
