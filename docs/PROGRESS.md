@@ -60,7 +60,7 @@
 | R-5 | Рев'ю Фази 5 | Opus 5.5 | xhigh | review/phase-5 | ⬜ | — |
 | 6.0 | Специфікація Фази 6: гостьові запрошення на місяць | Opus 5.5 | high | docs/spec-phase-6 | ✅ | ✅ |
 | 6.1 | Запрошення, гостьовий доступ, межа дати | Sonnet 5.5 | high | phase-6/01-guest-invites | ✅ | ✅ |
-| 6.2 | Реліз Фази 6 у прод | Opus 5.5 | xhigh | phase-6/02-prod-release | ⬜ | ⬜ |
+| 6.2 | Реліз Фази 6 у прод | Opus 5.5 | xhigh | phase-6/02-prod-release | ✅ | ⬜ |
 
 ## Борг
 
@@ -127,6 +127,7 @@
 
 ## Нотатка для наступного кроку
 
+- 6.2 ✅ (PR — `phase-6/02-prod-release`; рев'ю ⬜): прод `main 7c5a3a4`, версія **`09a07630`** (на 100% і остання; sha256 `index.js` з API = dry-run), міграції 0000–0015. Дані до релізу не змінені (лічильники й хеші 23 старих таблиць, `foods` — за старими стовпцями). Бекап `prod-20261130-182635` (sha256 — RUNBOOK). **Ціль відкату — `98b340ce`** (код Фази 5 з класом `RestTimer`), вимикач гостей без деплою — RUNBOOK «Реліз Фази 6». «3 розбіжні» рецензента 6.1 = дамп до 0014 у схему з 0014 (`users.rest_reminders`), не дефект. Чекає людину: ліміт Console, перше запрошення, вхід гостя (пакет — PR 6.2).
 - 6.1 ✅ (PR — `phase-6/01-guest-invites`; деплою немає — 6.2): міграція `0015_guest_invites.sql`; `src/access.ts` — єдиний читач `ALLOWED_TELEGRAM_IDS` (`memberIds`, `canAccess`, `hasAccess`, `accessFilter`, `isMember`), R1–R4 переведено (вебхук, `runCron` → `ReminderOptions.access`, alarm DO через `hasAccess` з `clock`). `/zaproshennia` (`src/bot/invite-flow.ts`), шлях `/start <код>` — `redeemPath` в `app.ts`, код/хеш/строк — `src/domain/invite.ts`. Тести `test/guest-invites.test.ts` (P6.1–P6.4), мутанти `docs/mutants/6.1.md`. `handleRequest` отримав 5-й параметр `{ fetch }` (відповідь `INVITE_INVALID` без grammY). 6.2: `npm run backup:prod` перед `0015`. Рев'ю 6.1 — ПРИЙНЯТИ ПІСЛЯ ВИПРАВЛЕНЬ: В1, Д1–Д4 закрито (відповідь — у `docs/reviews/6.1.md`); В2 — за рішенням 👤: оцінки продуктів від гостя бачить лише він (`foods.created_by`, `private_food_aliases`, `phase-6.md` розділ 16).
 - 6.0 ✅, рев'ю ✅ (PR #74; `docs/reviews/6.0.md` — ПРИЙНЯТИ ПІСЛЯ ВИПРАВЛЕНЬ, В1–В5 і Д1–Д7 закрито): `docs/spec/phase-6.md` + зріз `phase-6-ops.md` (гроші, очистка). Міграція 0015 (`invites` з хешем коду, `guest_access`), `/zaproshennia` (не в меню), шлях `/start <код>` у кроці 4 вебхука (дедуп до погашення, погашення одним `DB.batch`, будь-який виняток — лог без відповіді), одна функція доступу `src/access.ts` для R1–R4, межа `GUEST_ACCESS_UNTIL_MS` = 2027-01-01 00:00 Київ. **Для 6.1:** годинник DO — поле `clock` (тести не залежать від справжньої дати); `createBot` отримує `isMember`; коментар `domain/rest.ts:46` переписати. 👤 до 6.2: межа дати, `GUESTS_MAX` (чернетка 20), ліміт Anthropic Console (рекомендація $30/міс — `phase-6-ops.md`).
 - 5.4 ✅, рев'ю ✅ (PR #70; `docs/reviews/5.4.md` — ПРИЙНЯТИ ПІСЛЯ ВИПРАВЛЕНЬ, В1–В2 і Д1–Д7 закрито): прод `main 5ace8a3`, версія `98b340ce` (визначати за `deployments list`), міграції 0000–0014, DO `RestTimer`; дані до релізу не змінені (лічильники й хеші 23 таблиць). **`wrangler rollback` на версію без класу DO API відхиляє** — ціль відкату `092066df` явно за id (гілка `rollback/pre-phase-5`), таймер — вимикач `rest_reminders = 0`; після `versions upload` збірки — одразу `deploy:prod`, інакше ламається `secret put`: RUNBOOK «Реліз Фази 5». Живий пакет — у «Борг».
