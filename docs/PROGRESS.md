@@ -58,6 +58,9 @@
 | 5.3 | Кнопка «Чому ця вправа?» (ворота лише 5.0) | Sonnet 5.5 | medium | phase-5/03-why-exercise | ✅ | — |
 | 5.4 | Деплой Фази 5 у прод | Opus 5.5 | xhigh | phase-5/04-prod-release | ✅ | ✅ |
 | R-5 | Рев'ю Фази 5 | Opus 5.5 | xhigh | review/phase-5 | ⬜ | — |
+| 6.0 | Специфікація Фази 6: гостьові запрошення на місяць | Opus 5.5 | high | docs/spec-phase-6 | ⬜ | ⬜ |
+| 6.1 | Запрошення, гостьовий доступ, межа дати | Sonnet 5.5 | high | phase-6/01-guest-invites | ⬜ | ⬜ |
+| 6.2 | Реліз Фази 6 у прод | Opus 5.5 | xhigh | phase-6/02-prod-release | ⬜ | ⬜ |
 
 ## Борг
 
