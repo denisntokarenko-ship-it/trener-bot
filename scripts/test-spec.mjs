@@ -294,6 +294,40 @@ for (const [key, label] of Object.entries(MUTANTS)) {
 
 // ---------- Звіт ----------
 
+// ---------- Фаза 5 (завдання 5.0): гонки й мутанти посилаються на наявні критерії ----------
+
+const phase5 = read('docs/spec/phase-5.md');
+// Номери критеріїв історії P5.N: «1. **Given** …» у розділі «### P5.N».
+const criteria5 = (n) => {
+  const nums = section(phase5, `### P5.${n} `).match(/^\d+(?=\. \*\*Given\*\*)/gm) ?? [];
+  return new Set(nums.map((x) => `P5.${n}.${x}`));
+};
+const known5 = new Set([1, 2, 3].flatMap((n) => [...criteria5(n)]));
+const refs = (text) => text.match(/P5\.[123]\.\d+/g) ?? [];
+
+check('5.0-Г', 'кожна гонка розділу 6 має поведінку й критерій, що існує', () => {
+  const rows = tableRows(section(phase5, '## 6. '));
+  assert(rows.length >= 7, `гонок ${rows.length} < 7 (список промпту 5.0)`);
+  for (const [id, , behaviour, crit] of rows) {
+    assert(/^Г\d+$/.test(id), `рядок без id Г: «${id}»`);
+    assert(behaviour && behaviour.length > 10, `${id}: немає поведінки`);
+    const r = refs(crit ?? '');
+    assert(r.length > 0, `${id}: немає критерію`);
+    for (const x of r) assert(known5.has(x), `${id}: критерію ${x} немає`);
+  }
+});
+
+check('5.0-М', 'мутанти 5.1, 5.2, 5.3 є й посилаються на наявні критерії', () => {
+  const m = section(phase5, '## 10. ');
+  for (const n of [1, 2, 3]) {
+    const line = m.split('\n').find((l) => l.startsWith(`**5.${n}:**`));
+    assert(line, `немає мутантів 5.${n}`);
+    const r = refs(line);
+    assert(r.length >= 5, `5.${n}: посилань на критерії ${r.length} < 5`);
+    for (const x of r) assert(known5.has(x), `5.${n}: критерію ${x} немає`);
+  }
+});
+
 for (const r of results) {
   console.log(`${r.ok ? '✅' : '❌'} ${r.id} — ${r.name}${r.ok ? '' : `\n     ${r.why}`}`);
 }
