@@ -2,6 +2,7 @@
 import { Bot, BotError } from "grammy";
 import type { UserFromGetMe } from "grammy/types";
 import type { Repo } from "../db/repo";
+import type { RestTimerPort } from "../domain/rest";
 import { CHAT_TIMEOUT_MS, FOOD_TIMEOUT_MS } from "../config";
 import { createChatFlow, isProposalCb } from "./chat-flow";
 import { createFoodFlow, isFoodCb } from "./food-flow";
@@ -27,6 +28,8 @@ export interface BotOptions {
   foodTimeoutMs?: number;
   /** Дедлайн циклу чату (тести зменшують). */
   chatTimeoutMs?: number;
+  /** Таймер відпочинку (Фаза 5); немає — не ставиться. */
+  restTimer?: RestTimerPort;
 }
 
 export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot {
@@ -49,7 +52,7 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
     await next();
   });
 
-  const flow = createWorkoutFlow(repo, now);
+  const flow = createWorkoutFlow(repo, now, opts.restTimer);
   const onboarding = createOnboardingFlow(repo, now);
   const weight = createWeightFlow(repo, now);
   const food = createFoodFlow(repo, now);

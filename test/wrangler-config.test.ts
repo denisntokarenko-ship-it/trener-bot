@@ -30,3 +30,25 @@ describe("wrangler.jsonc: version_metadata", () => {
     for (const [name, block] of Object.entries(withMeta.env ?? {})) expect(block.version_metadata?.binding, `env.${name}`).toBe("CF_VERSION_METADATA");
   });
 });
+
+// Фаза 5 (5.1): таймер відпочинку — `exports` (SQLite) на верхньому рівні (env успадковують), binding REST_TIMER — у кожному env (не успадковується).
+describe("wrangler.jsonc: Durable Object таймера відпочинку", () => {
+  type DoBlock = { durable_objects?: { bindings?: { name?: string; class_name?: string }[] }; exports?: unknown; migrations?: unknown };
+  const cfg = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, "")) as DoBlock & { env?: Record<string, DoBlock> };
+  const binding = [{ name: "REST_TIMER", class_name: "RestTimer" }];
+
+  it("exports: RestTimer — durable-object зі storage sqlite; migrations немає (не змішуються)", () => {
+    expect(cfg.exports).toEqual({ RestTimer: { type: "durable-object", storage: "sqlite" } });
+    expect(cfg.migrations).toBeUndefined();
+  });
+
+  it("binding REST_TIMER → RestTimer на верхньому рівні й у кожному env; env не перевизначає exports і не має migrations", () => {
+    expect(cfg.durable_objects?.bindings).toEqual(binding);
+    expect(Object.keys(cfg.env ?? {}).sort()).toEqual(["preview", "production"]);
+    for (const [name, block] of Object.entries(cfg.env ?? {})) {
+      expect(block.durable_objects?.bindings, `env.${name}`).toEqual(binding);
+      expect(block.exports, `env.${name}`).toBeUndefined();
+      expect(block.migrations, `env.${name}`).toBeUndefined();
+    }
+  });
+});

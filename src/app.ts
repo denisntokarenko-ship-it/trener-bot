@@ -7,6 +7,8 @@ import { WEBHOOK_PATH } from "./constants";
 import { createDb } from "./db/client";
 import { createRepo } from "./db/repo";
 import type { Env } from "./env";
+import type { RestTimerPort } from "./domain/rest";
+import { restTimerPort } from "./rest/port";
 
 export { WEBHOOK_PATH };
 const SECRET_HEADER = "X-Telegram-Bot-Api-Secret-Token";
@@ -126,6 +128,8 @@ export function telegramHandler(
     anthropicFetch?: typeof fetch;
     foodTimeoutMs?: number;
     chatTimeoutMs?: number;
+    /** Порт таймера відпочинку (тести підставляють шпигуна); немає — з binding `REST_TIMER`. */
+    restTimer?: RestTimerPort;
   } = {},
 ): UpdateHandler {
   return async (update) => {
@@ -140,6 +144,7 @@ export function telegramHandler(
       anthropicFetch: opts.anthropicFetch,
       foodTimeoutMs: opts.foodTimeoutMs,
       chatTimeoutMs: opts.chatTimeoutMs,
+      restTimer: opts.restTimer ?? (env.REST_TIMER ? restTimerPort(env.REST_TIMER) : undefined),
     });
     try {
       // Без webhookCallback: апдейт уже розібрано й перевірено в handleRequest (шлях, секрет, білий список, дедуп),
