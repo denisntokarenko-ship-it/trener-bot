@@ -1,0 +1,70 @@
+test = "npx vitest run test/exercise-why.test.ts --reporter=dot"
+timeout = 300
+
+# Мутанти 5.3 зі спеки (docs/spec/phase-5-why.md, розділ 5).
+
+[[mutant]]
+id = "M1"
+file = "src/domain/exercise-why.ts"
+old = '''export const WHY_MAX = 200;'''
+new = '''export const WHY_MAX = 220;'''
+why = "межа тексту 220 замість 200"
+match = "P5.3.3 межі"
+
+[[mutant]]
+id = "M2"
+file = "src/domain/exercise-why.ts"
+old = '''sentences > 2'''
+new = '''sentences > 3'''
+why = "три речення дозволено"
+match = "P5.3.3 межі"
+
+[[mutant]]
+id = "M3"
+file = "src/domain/exercise-why.ts"
+old = '''  "pull-up": "Найширші м'язи спини й біцепси. Найкраща вправа на спину з власною вагою: потрібен лише турнік.",
+'''
+new = ''''''
+why = "видалено ключ WHY_UK (pull-up)"
+match = "P5.3.1 ключі"
+
+[[mutant]]
+id = "M4"
+file = "src/bot/workout-view.ts"
+old = '''whyCb(m.exercise.id)'''
+new = '''whyCb(m.programExerciseId)'''
+why = "h: зі слотом (program_exercise_id) замість вправи на екрані; ScreenModel не має окремого поля «вправа слота», тож слот — найближча форма"
+match = "екран заміни"
+
+[[mutant]]
+id = "M5"
+file = "src/bot/why-flow.ts"
+old = '''show_alert: true'''
+new = '''show_alert: false'''
+why = "спливне вікно вимкнено"
+match = "P5.3.5 h:2"
+
+[[mutant]]
+id = "M6"
+file = "src/bot/why-flow.ts"
+old = '''text = exercise ? whyFor(exercise.slug) : null;'''
+new = '''text = exercise ? whyFor(exercise.slug) : null;
+        await ctx.editMessageReplyMarkup();'''
+why = "h редагує екран (знімає клавіатуру)"
+match = "P5.3.5 h:2"
+
+[[mutant]]
+id = "M7"
+file = "src/bot/why-flow.ts"
+old = '''const exercise = await repo.getExercise(id);'''
+new = '''const exercise = (await repo.getActiveWorkout(ctx.from!.id)) ? await repo.getExercise(id) : null;'''
+why = "h вимагає active-тренування"
+match = "P5.3.7 тренування done"
+
+[[mutant]]
+id = "M8"
+file = "src/bot/bot.ts"
+old = '''    if (isWhyCb(d)) return why.callback(ctx);'''
+new = '''    if (false) return why.callback(ctx);'''
+why = "h маршрутизовано через flow.callback (власний маршрут прибрано): parseCb → «Кнопка застаріла» замість довідки"
+match = "P5.3.5 h:2"
