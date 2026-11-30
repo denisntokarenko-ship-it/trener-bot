@@ -1,5 +1,9 @@
-// Кроки 2 і 4 порядку обробки (phase-0.md): чисті функції, без БД і без Telegram API.
+// Кроки 2 і 4 порядку обробки (phase-0.md) і одна функція доступу (phase-6.md, розділ 5).
+// Цей файл — ЄДИНИЙ читач секрету ALLOWED_TELEGRAM_IDS: вебхук, крон і alarm таймера питають лише функції нижче.
 import type { Update } from "grammy/types";
+import { GUEST_ACCESS_UNTIL_MS } from "./config";
+import type { Repo } from "./db/repo";
+import type { Env } from "./env";
 
 const encoder = new TextEncoder();
 
@@ -16,7 +20,7 @@ export function secretMatches(given: string | null, expected: string | undefined
 }
 
 /** "111, 222" → {"111","222"}. Порожній чи не заданий список — порожня множина (fail closed). */
-export function parseAllowedIds(raw: string | undefined): Set<string> {
+function parseAllowedIds(raw: string | undefined): Set<string> {
   const ids = new Set<string>();
   for (const part of (raw ?? "").split(",")) {
     const id = part.trim();
@@ -36,6 +40,36 @@ export function privateSenderId(update: Update): number | undefined {
   return undefined;
 }
 
-export function isAllowed(senderId: number | undefined, allowed: Set<string>): boolean {
-  return senderId !== undefined && allowed.has(String(senderId));
+/** Учасники — розбір секрету `ALLOWED_TELEGRAM_IDS`. */
+export function memberIds(env: Pick<Env, "ALLOWED_TELEGRAM_IDS">): Set<string> {
+  return parseAllowedIds(env.ALLOWED_TELEGRAM_IDS);
+}
+
+/** Учасник (у секреті) чи ні — для команди запрошень і `GUEST_WELCOME` (обробник секрету не читає). */
+export function isMember(env: Pick<Env, "ALLOWED_TELEGRAM_IDS">, userId: number): boolean {
+  return memberIds(env).has(String(userId));
+}
+
+/**
+ * Чисте правило доступу. Порожній перелік учасників — доступу немає нікому, гостям теж (fail closed).
+ * Гість — доки `now < min(guestUntil, GUEST_ACCESS_UNTIL_MS)`: константа сильніша за знімок у рядку.
+ */
+export function canAccess(userId: number, members: ReadonlySet<string>, guestUntil: number | null, now: number): boolean {
+  if (members.size === 0) return false;
+  if (members.has(String(userId))) return true;
+  return guestUntil !== null && now < Math.min(guestUntil, GUEST_ACCESS_UNTIL_MS);
+}
+
+/** Доступ одного користувача: учасник — без запиту до D1; інакше один SELECT guest_access за ключем. Виняток D1 летить далі. */
+export async function hasAccess(env: Pick<Env, "ALLOWED_TELEGRAM_IDS">, repo: Pick<Repo, "getGuestUntil">, userId: number, now: number): Promise<boolean> {
+  const members = memberIds(env);
+  if (members.has(String(userId))) return true;
+  return canAccess(userId, members, await repo.getGuestUntil(userId), now);
+}
+
+/** Предикат доступу для крону: один запит guest_access на тік, далі `canAccess` для кожного. */
+export async function accessFilter(env: Pick<Env, "ALLOWED_TELEGRAM_IDS">, repo: Pick<Repo, "getGuestUntils">, now: number): Promise<(userId: number) => boolean> {
+  const members = memberIds(env);
+  const guests = await repo.getGuestUntils();
+  return (userId) => canAccess(userId, members, guests.get(userId) ?? null, now);
 }

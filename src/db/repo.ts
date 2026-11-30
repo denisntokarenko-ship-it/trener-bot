@@ -1,6 +1,6 @@
 // Єдиний вхід у D1. Функції над даними користувача приймають userId (N8): чужий рядок для них не існує —
 // читання дає null / [], запис — false без змін (phase-1.md, «Ізоляція»). Винятки без userId:
-// processed_updates (службова, ключ — update_id), foods і food_aliases (спільний каталог, як exercises), expirePendingMeals, expireProposals, abandonStale і getReminderUsers (крон по всіх користувачах) та cron_state (один рядок).
+// processed_updates (службова, ключ — update_id), foods і food_aliases (спільний каталог, як exercises), expirePendingMeals, expireProposals, abandonStale і getReminderUsers (крон по всіх користувачах), cron_state (один рядок) і countGuests/getGuestUntils (Фаза 6: лише для функції доступу src/access.ts).
 import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { CHAT_HISTORY_MAX_AGE_MS, CHAT_HISTORY_TURNS, CHAT_INFLIGHT_MS, CHAT_TURN_MAX_CHARS, FOOD_MAX_ITEMS, PROPOSAL_TTL_MS, PROPOSALS_PENDING_MAX, STALE_AFTER_MS } from "../config";
 import type { Db } from "./client";
@@ -408,6 +408,69 @@ export function createRepo(db: Db) {
         .onConflictDoNothing()
         .run();
       return res.meta.changes === 1;
+    },
+
+    // --- Фаза 6: запрошення й гостьовий доступ (docs/spec/phase-6.md, розділи 4 і 6). ---
+
+    /**
+     * Нове запрошення учасника `memberId`, лише якщо за ковзні 24 год у нього менше за `perDay` запрошень (використані теж).
+     * Ліміт і вставка — один оператор `INSERT … SELECT … WHERE count < ?` (Г2): окремий SELECT перед INSERT пропустив би паралельні команди.
+     */
+    async createInvite(memberId: number, codeHash: string, now: number, expiresAt: number, perDay: number): Promise<boolean> {
+      const res = await db.$client
+        .prepare(
+          `INSERT INTO invites (code_hash, created_by, created_at, expires_at)
+           SELECT ?, ?, ?, ? WHERE (SELECT count(*) FROM invites WHERE created_by = ? AND created_at > ? - 86400000) < ?`,
+        )
+        .bind(codeHash, memberId, now, expiresAt, memberId, now, perDay)
+        .run();
+      return res.meta.changes === 1;
+    },
+
+    /** Скільки рядків guest_access за весь час (м'яка перевірка команди; жорстка — у redeemInvite). Міжкористувацьке — лише для доступу (N8). */
+    async countGuests(): Promise<number> {
+      const row = await db.$client.prepare("SELECT count(*) AS n FROM guest_access").first<{ n: number }>();
+      return row?.n ?? 0;
+    },
+
+    /**
+     * Погашення запрошення гостем `userId` — один `DB.batch` (SQL-транзакція D1): провал будь-якого оператора відкочує обидва.
+     * Успіх = оператор 2 вставив рядок guest_access. Винятків не ловить (крок 4.6 вебхука). Окремий SELECT «чи існує» заборонений (TOCTOU).
+     */
+    async redeemInvite(userId: number, codeHash: string, now: number, untilMs: number, max: number): Promise<boolean> {
+      const d1 = db.$client;
+      const res = await d1.batch([
+        d1
+          .prepare(
+            `UPDATE invites SET used_by = ?1, used_at = ?2
+              WHERE code_hash = ?3 AND used_by IS NULL AND expires_at > ?2
+                AND NOT EXISTS (SELECT 1 FROM guest_access WHERE user_id = ?1)
+                AND NOT EXISTS (SELECT 1 FROM invites WHERE used_by = ?1)
+                AND (SELECT count(*) FROM guest_access) < ?4`,
+          )
+          .bind(userId, now, codeHash, max),
+        d1
+          .prepare(
+            `INSERT INTO guest_access (user_id, invite_id, granted_at, until_ms)
+             SELECT used_by, id, used_at, ?4 FROM invites
+              WHERE code_hash = ?3 AND used_by = ?1 AND used_at = ?2
+                AND NOT EXISTS (SELECT 1 FROM guest_access g WHERE g.invite_id = invites.id)`,
+          )
+          .bind(userId, now, codeHash, untilMs),
+      ]);
+      return res[1]?.meta.changes === 1;
+    },
+
+    /** Межа доступу гостя `userId` (`until_ms`); не гість — null. */
+    async getGuestUntil(userId: number): Promise<number | null> {
+      const row = await db.$client.prepare("SELECT until_ms AS u FROM guest_access WHERE user_id = ?").bind(userId).first<{ u: number }>();
+      return row?.u ?? null;
+    },
+
+    /** Усі гості → until_ms. Міжкористувацьке читання лише для `accessFilter` крону (як getReminderUsers), один запит на тік. */
+    async getGuestUntils(): Promise<Map<number, number>> {
+      const { results } = await db.$client.prepare("SELECT user_id AS id, until_ms AS u FROM guest_access").all<{ id: number; u: number }>();
+      return new Map(results.map((r) => [r.id, r.u]));
     },
 
     /** Видаляє записи дедупу, старші за olderThan (UTC мс). Повертає кількість видалених. */

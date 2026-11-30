@@ -43,7 +43,7 @@ export interface RestFacts {
   rowCount: number;
   /** Є поточна позиція (слот, де рядків менше за `sets`). */
   hasPosition: boolean;
-  /** Власник у `ALLOWED_TELEGRAM_IDS`. */
+  /** Доступ за `hasAccess` (src/access.ts): учасник або активний гість. */
   allowed: boolean;
   /** `users.rest_reminders` (5.2): вимкнено — тиша. */
   remindersOn: boolean;

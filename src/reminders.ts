@@ -31,8 +31,8 @@ export interface ReminderOptions {
   anthropicFetch?: typeof fetch;
   /** Дедлайн виклику коментаря (тести зменшують). */
   commentTimeoutMs?: number;
-  /** Білий список Telegram ID (`ALLOWED_TELEGRAM_IDS`): крон лише по них. Не задано — без фільтра (прямі виклики в тестах); `runCron` передає завжди. */
-  allowedIds?: ReadonlySet<string>;
+  /** Доступ (`accessFilter`, src/access.ts): крон лише по тих, кому бот відповідає. Не задано — без фільтра (прямі виклики в тестах); `runCron` передає завжди. */
+  access?: (userId: number) => boolean;
 }
 
 // blocked — 403 (бот заблокований): заявку лишено, повтору в цей день немає; у лічильниках — «skipped», це не збій системи.
@@ -243,8 +243,8 @@ export async function runReminders(repo: Repo, token: string | undefined, now: n
   const counters: Counters = { sent: 0, skipped: 0, released: 0, errors: 0 };
   const tasks: Promise<Outcome>[] = [];
   for (const user of await repo.getReminderUsers()) {
-    // Д7 рев'ю 2.3: прибрали з allow-list — вебхук мовчить, тож і крон не пише (інакше нагадування йшли б «привиду»).
-    if (opts.allowedIds && !opts.allowedIds.has(String(user.id))) continue;
+    // Д7 рев'ю 2.3 і Фаза 6: без доступу (прибрали з секрету, гість після дати) вебхук мовчить, тож і крон не пише.
+    if (opts.access && !opts.access(user.id)) continue;
     let kinds: ReminderKind[];
     let date: string;
     try {

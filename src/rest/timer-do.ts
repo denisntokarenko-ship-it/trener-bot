@@ -2,7 +2,7 @@
 // (`idFromName(String(userId))`). Джерело правди — D1: DO лише будить і перевіряє, у D1 нічого не пише.
 // Рішення «що робити» — чисті функції src/domain/rest.ts; тут — сховище DO, читання D1 через repo і відправка.
 import { DurableObject } from "cloudflare:workers";
-import { isAllowed, parseAllowedIds } from "../access";
+import { hasAccess } from "../access";
 import { restRemind1Next, restRemind1Set, restRemind2Next, restRemind2Set } from "../bot/texts";
 import { TELEGRAM_SEND_TIMEOUT_MS } from "../config";
 import { createDb } from "../db/client";
@@ -27,6 +27,9 @@ export interface ArmInput {
 }
 
 export class RestTimer extends DurableObject<Env> {
+  /** Годинник alarm (Фаза 6, розділ 5): прод — Date.now; тести ставлять `i.clock = () => T` у runInDurableObject. */
+  clock: () => number = Date.now;
+
   /** Нова постановка: `g + 1` → `t` етапу 1 → alarm на `dueAt` (поверх наявного — замінює). */
   async arm(a: ArmInput): Promise<void> {
     if (!isId(a.userId) || !isId(a.workoutId) || !Number.isSafeInteger(a.rows) || a.rows < 0 || !Number.isSafeInteger(a.dueAt)) {
@@ -50,7 +53,7 @@ export class RestTimer extends DurableObject<Env> {
     // 1. Стан.
     const s0 = await this.ctx.storage.get<RestState>(STATE);
     if (!s0) return;
-    const now = Date.now();
+    const now = this.clock();
     // 2. Передчасний запуск (повтор доставки після успішного етапу): лише переставити alarm.
     if (isPremature(now, s0.dueAt)) {
       await this.ctx.storage.setAlarm(s0.dueAt);
@@ -88,7 +91,7 @@ export class RestTimer extends DurableObject<Env> {
     }
   }
 
-  /** Крок 3: тренування, його рядки, позиція (і текст нагадування етапу `s₀.stage` за нею), вимикач, білий список. */
+  /** Крок 3: тренування, його рядки, позиція (і текст нагадування етапу `s₀.stage` за нею), вимикач, доступ (`hasAccess` на `now`). */
   private async load(s0: RestState, now: number): Promise<{ facts: RestFacts; text: string | null }> {
     const repo = createRepo(createDb(this.env.DB));
     const workout = await repo.getWorkout(s0.userId, s0.workoutId);
@@ -116,7 +119,7 @@ export class RestTimer extends DurableObject<Env> {
         rowCount: sets.length,
         hasPosition: pos !== null,
         remindersOn,
-        allowed: isAllowed(s0.userId, parseAllowedIds(this.env.ALLOWED_TELEGRAM_IDS)),
+        allowed: await hasAccess(this.env, repo, s0.userId, now),
       },
       text,
     };

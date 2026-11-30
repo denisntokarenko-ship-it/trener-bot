@@ -1,16 +1,18 @@
-// Обробники grammY. Сюди доходять лише апдейти власника з приватного чату, уже після дедупу.
+// Обробники grammY. Сюди доходять лише апдейти з доступом (учасник або активний гість, src/access.ts) з приватного чату, уже після дедупу.
 import { Bot, BotError } from "grammy";
 import type { UserFromGetMe } from "grammy/types";
 import type { Repo } from "../db/repo";
 import type { RestTimerPort } from "../domain/rest";
 import { CHAT_TIMEOUT_MS, FOOD_TIMEOUT_MS } from "../config";
+import { guestLastDay } from "../domain/invite";
 import { createChatFlow, isProposalCb } from "./chat-flow";
 import { createFoodFlow, isFoodCb } from "./food-flow";
+import { createInviteFlow } from "./invite-flow";
 import { createMealFlow, isMealCb } from "./meal-flow";
 import { createOnboardingFlow } from "./onboarding";
 import { createSettingsFlow, isSettingsCb } from "./settings-flow";
 import { createTrendFlow, isTrendCb } from "./trend-flow";
-import { NOT_UNDERSTOOD, SOMETHING_WRONG } from "./texts";
+import { GUEST_WELCOME, NOT_UNDERSTOOD, SOMETHING_WRONG } from "./texts";
 import { createWeightFlow } from "./weight-flow";
 import { createWhyFlow, isWhyCb } from "./why-flow";
 import { createWorkoutFlow } from "./workout-flow";
@@ -31,10 +33,16 @@ export interface BotOptions {
   chatTimeoutMs?: number;
   /** Таймер відпочинку (Фаза 5); немає — не ставиться. */
   restTimer?: RestTimerPort;
+  /**
+   * Учасник (постійний список) чи ні — app.ts передає `isMember` з src/access.ts; секрет обробник не читає.
+   * Дійшов до обробника й не учасник — отже, активний гість (Фаза 6, розділ 5). Немає — ніхто не учасник (без запрошень).
+   */
+  isMember?: (userId: number) => boolean;
 }
 
 export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot {
   const now = opts.now ?? Date.now;
+  const isMember = opts.isMember ?? (() => false);
   const bot = new Bot(token, {
     botInfo: opts.botInfo,
     client: opts.fetch ? { fetch: opts.fetch } : undefined,
@@ -59,6 +67,7 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
   const weight = createWeightFlow(repo, now);
   const food = createFoodFlow(repo, now);
   const trend = createTrendFlow(repo, now);
+  const invite = createInviteFlow(repo, now);
   const settings = createSettingsFlow(repo, (ctx) => onboarding.profil(ctx), opts.restTimer);
   const meal = createMealFlow(repo, now, {
     token,
@@ -87,7 +96,13 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
     await next();
   });
 
-  bot.command("start", (ctx) => onboarding.start(ctx));
+  // Гість: спершу приватність (GUEST_WELCOME), далі звичайний /start. Параметр /start обробник ігнорує (Фаза 6, розділ 10).
+  bot.command("start", async (ctx) => {
+    if (ctx.from && !isMember(ctx.from.id)) await ctx.reply(GUEST_WELCOME(guestLastDay()));
+    await onboarding.start(ctx);
+  });
+  // Не в меню (BOT_COMMANDS спільне). Гостю — далі за ланцюжком, як невідома команда, байт у байт (Фаза 6, розділ 7).
+  bot.command("zaproshennia", (ctx, next) => (ctx.from && isMember(ctx.from.id) ? invite.command(ctx) : next()));
   bot.command("profil", (ctx) => onboarding.profil(ctx));
   bot.command("trening", (ctx) => flow.trening(ctx));
   bot.command("progres", (ctx) => flow.progres(ctx));

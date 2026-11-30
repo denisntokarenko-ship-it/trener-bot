@@ -97,6 +97,8 @@ export function fakeTelegram() {
 
 /** Усі таблиці від дочірніх до батьківських — у такому порядку їх чистить resetDb (FK у D1 увімкнені). */
 export const TABLES = [
+  "guest_access",
+  "invites",
   "chat_turns",
   "ai_proposals",
   "meal_items",

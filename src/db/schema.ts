@@ -557,3 +557,35 @@ export const chatTurns = sqliteTable(
     index("chat_turns_user_id").on(t.userId, t.id),
   ],
 );
+
+/** Одноразові запрошення (Фаза 6, 0015): у БД лише sha256(код); used_by — Telegram ID гостя, без FK (рядка users ще немає). */
+export const invites = sqliteTable(
+  "invites",
+  {
+    id: integer("id").primaryKey(),
+    codeHash: text("code_hash").notNull().unique(),
+    createdBy: integer("created_by").notNull().references(() => users.id),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    usedBy: integer("used_by").unique(),
+    usedAt: integer("used_at"),
+  },
+  (t) => [
+    check("invites_code_hash", sql`length(${t.codeHash}) = 64`),
+    check("invites_expires", sql`${t.expiresAt} > ${t.createdAt}`),
+    check("invites_used_pair", sql`(${t.usedBy} IS NULL) = (${t.usedAt} IS NULL)`),
+    index("invites_created_by").on(t.createdBy, t.createdAt),
+  ],
+);
+
+/** Доступ гостя (Фаза 6, 0015): активний, доки now < min(until_ms, GUEST_ACCESS_UNTIL_MS). user_id — Telegram ID, без FK. */
+export const guestAccess = sqliteTable(
+  "guest_access",
+  {
+    userId: integer("user_id").primaryKey(),
+    inviteId: integer("invite_id").notNull().unique().references(() => invites.id),
+    grantedAt: integer("granted_at").notNull(),
+    untilMs: integer("until_ms").notNull(),
+  },
+  (t) => [check("guest_access_until", sql`${t.untilMs} > ${t.grantedAt}`)],
+);
