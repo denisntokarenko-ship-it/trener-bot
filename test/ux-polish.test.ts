@@ -232,7 +232,7 @@ describe("знімки ключових екранів", () => {
 
       [✅ 6] [−1] [+1]
       [⚖️ Вага] [🔁 Замінити] [⏭ Пропустити]
-      [💡 Техніка]
+      [💡 Техніка] [❓ Чому ця вправа?]
       [🎥 Відео]"
     `);
     expect(screenText(model({ showCues: true, done: [{ setNo: 1, weightKg: 62.5, reps: 8, skipped: false }] }))).toMatchInlineSnapshot(`
