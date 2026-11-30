@@ -297,9 +297,12 @@ for (const [key, label] of Object.entries(MUTANTS)) {
 // ---------- Фаза 5 (завдання 5.0): гонки й мутанти посилаються на наявні критерії ----------
 
 const phase5 = read('docs/spec/phase-5.md');
+// «Чому ця вправа?» (P5.3 і мутанти 5.3) винесено в окремий зріз (рев'ю 5.0, Д7).
+const phase5why = read('docs/spec/phase-5-why.md');
+const doc5 = (n) => (n === 3 ? phase5why : phase5);
 // Номери критеріїв історії P5.N: «1. **Given** …» у розділі «### P5.N».
 const criteria5 = (n) => {
-  const nums = section(phase5, `### P5.${n} `).match(/^\d+(?=\. \*\*Given\*\*)/gm) ?? [];
+  const nums = section(doc5(n), `### P5.${n} `).match(/^\d+(?=\. \*\*Given\*\*)/gm) ?? [];
   return new Set(nums.map((x) => `P5.${n}.${x}`));
 };
 const known5 = new Set([1, 2, 3].flatMap((n) => [...criteria5(n)]));
@@ -318,8 +321,8 @@ check('5.0-Г', 'кожна гонка розділу 6 має поведінк�
 });
 
 check('5.0-М', 'мутанти 5.1, 5.2, 5.3 є й посилаються на наявні критерії', () => {
-  const m = section(phase5, '## 10. ');
   for (const n of [1, 2, 3]) {
+    const m = n === 3 ? section(phase5why, '## 5. Мутанти') : section(phase5, '## 10. ');
     const line = m.split('\n').find((l) => l.startsWith(`**5.${n}:**`));
     assert(line, `немає мутантів 5.${n}`);
     const r = refs(line);

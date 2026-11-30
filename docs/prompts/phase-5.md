@@ -139,7 +139,7 @@ DO + alarm: одне натискання → `setAlarm(now + відпочино
 ```
 Завдання 5.3. Ворота: 5.0 ✅ і рев'ю 5.0 ✅ у docs/PROGRESS.md на origin/main (від 5.1–5.2 не залежить). Інакше зупинись.
 Гілка від origin/main: phase-5/03-why-exercise.
-Прочитай docs/spec/phase-5.md (розділ «Чому ця вправа?» і критерії 5.3) і docs/spec/00-common.md.
+Прочитай docs/spec/phase-5-why.md (цілком) і docs/spec/00-common.md.
 
 Робиш:
 - Тексти для всіх 30 вправ за спекою (розділ 7: src/domain/exercise-why.ts, ключ slug, 1–2 речення ≤ 200 символів, без міграції).
