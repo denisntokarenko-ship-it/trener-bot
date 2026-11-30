@@ -3,7 +3,7 @@
 // Рішення «що робити» — чисті функції src/domain/rest.ts; тут — сховище DO, читання D1 через repo і відправка.
 import { DurableObject } from "cloudflare:workers";
 import { isAllowed, parseAllowedIds } from "../access";
-import { restRemind1Next, restRemind1Set } from "../bot/texts";
+import { restRemind1Next, restRemind1Set, restRemind2Next, restRemind2Set } from "../bot/texts";
 import { TELEGRAM_SEND_TIMEOUT_MS } from "../config";
 import { createDb } from "../db/client";
 import { createRepo } from "../db/repo";
@@ -88,23 +88,25 @@ export class RestTimer extends DurableObject<Env> {
     }
   }
 
-  /** Крок 3: тренування, його рядки, позиція (і текст нагадування за нею), білий список. */
+  /** Крок 3: тренування, його рядки, позиція (і текст нагадування етапу `s₀.stage` за нею), вимикач, білий список. */
   private async load(s0: RestState, now: number): Promise<{ facts: RestFacts; text: string | null }> {
     const repo = createRepo(createDb(this.env.DB));
     const workout = await repo.getWorkout(s0.userId, s0.workoutId);
     const sets = workout ? await repo.getWorkoutSets(s0.userId, workout.id) : [];
     const day = workout ? await repo.getProgramDay(s0.userId, workout.dayCode) : null;
     const pos = day ? restPosition(day.slots, sets) : null;
+    const remindersOn = await repo.getRestReminders(s0.userId);
+    const [remindSet, remindNext] = s0.stage === 1 ? [restRemind1Set, restRemind1Next] : [restRemind2Set, restRemind2Next];
     let text: string | null = null;
     if (day && pos) {
       if (pos.done > 0) {
         // Заміну закріплено першим записаним підходом слота — назва фактичної вправи.
         const id = pos.firstExerciseId;
         const exercise = id === null || id === pos.slot.exercise.id ? pos.slot.exercise : ((await repo.getExercise(id)) ?? pos.slot.exercise);
-        text = restRemind1Set(exercise.nameUk, pos.done + 1, pos.slot.sets);
+        text = remindSet(exercise.nameUk, pos.done + 1, pos.slot.sets);
       } else {
         // Слот без рядків — вправа слота, доки заміну не закріплено (як /trening).
-        text = restRemind1Next(pos.slot.exercise.nameUk, pos.index + 1, day.slots.length);
+        text = remindNext(pos.slot.exercise.nameUk, pos.index + 1, day.slots.length);
       }
     }
     return {
@@ -113,6 +115,7 @@ export class RestTimer extends DurableObject<Env> {
         workout: workout ? { status: workout.status, startedAt: workout.startedAt } : null,
         rowCount: sets.length,
         hasPosition: pos !== null,
+        remindersOn,
         allowed: isAllowed(s0.userId, parseAllowedIds(this.env.ALLOWED_TELEGRAM_IDS)),
       },
       text,

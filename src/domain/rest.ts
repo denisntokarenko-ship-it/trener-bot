@@ -1,6 +1,6 @@
 // Таймер відпочинку (docs/spec/phase-5.md): чисті рішення без I/O і без Date.now — час параметром.
 // Що робити, вирішує цей модуль; Durable Object (src/rest/timer-do.ts) лише читає, пише свій стан і шле.
-import { REST_ACCESSORY_SEC, REST_BETWEEN_EXTRA_SEC, REST_COMPOUND_SEC, REST_EARLY_MS, STALE_AFTER_MS } from "../config";
+import { REST_ACCESSORY_SEC, REST_BETWEEN_EXTRA_SEC, REST_COMPOUND_SEC, REST_EARLY_MS, REST_REMIND2_AFTER_SEC, STALE_AFTER_MS } from "../config";
 import { localParts } from "./time";
 
 /** Порт для бота: `src/bot/**` не знає класу DO (розділ 2, «Порт для бота»). */
@@ -45,8 +45,8 @@ export interface RestFacts {
   hasPosition: boolean;
   /** Власник у `ALLOWED_TELEGRAM_IDS`. */
   allowed: boolean;
-  /** `users.rest_reminders` (5.2); до 5.2 — завжди увімкнено. */
-  remindersOn?: boolean;
+  /** `users.rest_reminders` (5.2): вимкнено — тиша. */
+  remindersOn: boolean;
 }
 
 /** Крок 4: «стоп», якщо хоч одна умова не виконана; інакше — надіслати етап `s₀.stage`. */
@@ -57,7 +57,7 @@ export function restVerdict(s0: RestState, f: RestFacts): "send" | "stop" {
   if (w.startedAt < f.now - STALE_AFTER_MS) return "stop";
   if (f.rowCount !== s0.rows) return "stop";
   if (!f.hasPosition) return "stop";
-  if (f.remindersOn === false) return "stop";
+  if (!f.remindersOn) return "stop";
   if (!f.allowed) return "stop";
   return "send";
 }
@@ -67,11 +67,13 @@ export type RestWrite = { op: "none" } | { op: "delete" } | { op: "put"; state: 
 /**
  * Кроки 4–5: рішення з фактів і захоплення етапу. `s1` — повторне читання `t` після D1.
  * `s1` немає чи інша постановка/етап → нічого (стан уже належить новому `arm`): ні відправки, ні запису.
- * Стоп → видалити `t`. Надіслати → 5.1 трактує кожен етап як останній: видалити `t` до відправки.
+ * Стоп → видалити `t`. Надіслати етап 1 → до відправки перейти на етап 2 через `REST_REMIND2_AFTER_SEC` від `dueAt₁`
+ * (не від `now`: запізнілий alarm не зсуває другого нагадування). Надіслати етап 2 → видалити `t`: далі тиша.
  */
 export function restAlarmDecision(s0: RestState, s1: RestState | null, f: RestFacts): { send: boolean; write: RestWrite } {
   if (!s1 || s1.gen !== s0.gen || s1.stage !== s0.stage) return { send: false, write: { op: "none" } };
   if (restVerdict(s0, f) === "stop") return { send: false, write: { op: "delete" } };
+  if (s0.stage === 1) return { send: true, write: { op: "put", state: { ...s0, stage: 2, dueAt: s0.dueAt + REST_REMIND2_AFTER_SEC * 1000 } } };
   return { send: true, write: { op: "delete" } };
 }
 

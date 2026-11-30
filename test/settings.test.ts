@@ -83,8 +83,13 @@ describe("P2.4 repo.updateUserSettings", () => {
     expect(await repo.updateUserSettings(OWNER, { trainingDays: "3,1" })).toBeNull();
     expect(await repo.updateUserSettings(OWNER, { tz: "Mars/Base" })).toBeNull();
     expect(await repo.updateUserSettings(OWNER, { weighTime: "07:00", tz: "Mars/Base" })).toBeNull();
-    expect(await settings()).toEqual({ tz: "Europe/Kyiv", trainingDays: "1,3,5", remindTime: "08:00", weighTime: "07:30" });
-    expect(await repo.updateUserSettings(OWNER, { weighTime: null })).toEqual({ tz: "Europe/Kyiv", trainingDays: "1,3,5", remindTime: "08:00", weighTime: null });
+    expect(await settings()).toEqual({ tz: "Europe/Kyiv", trainingDays: "1,3,5", remindTime: "08:00", weighTime: "07:30", restReminders: true });
+    expect(await repo.updateUserSettings(OWNER, { weighTime: null })).toEqual({ tz: "Europe/Kyiv", trainingDays: "1,3,5", remindTime: "08:00", weighTime: null, restReminders: true });
+    // 5.2: вимикач таймера — лише boolean; підроблене значення нічого не пише.
+    expect(await repo.updateUserSettings(OWNER, { restReminders: 2 as unknown as boolean })).toBeNull();
+    expect((await repo.updateUserSettings(OWNER, { restReminders: false }))?.restReminders).toBe(false);
+    expect(await repo.getRestReminders(OWNER)).toBe(false);
+    expect(await repo.getRestReminders(999)).toBe(false);
   });
 
   it("неіснуючий користувач → null", async () => {
@@ -100,7 +105,7 @@ describe("P2.4 екран і кнопки", () => {
     expect(s.text).toContain("08:00");
     expect(s.text).toContain("Europe/Kyiv");
     expect(s.text).not.toMatch(/ціль|зріст|стать/i);
-    expect(s.buttons.map((b) => b.text)).toEqual(["📅 Дні", "🏋️ Час", "⚖️ Час", "🌍 Пояс", "👤 Профіль"]);
+    expect(s.buttons.map((b) => b.text)).toEqual(["📅 Дні", "🏋️ Час", "⚖️ Час", "⏱ Вимкнути таймер", "🌍 Пояс", "👤 Профіль"]);
     expect(BOT_COMMANDS.map((c) => c.command)).toContain("nalashtuvannia");
   });
 
@@ -158,7 +163,7 @@ describe("P2.4 екран і кнопки", () => {
   });
 
   it("різниця днів і плану — примітка лише під екраном", () => {
-    const base = { days: [1, 3, 5], remindTime: "08:00", weighTime: null, tz: "Europe/Kyiv" };
+    const base = { days: [1, 3, 5], remindTime: "08:00", weighTime: null, tz: "Europe/Kyiv", restReminders: true };
     expect(settingsText({ ...base, planDays: 3 })).not.toContain("лише нагадування");
     expect(settingsText({ ...base, days: [1, 2, 3, 5], planDays: 3 })).toContain("План розрахований на 3 дн., обрано 4 — це лише нагадування");
   });

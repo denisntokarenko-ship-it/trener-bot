@@ -1,0 +1,119 @@
+# Мутанти завдання 5.2 (нагадування 2, вимикач, тексти): М1–М8 з docs/spec/phase-5.md, розділ 10. Кожен — червоний названий критерій.
+# М5, М6, М8 мають по два варіанти (a/b): обидві половини описаної поломки (М5 — домен і DO; М6 — без cancel і cancel після UPDATE).
+test = "npx vitest run --reporter=dot test/rest-timer.test.ts test/rest-domain.test.ts test/migration-0014.test.ts"
+timeout = 600
+
+[[mutant]]
+id = "M1"
+file = "src/domain/rest.ts"
+old = '''  if (s0.stage === 1) return { send: true, write: { op: "put", state: { ...s0, stage: 2, dueAt: s0.dueAt + REST_REMIND2_AFTER_SEC * 1000 } } };
+'''
+new = ""
+why = "після етапу 1 delete t замість переходу на етап 2: другого нагадування немає"
+match = "P5\\.2\\.1"
+
+[[mutant]]
+id = "M2"
+file = "src/domain/rest.ts"
+old = '''  if (s0.stage === 1) return'''
+new = '''  if (s0.stage >= 1) return'''
+why = "після етапу 2 знову етап 2: нагадування не стихають"
+match = "P5\\.2\\.1"
+
+[[mutant]]
+id = "M3"
+file = "src/domain/rest.ts"
+old = '''dueAt: s0.dueAt + REST_REMIND2_AFTER_SEC * 1000'''
+new = '''dueAt: f.now + REST_REMIND2_AFTER_SEC * 1000'''
+why = "етап 2 від now замість s₀.dueAt: запізнілий alarm зсуває друге нагадування"
+match = "P5\\.2\\.1"
+
+[[mutant]]
+id = "M4"
+file = "src/bot/workout-flow.ts"
+old = '''      if (!(await repo.getRestReminders(userId))) return null;
+'''
+new = ""
+why = "без вимикача перед arm: вимкнений таймер усе одно ставиться, з підказкою"
+match = "P5\\.2\\.7"
+
+[[mutant]]
+id = "M5a"
+file = "src/domain/rest.ts"
+old = '''  if (!f.remindersOn) return "stop";
+'''
+new = ""
+why = "без вимикача в alarm (домен): стан, що лишився з часу «увімкнено», шле нагадування"
+match = "P5\\.2\\.7"
+
+[[mutant]]
+id = "M5b"
+file = "src/rest/timer-do.ts"
+old = '''        remindersOn,
+'''
+new = '''        remindersOn: true,
+'''
+why = "без вимикача в alarm (DO не читає users.rest_reminders)"
+match = "P5\\.2\\.7"
+
+[[mutant]]
+id = "M6a"
+file = "src/bot/settings-flow.ts"
+old = '''        if (!cb.on && rest) {'''
+new = '''        if (cb.on && !cb.on && rest) {'''
+why = "s:r:0 без cancel: поставлений alarm лишається"
+match = "P5\\.2\\.6"
+
+[[mutant]]
+id = "M6b"
+file = "src/bot/settings-flow.ts"
+old = '''        if (!cb.on && rest) {
+          try {
+            await rest.cancel(userId);
+          } catch (e) {
+            console.warn("rest_timer_cancel_failed", { error: e instanceof Error ? e.name : typeof e });
+          }
+        }
+        if (cur.restReminders !== cb.on) {
+          const saved = await repo.updateUserSettings(userId, { restReminders: cb.on });
+          if (!saved) return M.failed;
+        }'''
+new = '''        if (cur.restReminders !== cb.on) {
+          const saved = await repo.updateUserSettings(userId, { restReminders: cb.on });
+          if (!saved) return M.failed;
+        }
+        if (!cb.on && rest) {
+          try {
+            await rest.cancel(userId);
+          } catch (e) {
+            console.warn("rest_timer_cancel_failed", { error: e instanceof Error ? e.name : typeof e });
+          }
+        }'''
+why = "cancel після UPDATE users (порядок Г18 порушено)"
+match = "P5\\.2\\.6"
+
+[[mutant]]
+id = "M7"
+file = "src/bot/settings-flow.ts"
+old = '''        if (cur.restReminders !== cb.on) {
+          const saved = await repo.updateUserSettings(userId, { restReminders: cb.on });'''
+new = '''        {
+          const saved = await repo.updateUserSettings(userId, { restReminders: !cur.restReminders });'''
+why = "s:r як «перемкнути»: повтор s:r:0 вмикає таймер назад"
+match = "P5\\.2\\.6"
+
+[[mutant]]
+id = "M8a"
+file = "migrations/0014_rest_reminders.sql"
+old = '''DEFAULT 1'''
+new = '''DEFAULT 0'''
+why = "міграція DEFAULT 0: у наявних користувачів таймер вимкнено"
+match = "P5\\.2\\.5"
+
+[[mutant]]
+id = "M8b"
+file = "migrations/0014_rest_reminders.sql"
+old = ''' CHECK(`rest_reminders` IN (0, 1))'''
+new = ""
+why = "міграція без CHECK: rest_reminders = 2 записується"
+match = "P5\\.2\\.5"

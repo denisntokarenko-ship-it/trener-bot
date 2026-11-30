@@ -164,6 +164,8 @@ export interface UserSettings {
   trainingDays: string;
   remindTime: string | null;
   weighTime: string | null;
+  /** Вимикач таймера відпочинку (0014, phase-5.md 5.2): true — увімкнено. */
+  restReminders: boolean;
 }
 export type SettingsPatch = Partial<UserSettings>;
 export interface StartWeight {
@@ -526,7 +528,7 @@ export function createRepo(db: Db) {
     /** Розклад нагадувань і пояс користувача; користувача немає — null. */
     async getUserSettings(userId: number): Promise<UserSettings | null> {
       const row = await db
-        .select({ tz: users.tz, trainingDays: users.trainingDays, remindTime: users.remindTime, weighTime: users.weighTime })
+        .select({ tz: users.tz, trainingDays: users.trainingDays, remindTime: users.remindTime, weighTime: users.weighTime, restReminders: users.restReminders })
         .from(users)
         .where(eq(users.id, userId))
         .get();
@@ -555,11 +557,21 @@ export function createRepo(db: Db) {
         if (tz === null) return null;
         set.tz = tz;
       }
+      if (patch.restReminders !== undefined) {
+        if (typeof patch.restReminders !== "boolean") return null;
+        set.restReminders = patch.restReminders;
+      }
       if (Object.keys(set).length > 0) {
         const res = await db.update(users).set(set).where(eq(users.id, userId)).run();
         if (res.meta.changes !== 1) return null;
       }
       return this.getUserSettings(userId);
+    },
+
+    /** Вимикач таймера відпочинку (phase-5.md, 5.2); користувача немає — false (fail closed). */
+    async getRestReminders(userId: number): Promise<boolean> {
+      const row = await db.select({ on: users.restReminders }).from(users).where(eq(users.id, userId)).get();
+      return row?.on === true;
     },
 
     /**
