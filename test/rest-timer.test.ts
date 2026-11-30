@@ -182,6 +182,7 @@ describe("P5.1 ✅ ставить таймер", () => {
     expect(s.alarm).toBe(nowMs + 120_000);
     expect(view().text).toContain("Підхід 3/3");
     expect(lastLine(view().text)).toBe("⏱ Відпочинок до 10:42");
+    expect(view().buttons.some((b) => b.text === "❓ Чому ця вправа?")).toBe(true); // 5.3: кнопка лишається поруч із підказкою
   });
 
   it("P5.1.2: останній підхід accessory-слота, далі є слот → dueAt = now + 90 000 + 30 000, екран наступної вправи з підказкою", async () => {
