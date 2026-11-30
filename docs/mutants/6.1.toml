@@ -1,5 +1,6 @@
 # Мутанти завдання 6.1 (гостьові запрошення): М1–М21 з docs/spec/phase-6.md, розділ 14. Кожен — червоний названий критерій.
 # М13 має два варіанти: М13a — без дедупу 4.4, М13b — дедуп ПІСЛЯ відповіді INVITE_INVALID.
+# М27–М33 — каталог їжі гостя (рішення людини на В2 рев'ю 6.1, phase-6.md розділ 16); М27 — задокументований еквівалентний.
 # М22–М26 — після рев'ю 6.1 (docs/reviews/6.1.md): М22 — задокументований еквівалентний (Д1), М23–М24 — ліміт ШІ гостя (В1), М25–М26 — запасний фільтр крону (Д4).
 # М10 — без NOT EXISTS invites … used_by при UNIQUE(used_by) у схемі (варіант «і без UNIQUE» — дві правки у двох файлах, див. звіт).
 test = "npx vitest run --reporter=dot test/guest-invites.test.ts"
@@ -281,3 +282,60 @@ old = '''    cleanupErrors++;
 new = '''    console.error("cron access failed"'''
 why = "збій читання guest_access не рахується помилкою тіку: /health показує ok (рев'ю 6.1, Д4)"
 match = "Д4"
+
+[[mutant]]
+id = "M27"
+file = "src/db/repo.ts"
+old = '''WHERE a.alias = ${key} AND f.created_by IS NULL`);'''
+new = '''WHERE a.alias = ${key}`);'''
+why = "еквівалентний (захист у глибину): у спільний food_aliases пише лише оцінка з ownerId = null, тож рядок гостя спільного аліасу не має"
+expect = "survived"
+
+[[mutant]]
+id = "M28"
+file = "src/db/repo.ts"
+old = '''WHERE a.user_id = ${viewerId} AND a.alias = ${key} AND f.created_by = ${viewerId}`);'''
+new = '''WHERE a.alias = ${key}`);'''
+why = "власні аліаси без фільтра власника: гість отримує оцінку іншого гостя"
+match = "P6\\.5\\.3"
+
+[[mutant]]
+id = "M29"
+file = "src/db/repo.ts"
+old = '''        WHERE f.created_by IS NULL OR f.created_by = ${viewerId}
+'''
+new = ""
+why = "knownFoodNames без фільтра created_by: назви гостя йдуть у <known_foods> учасника й інших гостей"
+match = "P6\\.5\\.[23]"
+
+[[mutant]]
+id = "M30"
+file = "src/db/repo.ts"
+old = '''WHERE f.created_by IS NULL OR f.created_by = ${viewerId}'''
+new = '''WHERE f.created_by IS NULL'''
+why = "knownFoodNames без власних оцінок: гість не бачить своїх назв"
+match = "P6\\.5\\.4"
+
+[[mutant]]
+id = "M31"
+file = "src/bot/meal-flow.ts"
+old = '''now(), deps.estimateOwner(job.userId));'''
+new = '''now(), null);'''
+why = "оцінка гостя пишеться в спільний каталог (без автора): учасник отримує КБЖУ гостя"
+match = "P6\\.5\\.[12]"
+
+[[mutant]]
+id = "M32"
+file = "src/bot/bot.ts"
+old = '''estimateOwner: (userId) => (isMember(userId) ? null : userId),'''
+new = '''estimateOwner: (userId) => userId,'''
+why = "оцінки учасника теж приватні: гість не бачить оцінок учасників"
+match = "P6\\.5\\.4"
+
+[[mutant]]
+id = "M33"
+file = "src/bot/meal-flow.ts"
+old = '''repo.knownFoodNames(FOOD_KNOWN_NAMES_MAX, job.userId)'''
+new = '''repo.knownFoodNames(FOOD_KNOWN_NAMES_MAX)'''
+why = "<known_foods> без відправника: гість не бачить у промпті своїх оцінок"
+match = "P6\\.5\\.4"

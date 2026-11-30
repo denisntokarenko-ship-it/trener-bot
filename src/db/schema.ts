@@ -372,8 +372,12 @@ export const foods = sqliteTable(
     /** fdc_id у USDA SR Legacy для `seed`; ключ ідемпотентності сиду. */
     fdcRef: text("fdc_ref"),
     createdAt: integer("created_at").notNull(),
+    /** Фаза 6 (0015): Telegram ID гостя — автора `ai_estimate`, видимого лише йому; NULL — спільний каталог (seed, оцінки учасників). */
+    createdBy: integer("created_by"),
   },
   (t) => [
+    check("foods_created_by", sql`${t.createdBy} IS NULL OR ${t.source} = 'ai_estimate'`),
+    index("foods_created_by").on(t.createdBy).where(sql`${t.createdBy} IS NOT NULL`),
     check("foods_name_len", sql`length(${t.nameUk}) BETWEEN 1 AND 60`),
     check("foods_kcal", sql`${t.kcal100} BETWEEN 0 AND 900`),
     check("foods_protein", sql`${t.protein100Dg} BETWEEN 0 AND 1000`),
@@ -588,4 +592,15 @@ export const guestAccess = sqliteTable(
     untilMs: integer("until_ms").notNull(),
   },
   (t) => [check("guest_access_until", sql`${t.untilMs} > ${t.grantedAt}`)],
+);
+
+/** Аліаси оцінок гостя (Фаза 6, 0015): лише для `user_id`; окремо від спільного food_aliases, тож та сама назва не конфліктує. */
+export const privateFoodAliases = sqliteTable(
+  "private_food_aliases",
+  {
+    userId: integer("user_id").notNull(),
+    alias: text("alias").notNull(),
+    foodId: integer("food_id").notNull().references(() => foods.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.alias] }), check("private_food_aliases_alias", sql`${t.alias} <> ''`), index("private_food_aliases_food").on(t.foodId)],
 );

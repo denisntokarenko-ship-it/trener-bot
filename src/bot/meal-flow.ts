@@ -80,6 +80,11 @@ export interface MealDeps {
   clearWorkoutAwait: (ctx: Context) => Promise<void>;
   /** Ліниво створити норму на сьогодні, як /yizha. */
   ensureNorm: (userId: number) => Promise<void>;
+  /**
+   * Чия нова оцінка продукту (Фаза 6, розділ 16): null — у спільний каталог; id — власна, видима лише йому.
+   * Правило ролей — у bot.ts; цей потік ролей не знає.
+   */
+  estimateOwner: (userId: number) => number | null;
 }
 
 interface PhotoJob {
@@ -181,7 +186,7 @@ export function createMealFlow(repo: Repo, now: () => number, deps: MealDeps) {
         return say(MEAL_UNREADABLE);
       }
       fileId = image.fileId;
-      const names = await repo.knownFoodNames(FOOD_KNOWN_NAMES_MAX);
+      const names = await repo.knownFoodNames(FOOD_KNOWN_NAMES_MAX, job.userId);
       const client = new Anthropic({ apiKey: deps.apiKey, maxRetries: 0, fetch: deps.anthropicFetch });
       sent = true;
       res = await client.messages.create(foodRequest(image.base64, job.caption, names), { signal: ac.signal });
@@ -220,9 +225,10 @@ export function createMealFlow(repo: Repo, now: () => number, deps: MealDeps) {
     try {
       const items: { foodId: number; grams: number; confidence: (typeof parsed.items)[number]["confidence"] }[] = [];
       for (const g of parsed.items) {
-        let food = await repo.findFoodByAlias(g.nameUk);
+        // Видимість каталогу — за відправником; чия оцінка нова (спільна чи власна) — вирішує bot.ts (deps.estimateOwner).
+        let food = await repo.findFoodByAlias(g.nameUk, job.userId);
         if (!food) {
-          food = await repo.insertEstimatedFood({ nameUk: g.nameUk, ...estimateOf(g) }, now());
+          food = await repo.insertEstimatedFood({ nameUk: g.nameUk, ...estimateOf(g) }, now(), deps.estimateOwner(job.userId));
           if (food?.source === "ai_estimate") created.push(food.id);
         }
         if (!food) return say(MEAL_INVALID);

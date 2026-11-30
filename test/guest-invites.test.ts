@@ -13,6 +13,7 @@ import { runCron } from "../src/cron";
 import { createDb } from "../src/db/client";
 import { createRepo } from "../src/db/repo";
 import { generateInviteCode, guestLastDay, inviteHash } from "../src/domain/invite";
+import { normalizeAlias } from "../src/domain/text";
 import type { RestState } from "../src/domain/rest";
 import { localDate, localParts } from "../src/domain/time";
 import type { Env } from "../src/env";
@@ -146,6 +147,47 @@ async function expectCodeNowhere(code: string): Promise<void> {
   }
 }
 const hasUser = async (id: number) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE id = ?").bind(id).first<{ n: number }>())!.n === 1;
+
+
+// --- Конвеєр фото їжі (P6.3.9, P6.5) ---
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...Array.from({ length: 200 }, (_, i) => i % 256)]);
+/** Telegram для конвеєра фото: getFile і завантаження файлу, решта — ok (картка прийому — message_id 500). */
+function photoTg() {
+  const calls: { method: string; payload: Record<string, unknown> }[] = [];
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/file/bot")) return new Response(JPEG);
+    const method = url.slice(url.lastIndexOf("/") + 1);
+    const payload = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+    calls.push({ method, payload });
+    if (method === "getFile") return Response.json({ ok: true, result: { file_id: "big", file_unique_id: "ub", file_size: JPEG.length, file_path: "photos/big.jpg" } });
+    const result = method === "sendMessage" ? { message_id: 500, date: 0, chat: { id: G1, type: "private" } } : true;
+    return Response.json({ ok: true, result });
+  }) as typeof fetch;
+  return { calls, fetch: fetchFn };
+}
+type FoodItem = { name_uk: string; grams: number; kcal_100: number; protein_100: number; fat_100: number; carbs_100: number; confidence: string };
+const RICE: FoodItem = { name_uk: "рис варений", grams: 180, kcal_100: 130, protein_100: 3, fat_100: 1, carbs_100: 28, confidence: "high" };
+/** Anthropic з валідною відповіддю фото (2500 вх. + 1000 вих. = FOOD_CALL_EST_MICRO); тіла запитів — для перевірки `<known_foods>`. */
+function foodAi(item: FoodItem = RICE) {
+  const s = { calls: 0, bodies: [] as string[], fetch: (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    s.calls++;
+    s.bodies.push(String(init?.body ?? ""));
+    const body = {
+      id: "msg_test", type: "message", role: "assistant", model: FOOD_MODEL,
+      content: [{ type: "text", text: JSON.stringify({ not_food: false, items: [item] }) }],
+      stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 2500, output_tokens: 1000 },
+    };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", "request-id": "req_test" } });
+  }) as typeof fetch };
+  return s;
+}
+async function sendVia(update: Update, ptg: ReturnType<typeof photoTg>, a: ReturnType<typeof foodAi>, t = NOW): Promise<void> {
+  const e = { ...env, ANTHROPIC_API_KEY: KEY };
+  const handler = telegramHandler(e, { fetch: ptg.fetch, botInfo, now: () => t, anthropicFetch: a.fetch, foodTimeoutMs: 2000 });
+  expect((await handleRequest(webhookRequest(update), e, handler, () => t, { fetch: ptg.fetch })).status).toBe(200);
+}
+const sendPhoto = (from: number, ptg: ReturnType<typeof photoTg>, a: ReturnType<typeof foodAi>) => sendVia(photo(from), ptg, a);
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -715,41 +757,7 @@ describe("P6.3 одна функція доступу й межа дати", () 
   });
 
   describe("P6.3.9: фото їжі гостя — той самий шлях і той самий ліміт, що в учасника (рев'ю 6.1, В1)", () => {
-    const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...Array.from({ length: 200 }, (_, i) => i % 256)]);
     const TODAY = localDate(NOW, "Europe/Kyiv");
-    /** Telegram для конвеєра фото: getFile і завантаження файлу, решта — ok. */
-    function photoTg() {
-      const calls: { method: string; payload: Record<string, unknown> }[] = [];
-      const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input instanceof Request ? input.url : input);
-        if (url.includes("/file/bot")) return new Response(JPEG);
-        const method = url.slice(url.lastIndexOf("/") + 1);
-        const payload = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
-        calls.push({ method, payload });
-        if (method === "getFile") return Response.json({ ok: true, result: { file_id: "big", file_unique_id: "ub", file_size: JPEG.length, file_path: "photos/big.jpg" } });
-        const result = method === "sendMessage" ? { message_id: 500, date: 0, chat: { id: G1, type: "private" } } : true;
-        return Response.json({ ok: true, result });
-      }) as typeof fetch;
-      return { calls, fetch: fetchFn };
-    }
-    /** Anthropic з валідною відповіддю фото: 2500 вх. + 1000 вих. = FOOD_CALL_EST_MICRO. */
-    function foodAi() {
-      const s = { calls: 0, fetch: (async () => {
-        s.calls++;
-        const body = {
-          id: "msg_test", type: "message", role: "assistant", model: FOOD_MODEL,
-          content: [{ type: "text", text: JSON.stringify({ not_food: false, items: [{ name_uk: "рис варений", grams: 180, kcal_100: 130, protein_100: 3, fat_100: 1, carbs_100: 28, confidence: "high" }] }) }],
-          stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 2500, output_tokens: 1000 },
-        };
-        return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", "request-id": "req_test" } });
-      }) as typeof fetch };
-      return s;
-    }
-    async function sendPhoto(from: number, ptg: ReturnType<typeof photoTg>, a: ReturnType<typeof foodAi>): Promise<void> {
-      const e = { ...env, ANTHROPIC_API_KEY: KEY };
-      const handler = telegramHandler(e, { fetch: ptg.fetch, botInfo, now: () => NOW, anthropicFetch: a.fetch, foodTimeoutMs: 2000 });
-      expect((await handleRequest(webhookRequest(photo(from)), e, handler, () => NOW, { fetch: ptg.fetch })).status).toBe(200);
-    }
     /** Витрачено сьогодні (за Києвом) `micro` одним розрахованим рядком ai_usage. */
     async function spent(userId: number, micro: number): Promise<void> {
       await repo.upsertUser(userId, `Ім${userId}`, 0);
@@ -852,5 +860,104 @@ describe("P6.4 атомарність і гонки", () => {
     await say(MEMBER, "/zaproshennia");
     expect(textsTo(MEMBER).at(-1)).toBe(INVITE_LIMIT);
     expect(await count("invites")).toBe(INVITES_PER_DAY);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe("P6.5 каталог їжі гостя: оцінки гостя бачить лише він (рішення людини на В2 рев'ю 6.1)", () => {
+  const GUEST_DISH: FoodItem = { name_uk: "Пиріг гостя", grams: 100, kcal_100: 900, protein_100: 1, fat_100: 99, carbs_100: 0, confidence: "high" };
+  const MEMBER_DISH: FoodItem = { ...GUEST_DISH, kcal_100: 250, protein_100: 6, fat_100: 12, carbs_100: 30 };
+  const foodRows = () =>
+    env.DB.prepare("SELECT id, name_uk, kcal_100, source, created_by FROM foods ORDER BY id").all<{ id: number; name_uk: string; kcal_100: number; source: string; created_by: number | null }>().then((r) => r.results);
+  const itemsOf = (userId: number) =>
+    env.DB.prepare("SELECT mi.food_id AS food_id, mi.kcal AS kcal, m.status AS status, m.id AS meal_id FROM meal_items mi JOIN meals m ON m.id = mi.meal_id WHERE m.user_id = ? ORDER BY m.id, mi.position")
+      .bind(userId)
+      .all<{ food_id: number; kcal: number | null; status: string; meal_id: number }>()
+      .then((r) => r.results);
+  const knownFoods = (body: string) => /<known_foods>([\s\S]*?)<\/known_foods>/.exec(JSON.parse(body).messages[0].content.find((c: { type: string }) => c.type === "text").text)?.[1] ?? "";
+  async function seedFood(name: string, kcal: number): Promise<number> {
+    const r = await env.DB.prepare("INSERT INTO foods (name_uk, kcal_100, protein_100_dg, fat_100_dg, carbs_100_dg, source, fdc_ref, created_at) VALUES (?, ?, 30, 10, 280, 'seed', NULL, 0)").bind(name, kcal).run();
+    await env.DB.prepare("INSERT INTO food_aliases (alias, food_id) VALUES (?, ?)").bind(normalizeAlias(name), r.meta.last_row_id).run();
+    return r.meta.last_row_id;
+  }
+  beforeEach(async () => {
+    await addGuest(G1);
+    await addGuest(G2);
+  });
+
+  it("P6.5.1: оцінка гостя → рядок foods з created_by = гість, без спільного аліасу; учасник того ж продукту отримує свою спільну оцінку, не КБЖУ гостя", async () => {
+    await sendPhoto(G1, photoTg(), foodAi(GUEST_DISH));
+    const [g] = await foodRows();
+    expect(g).toMatchObject({ name_uk: "Пиріг гостя", kcal_100: 900, source: "ai_estimate", created_by: G1 });
+    expect(await count("food_aliases")).toBe(0);
+    expect(await count("private_food_aliases")).toBe(1);
+    expect((await itemsOf(G1)).map((i) => i.food_id)).toEqual([g!.id]);
+    // Учасник: той самий аліас не знайдено → нова оцінка в спільний каталог.
+    await sendPhoto(MEMBER, photoTg(), foodAi(MEMBER_DISH));
+    const rows = await foodRows();
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({ kcal_100: 250, created_by: null });
+    expect((await itemsOf(MEMBER)).map((i) => i.food_id)).toEqual([rows[1]!.id]);
+    expect(await repo.findFoodByAlias("пиріг гостя", MEMBER)).toMatchObject({ id: rows[1]!.id, kcal100: 250 });
+  });
+
+  it("P6.5.2: учасник не бачить оцінки гостя ні в пошуку, ні в <known_foods>", async () => {
+    await sendPhoto(G1, photoTg(), foodAi(GUEST_DISH));
+    expect(await repo.findFoodByAlias("Пиріг гостя", MEMBER)).toBeNull();
+    expect(await repo.knownFoodNames(100, MEMBER)).not.toContain("Пиріг гостя");
+    const a = foodAi();
+    await sendPhoto(MEMBER, photoTg(), a);
+    expect(a.bodies).toHaveLength(1);
+    expect(knownFoods(a.bodies[0]!)).not.toContain("Пиріг гостя");
+  });
+
+  it("P6.5.3: гість не бачить оцінки іншого гостя: та сама назва в 444 — власна нова оцінка; <known_foods> 444 без назви 333", async () => {
+    await sendPhoto(G1, photoTg(), foodAi(GUEST_DISH));
+    const a = foodAi(MEMBER_DISH); // та сама назва, інші КБЖУ (250 ккал)
+    await sendPhoto(G2, photoTg(), a);
+    expect(knownFoods(a.bodies[0]!)).not.toContain("Пиріг гостя");
+    const rows = await foodRows();
+    expect(rows.map((r) => [r.created_by, r.kcal_100])).toEqual([[G1, 900], [G2, 250]]);
+    expect((await itemsOf(G2)).map((i) => i.food_id)).toEqual([rows[1]!.id]);
+    expect(await repo.findFoodByAlias("пиріг гостя", G2)).toMatchObject({ id: rows[1]!.id });
+    expect(await repo.findFoodByAlias("пиріг гостя", G1)).toMatchObject({ id: rows[0]!.id });
+  });
+
+  it("P6.5.4: гість бачить seed, оцінки учасників і свої: збіг аліасу — той самий рядок, нових foods немає; усі назви в <known_foods>", async () => {
+    const seed = await seedFood("рис варений", 130);
+    await sendPhoto(MEMBER, photoTg(), foodAi(MEMBER_DISH)); // спільна оцінка учасника «Пиріг гостя»
+    const shared = (await foodRows()).find((r) => r.source === "ai_estimate")!;
+    await sendPhoto(G1, photoTg(), foodAi({ ...GUEST_DISH, name_uk: "Вареники гостя" })); // власна оцінка гостя
+    const own = (await foodRows()).find((r) => r.created_by === G1)!;
+    const before = await count("foods");
+    const a = foodAi();
+    await sendPhoto(G1, photoTg(), a); // рис → seed
+    await sendPhoto(G1, photoTg(), foodAi(GUEST_DISH)); // «Пиріг гостя» → спільна оцінка учасника
+    await sendPhoto(G1, photoTg(), foodAi({ ...MEMBER_DISH, name_uk: "Вареники гостя" })); // своя — та сама, КБЖУ з рядка, не з відповіді
+    expect(await count("foods")).toBe(before);
+    expect((await itemsOf(G1)).map((i) => i.food_id)).toEqual([own.id, seed, shared.id, own.id]);
+    const known = knownFoods(a.bodies[0]!);
+    for (const n of ["рис варений", "Пиріг гостя", "Вареники гостя"]) expect(known).toContain(n);
+  });
+
+  it("P6.5.5: власна оцінка гостя — той самий шлях: підтвердження знімає КБЖУ з неї; скасування прибирає її разом з аліасом", async () => {
+    await sendPhoto(G1, photoTg(), foodAi(GUEST_DISH));
+    const [m1] = await itemsOf(G1);
+    await sendVia(cb(G1, `m:y:${m1!.meal_id}`), photoTg(), foodAi());
+    expect((await itemsOf(G1))[0]).toMatchObject({ status: "confirmed", kcal: 900 });
+    // Друге фото з новою назвою → скасування: осиротіла оцінка гостя й її аліас зникають.
+    await sendPhoto(G1, photoTg(), foodAi({ ...GUEST_DISH, name_uk: "Тимчасова страва" }));
+    const m2 = (await itemsOf(G1)).at(-1)!;
+    await sendVia(cb(G1, `m:x:${m2.meal_id}`), photoTg(), foodAi());
+    expect((await foodRows()).map((r) => r.name_uk)).toEqual(["Пиріг гостя"]);
+    expect(await count("private_food_aliases")).toBe(1);
+  });
+
+  it("P6.5.6: CHECK — created_by лише в ai_estimate; repo без viewerId бачить лише спільний каталог", async () => {
+    await expect(env.DB.prepare("INSERT INTO foods (name_uk, kcal_100, protein_100_dg, fat_100_dg, carbs_100_dg, source, fdc_ref, created_at, created_by) VALUES ('x', 1, 1, 1, 1, 'seed', NULL, 0, ?)").bind(G1).run()).rejects.toThrow();
+    await sendPhoto(G1, photoTg(), foodAi(GUEST_DISH));
+    expect(await repo.findFoodByAlias("пиріг гостя")).toBeNull();
+    expect(await repo.knownFoodNames(100)).toEqual([]);
   });
 });

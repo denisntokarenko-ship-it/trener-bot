@@ -78,6 +78,8 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
     timeoutMs: opts.foodTimeoutMs ?? FOOD_TIMEOUT_MS,
     clearWorkoutAwait: (ctx) => flow.clearAwait(ctx),
     ensureNorm: (userId) => food.ensureNorm(userId),
+    // Рішення людини на В2 рев'ю 6.1: оцінки учасника — у спільний каталог, оцінки гостя — лише для нього.
+    estimateOwner: (userId) => (isMember(userId) ? null : userId),
   });
 
   const chat = createChatFlow(repo, now, {

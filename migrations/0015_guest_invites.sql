@@ -20,3 +20,17 @@ CREATE TABLE `guest_access` (
   `granted_at` integer NOT NULL,
   `until_ms` integer NOT NULL CHECK (`until_ms` > `granted_at`)
 );
+
+-- Каталог їжі гостя (рішення людини на В2 рев'ю 6.1, phase-6.md розділ 16): оцінка ШІ від гостя видна лише йому.
+-- created_by — Telegram ID гостя-автора ai_estimate; NULL — seed і оцінки учасників (спільний каталог). Без FK, як used_by.
+ALTER TABLE `foods` ADD `created_by` integer CHECK (`created_by` IS NULL OR `source` = 'ai_estimate');
+CREATE INDEX `foods_created_by` ON `foods` (`created_by`) WHERE `created_by` IS NOT NULL;
+-- Аліаси оцінок гостя — окремо від спільного food_aliases (там alias — PRIMARY KEY на всіх): та сама назва в учасника
+-- й у кожного гостя не конфліктує. Видалення продукту прибирає аліас каскадом (як food_aliases).
+CREATE TABLE `private_food_aliases` (
+  `user_id` integer NOT NULL,
+  `alias` text NOT NULL CHECK (`alias` <> ''),
+  `food_id` integer NOT NULL REFERENCES `foods`(`id`) ON DELETE CASCADE,
+  PRIMARY KEY (`user_id`, `alias`)
+);
+CREATE INDEX `private_food_aliases_food` ON `private_food_aliases` (`food_id`);

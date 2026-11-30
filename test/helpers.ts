@@ -103,6 +103,7 @@ export const TABLES = [
   "ai_proposals",
   "meal_items",
   "meals",
+  "private_food_aliases",
   "food_aliases",
   "foods",
   "nutrition_targets",
