@@ -1,5 +1,6 @@
 # Мутанти завдання 6.1 (гостьові запрошення): М1–М21 з docs/spec/phase-6.md, розділ 14. Кожен — червоний названий критерій.
 # М13 має два варіанти: М13a — без дедупу 4.4, М13b — дедуп ПІСЛЯ відповіді INVITE_INVALID.
+# М22–М26 — після рев'ю 6.1 (docs/reviews/6.1.md): М22 — задокументований еквівалентний (Д1), М23–М24 — ліміт ШІ гостя (В1), М25–М26 — запасний фільтр крону (Д4).
 # М10 — без NOT EXISTS invites … used_by при UNIQUE(used_by) у схемі (варіант «і без UNIQUE» — дві правки у двох файлах, див. звіт).
 test = "npx vitest run --reporter=dot test/guest-invites.test.ts"
 timeout = 600
@@ -32,8 +33,8 @@ match = "P6\\.2\\.8|P6\\.3\\.1"
 [[mutant]]
 id = "M4"
 file = "src/cron.ts"
-old = '''    const access = await accessFilter(env, repo, now);'''
-new = '''    const access = (id: number): boolean => (env.ALLOWED_TELEGRAM_IDS ?? "").split(",").map((s) => s.trim()).includes(String(id));'''
+old = '''    access = await accessFilter(env, repo, now);'''
+new = '''    access = (id: number): boolean => (env.ALLOWED_TELEGRAM_IDS ?? "").split(",").map((s) => s.trim()).includes(String(id));'''
 why = "крон із множиною з секрету замість accessFilter: активний гість без нагадувань"
 match = "P6\\.3\\.4"
 
@@ -238,3 +239,45 @@ new = '''      const res = await (async (ss: D1PreparedStatement[]) => { const o
             `UPDATE invites SET used_by = ?1, used_at = ?2'''
 why = "погашення двома окремими операторами без batch: падіння оператора 2 лишає used_by"
 match = "P6\\.4\\.4"
+
+[[mutant]]
+id = "M22"
+file = "src/db/repo.ts"
+old = '''AND NOT EXISTS (SELECT 1 FROM guest_access WHERE user_id = ?1)
+                AND NOT EXISTS (SELECT 1 FROM invites WHERE used_by = ?1)'''
+new = '''AND NOT EXISTS (SELECT 1 FROM invites WHERE used_by = ?1)'''
+why = "еквівалентний (рев'ю 6.1, Д1): кожен рядок guest_access вставляється з invites.used_by = user, тож ту саму людину вже відсікає NOT EXISTS invites … used_by; умову лишаємо як дешевий фільтр, головна — invites"
+expect = "survived"
+
+[[mutant]]
+id = "M23"
+file = "src/db/repo.ts"
+old = '''WHERE u.id = ? AND (SELECT COALESCE(SUM(cost_micro), 0) FROM ai_usage WHERE user_id = u.id AND local_date = ?) + ? <= ?${exclusive}'''
+new = '''WHERE u.id = ? AND (EXISTS (SELECT 1 FROM guest_access g WHERE g.user_id = u.id) OR (SELECT COALESCE(SUM(cost_micro), 0) FROM ai_usage WHERE user_id = u.id AND local_date = ?) + ? <= ?)${exclusive}'''
+why = "гість оминає денний ліміт ШІ (рев'ю 6.1, В1): резервування для рядка guest_access проходить без перевірки суми"
+match = "P6\\.3\\.9"
+
+[[mutant]]
+id = "M24"
+file = "src/bot/meal-flow.ts"
+old = '''limitMicro: AI_DAILY_LIMIT_MICRO },'''
+new = '''limitMicro: Number.MAX_SAFE_INTEGER },'''
+why = "фото їжі без денного ліміту (рев'ю 6.1, В1): резервування не з AI_DAILY_LIMIT_MICRO"
+match = "P6\\.3\\.9"
+
+[[mutant]]
+id = "M25"
+file = "src/cron.ts"
+old = '''    access = membersOnlyFilter(env, now);'''
+new = '''    access = () => false;'''
+why = "збій читання guest_access гасить нагадування й учасникам (рев'ю 6.1, Д4)"
+match = "Д4"
+
+[[mutant]]
+id = "M26"
+file = "src/cron.ts"
+old = '''    cleanupErrors++;
+    console.error("cron access failed"'''
+new = '''    console.error("cron access failed"'''
+why = "збій читання guest_access не рахується помилкою тіку: /health показує ok (рев'ю 6.1, Д4)"
+match = "Д4"

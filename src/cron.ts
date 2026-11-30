@@ -1,6 +1,6 @@
 // Крон `*/15 * * * *` (phase-2.md, розділ 4): прибирання Фази 1 і нагадування — два незалежні try/catch, збій одного
 // не зупиняє другого; наприкінці — cron_state (навіть коли нагадування кидали) і один лог із лічильниками без текстів.
-import { accessFilter } from "./access";
+import { accessFilter, membersOnlyFilter } from "./access";
 import { MEAL_PENDING_TTL_MS } from "./config";
 import { createDb } from "./db/client";
 import { createRepo, type Repo } from "./db/repo";
@@ -38,9 +38,18 @@ export async function runCron(env: Env, now: number, deps: { repo?: Repo } & Rem
     cleanupErrors++;
     console.error("cron proposals expiry failed", { error: errorName(e) });
   }
+  // Одне джерело правди «хто має доступ» (Фаза 6, R2): учасники ∪ активні гості — один запит guest_access на тік.
+  // Збій читання guest_access не гасить нагадувань учасникам (рев'ю 6.1, Д4): лише учасники, гостям — тиша; тік — з помилкою.
+  let access: (userId: number) => boolean;
   try {
-    // Одне джерело правди «хто має доступ» (Фаза 6, R2): учасники ∪ активні гості — один запит guest_access на тік. Після deps — не перекривається.
-    const access = await accessFilter(env, repo, now);
+    access = await accessFilter(env, repo, now);
+  } catch (e) {
+    cleanupErrors++;
+    console.error("cron access failed", { error: errorName(e) });
+    access = membersOnlyFilter(env, now);
+  }
+  try {
+    // access — після deps: тест його не перекриє.
     counters = await runReminders(repo, env.TELEGRAM_BOT_TOKEN, now, { anthropicApiKey: env.ANTHROPIC_API_KEY || undefined, ...deps, access });
   } catch (e) {
     counters.errors++;

@@ -67,6 +67,12 @@ export async function hasAccess(env: Pick<Env, "ALLOWED_TELEGRAM_IDS">, repo: Pi
   return canAccess(userId, members, await repo.getGuestUntil(userId), now);
 }
 
+/** Запасний предикат крону, коли guest_access не прочитати (рев'ю 6.1, Д4): лише учасники, гостям — тиша (fail closed). */
+export function membersOnlyFilter(env: Pick<Env, "ALLOWED_TELEGRAM_IDS">, now: number): (userId: number) => boolean {
+  const members = memberIds(env);
+  return (userId) => canAccess(userId, members, null, now);
+}
+
 /** Предикат доступу для крону: один запит guest_access на тік, далі `canAccess` для кожного. */
 export async function accessFilter(env: Pick<Env, "ALLOWED_TELEGRAM_IDS">, repo: Pick<Repo, "getGuestUntils">, now: number): Promise<(userId: number) => boolean> {
   const members = memberIds(env);

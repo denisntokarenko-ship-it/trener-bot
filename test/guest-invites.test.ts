@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { seedStatements } from "../scripts/seed-core";
 import { canAccess } from "../src/access";
 import { handleRequest, telegramHandler } from "../src/app";
-import { GUEST_WELCOME, INVITE_CLOSED, INVITE_FULL, INVITE_INVALID, INVITE_LIMIT, NOT_UNDERSTOOD } from "../src/bot/texts";
-import { GUEST_ACCESS_UNTIL_MS, GUESTS_MAX, INVITES_PER_DAY, INVITE_TTL_MS } from "../src/config";
+import { GUEST_WELCOME, INVITE_CLOSED, INVITE_FULL, INVITE_INVALID, INVITE_LIMIT, MEAL_LIMIT, NOT_UNDERSTOOD } from "../src/bot/texts";
+import { AI_DAILY_LIMIT_MICRO, FOOD_CALL_EST_MICRO, FOOD_MODEL, GUEST_ACCESS_UNTIL_MS, GUESTS_MAX, INVITES_PER_DAY, INVITE_TTL_MS } from "../src/config";
 import { runCron } from "../src/cron";
 import { createDb } from "../src/db/client";
 import { createRepo } from "../src/db/repo";
@@ -136,6 +136,15 @@ async function counts(): Promise<Record<Table, number>> {
   for (const t of TABLES) out[t] = await count(t);
   return out;
 }
+/** Код не міститься в жодному стовпці жодного рядка жодної таблиці БД. */
+async function expectCodeNowhere(code: string): Promise<void> {
+  const tables = (await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all<{ name: string }>()).results;
+  expect(tables.length).toBeGreaterThan(20);
+  for (const { name } of tables) {
+    const rows = (await env.DB.prepare(`SELECT * FROM "${name}"`).all()).results;
+    expect(JSON.stringify(rows), name).not.toContain(code);
+  }
+}
 const hasUser = async (id: number) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE id = ?").bind(id).first<{ n: number }>())!.n === 1;
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -152,12 +161,7 @@ describe("P6.1 запрошення (команда /zaproshennia)", () => {
     expect(await invitesRows()).toEqual([
       { id: expect.any(Number), code_hash: await inviteHash(code), created_by: MEMBER, created_at: NOW, expires_at: NOW + 72 * H, used_by: null, used_at: null },
     ]);
-    // Код не міститься в жодному стовпці жодного рядка БД.
-    const tables = (await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all<{ name: string }>()).results;
-    for (const { name } of tables) {
-      const rows = (await env.DB.prepare(`SELECT * FROM "${name}"`).all()).results;
-      expect(JSON.stringify(rows), name).not.toContain(code);
-    }
+    await expectCodeNowhere(code);
   });
 
   it("P6.1.2: за годину до межі → expires_at = GUEST_ACCESS_UNTIL_MS", async () => {
@@ -252,6 +256,8 @@ describe("P6.2 вхід за посиланням", () => {
     expect(texts.slice(1).join("\n")).not.toContain(INVITE_INVALID);
     expect(await hasUser(G1)).toBe(true);
     expect(await count("onboarding_state")).toBe(1);
+    // Рев'ю 6.1, Д2: і після погашення (обробник grammY отримав /start <код>) коду немає в жодному стовпці.
+    await expectCodeNowhere(code);
   });
 
   it("P6.2.2: гість увійшов → наступне повідомлення й кнопка обробляються як від учасника (анкета йде далі)", async () => {
@@ -578,6 +584,26 @@ describe("P6.3 одна функція доступу й межа дати", () 
       expect(chats()).toEqual([MEMBER]);
     });
 
+    it("рев'ю 6.1, Д4: збій читання guest_access → учаснику нагадування йде, гостю — ні; тік з помилкою", async () => {
+      await addGuest(G1);
+      const failing = new Proxy(env.DB, {
+        get(t, prop) {
+          if (prop === "prepare") {
+            return (q: string) => {
+              if (q.includes("FROM guest_access")) throw new Error("D1_ERROR: test");
+              return t.prepare(q);
+            };
+          }
+          const v = Reflect.get(t, prop) as unknown;
+          return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+        },
+      });
+      const c = await runCron({ ...env, DB: failing }, MON_BEFORE, { fetch: ctg.fetch, timeoutMs: 50 });
+      expect(chats()).toEqual([MEMBER]);
+      expect(c.errors).toBeGreaterThanOrEqual(1);
+      expect((await repo.getCronTick())?.okAt ?? null).toBeNull();
+    });
+
     async function addHistory(userId: number, startedAt: number): Promise<void> {
       const d = (await repo.getProgramDay(userId, "A"))!;
       const w = await env.DB.prepare("INSERT INTO workouts (user_id, program_day_id, status, started_at, finished_at, effort) VALUES (?, ?, 'done', ?, ?, 3)").bind(userId, d.id, startedAt, startedAt + H).run();
@@ -688,7 +714,84 @@ describe("P6.3 одна функція доступу й межа дати", () 
     expect(files["../src/reminders.ts"]).toContain("opts.access(user.id)");
   });
 
-  it("P6.3.9: у коді ШІ й потоках фото/чату немає гілок «гість»", () => {
+  describe("P6.3.9: фото їжі гостя — той самий шлях і той самий ліміт, що в учасника (рев'ю 6.1, В1)", () => {
+    const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...Array.from({ length: 200 }, (_, i) => i % 256)]);
+    const TODAY = localDate(NOW, "Europe/Kyiv");
+    /** Telegram для конвеєра фото: getFile і завантаження файлу, решта — ok. */
+    function photoTg() {
+      const calls: { method: string; payload: Record<string, unknown> }[] = [];
+      const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.includes("/file/bot")) return new Response(JPEG);
+        const method = url.slice(url.lastIndexOf("/") + 1);
+        const payload = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        calls.push({ method, payload });
+        if (method === "getFile") return Response.json({ ok: true, result: { file_id: "big", file_unique_id: "ub", file_size: JPEG.length, file_path: "photos/big.jpg" } });
+        const result = method === "sendMessage" ? { message_id: 500, date: 0, chat: { id: G1, type: "private" } } : true;
+        return Response.json({ ok: true, result });
+      }) as typeof fetch;
+      return { calls, fetch: fetchFn };
+    }
+    /** Anthropic з валідною відповіддю фото: 2500 вх. + 1000 вих. = FOOD_CALL_EST_MICRO. */
+    function foodAi() {
+      const s = { calls: 0, fetch: (async () => {
+        s.calls++;
+        const body = {
+          id: "msg_test", type: "message", role: "assistant", model: FOOD_MODEL,
+          content: [{ type: "text", text: JSON.stringify({ not_food: false, items: [{ name_uk: "рис варений", grams: 180, kcal_100: 130, protein_100: 3, fat_100: 1, carbs_100: 28, confidence: "high" }] }) }],
+          stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 2500, output_tokens: 1000 },
+        };
+        return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", "request-id": "req_test" } });
+      }) as typeof fetch };
+      return s;
+    }
+    async function sendPhoto(from: number, ptg: ReturnType<typeof photoTg>, a: ReturnType<typeof foodAi>): Promise<void> {
+      const e = { ...env, ANTHROPIC_API_KEY: KEY };
+      const handler = telegramHandler(e, { fetch: ptg.fetch, botInfo, now: () => NOW, anthropicFetch: a.fetch, foodTimeoutMs: 2000 });
+      expect((await handleRequest(webhookRequest(photo(from)), e, handler, () => NOW, { fetch: ptg.fetch })).status).toBe(200);
+    }
+    /** Витрачено сьогодні (за Києвом) `micro` одним розрахованим рядком ai_usage. */
+    async function spent(userId: number, micro: number): Promise<void> {
+      await repo.upsertUser(userId, `Ім${userId}`, 0);
+      await env.DB.prepare("INSERT INTO ai_usage (user_id, model, input_tokens, output_tokens, cost_micro, purpose, local_date, created_at) VALUES (?, ?, 10, 10, ?, 'food_photo', ?, ?)")
+        .bind(userId, FOOD_MODEL, micro, TODAY, NOW - H)
+        .run();
+    }
+    const usageOf = (userId: number) =>
+      env.DB.prepare("SELECT cost_micro, purpose, local_date, input_tokens FROM ai_usage WHERE user_id = ? ORDER BY id").bind(userId).all<{ cost_micro: number; purpose: string; local_date: string; input_tokens: number }>().then((r) => r.results);
+
+    it.each([
+      ["учасник", MEMBER],
+      ["активний гість", G1],
+    ])("P6.3.9: %s, витрачено AI_DAILY_LIMIT_MICRO − оцінка → резервування проходить рівно на межі; рядок ai_usage з його user_id", async (_n, who) => {
+      if (who === G1) await addGuest(G1);
+      await spent(who, AI_DAILY_LIMIT_MICRO - FOOD_CALL_EST_MICRO);
+      const ptg = photoTg();
+      const a = foodAi();
+      await sendPhoto(who, ptg, a);
+      expect(a.calls).toBe(1);
+      const rows = await usageOf(who);
+      expect(rows).toHaveLength(2);
+      expect(rows[1]).toMatchObject({ purpose: "food_photo", local_date: TODAY, cost_micro: FOOD_CALL_EST_MICRO, input_tokens: 2500 });
+      expect(ptg.calls.some((c) => c.method === "sendMessage" && c.payload.chat_id === who && String(c.payload.text).includes("рис варений"))).toBe(true);
+    });
+
+    it.each([
+      ["учасник", MEMBER],
+      ["активний гість", G1],
+    ])("P6.3.9: %s, ліміт вичерпано (на 1 мкUSD більше) → MEAL_LIMIT, 0 викликів Anthropic, нового рядка ai_usage немає", async (_n, who) => {
+      if (who === G1) await addGuest(G1);
+      await spent(who, AI_DAILY_LIMIT_MICRO - FOOD_CALL_EST_MICRO + 1);
+      const ptg = photoTg();
+      const a = foodAi();
+      await sendPhoto(who, ptg, a);
+      expect(a.calls).toBe(0);
+      expect(await usageOf(who)).toHaveLength(1);
+      expect(ptg.calls.filter((c) => c.method === "sendMessage" && c.payload.chat_id === who).map((c) => c.payload.text)).toEqual([MEAL_LIMIT]);
+    });
+  });
+
+  it("P6.3.9 (додатково): у коді ШІ й потоках фото/чату немає гілок «гість»", () => {
     const files = import.meta.glob(["../src/ai/**/*.ts", "../src/bot/meal-flow.ts", "../src/bot/chat-flow.ts", "../src/bot/food-flow.ts"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
     expect(Object.keys(files).length).toBeGreaterThan(5);
     const offenders = Object.entries(files).filter(([, src]) => /guest|isMember|гост|GUEST/i.test(src)).map(([p]) => p);
