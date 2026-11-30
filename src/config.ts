@@ -124,3 +124,18 @@ export const WEEKLY_COMMENT_EST_MICRO = 3_000;
 export const WEEKLY_COMMENT_MAX_TOKENS = 600;
 /** Коментар довший за це відкидається. */
 export const WEEKLY_COMMENT_MAX_CHARS = 500;
+
+// --- Фаза 5: таймер відпочинку (docs/spec/phase-5.md, розділ 3.2). ---
+
+/** Тренування `active`, почате раніше за `now − STALE_AFTER_MS`, закинуте: `abandonStale` (repo) і перевірка alarm — одна константа, одна умова (рівно 4 год — ще активне). */
+export const STALE_AFTER_MS = 4 * 60 * 60 * 1000;
+/** Відпочинок після підходу вправи з `exercises.kind = 'compound'`, с. */
+export const REST_COMPOUND_SEC = 120;
+/** Відпочинок після `kind = 'accessory'` або `NULL`, с. */
+export const REST_ACCESSORY_SEC = 90;
+/** Додається, коли ✅ завершило слот (відпочинок «між вправами»), с. */
+export const REST_BETWEEN_EXTRA_SEC = 30;
+/** Нагадування 2 — через стільки після `dueAt` нагадування 1, с (5.2). */
+export const REST_REMIND2_AFTER_SEC = 120;
+/** Alarm раніше за `dueAt − REST_EARLY_MS` — передчасний (повтор доставки), нічого не шле. */
+export const REST_EARLY_MS = 1000;

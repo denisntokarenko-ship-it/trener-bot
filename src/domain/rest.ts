@@ -1,0 +1,94 @@
+// Таймер відпочинку (docs/spec/phase-5.md): чисті рішення без I/O і без Date.now — час параметром.
+// Що робити, вирішує цей модуль; Durable Object (src/rest/timer-do.ts) лише читає, пише свій стан і шле.
+import { REST_ACCESSORY_SEC, REST_BETWEEN_EXTRA_SEC, REST_COMPOUND_SEC, REST_EARLY_MS, STALE_AFTER_MS } from "../config";
+import { localParts } from "./time";
+
+/** Порт для бота: `src/bot/**` не знає класу DO (розділ 2, «Порт для бота»). */
+export interface RestTimerPort {
+  arm(userId: number, a: { workoutId: number; rows: number; dueAt: number }): Promise<void>;
+  cancel(userId: number): Promise<void>;
+}
+
+/** Стан DO під ключем `t` (розділ 2). */
+export interface RestState {
+  v: 1;
+  userId: number;
+  workoutId: number;
+  /** Рядків `workout_sets` тренування одразу після ✅, що поставив таймер. */
+  rows: number;
+  /** Номер постановки з монотонного лічильника `g`. */
+  gen: number;
+  /** Етап, який виконає наступний alarm: 1 — нагадування 1, 2 — нагадування 2 (5.2). */
+  stage: number;
+  /** UTC мс, на коли поставлено alarm етапу. */
+  dueAt: number;
+}
+
+/** Момент кінця відпочинку: `compound` — 120 с, інше (і `NULL`) — 90 с; ✅, що завершило слот, — ще +30 с. */
+export function restDueAt(now: number, kind: string | null | undefined, between: boolean): number {
+  return now + (kind === "compound" ? REST_COMPOUND_SEC : REST_ACCESSORY_SEC) * 1000 + (between ? REST_BETWEEN_EXTRA_SEC * 1000 : 0);
+}
+
+/** Крок 2: alarm раніше за `dueAt − REST_EARLY_MS` — повтор доставки після успішного етапу; лише переставити alarm. */
+export function isPremature(now: number, dueAt: number): boolean {
+  return now < dueAt - REST_EARLY_MS;
+}
+
+/** Що alarm прочитав з D1 на кроці 3 (за `s₀.userId`). */
+export interface RestFacts {
+  now: number;
+  /** Тренування `s₀.workoutId` цього користувача; немає — null. */
+  workout: { status: string; startedAt: number } | null;
+  /** Рядків `workout_sets` тренування зараз. */
+  rowCount: number;
+  /** Є поточна позиція (слот, де рядків менше за `sets`). */
+  hasPosition: boolean;
+  /** Власник у `ALLOWED_TELEGRAM_IDS`. */
+  allowed: boolean;
+  /** `users.rest_reminders` (5.2); до 5.2 — завжди увімкнено. */
+  remindersOn?: boolean;
+}
+
+/** Крок 4: «стоп», якщо хоч одна умова не виконана; інакше — надіслати етап `s₀.stage`. */
+export function restVerdict(s0: RestState, f: RestFacts): "send" | "stop" {
+  const w = f.workout;
+  if (!w || w.status !== "active") return "stop";
+  // Та сама умова, що в abandonStale: `startedAt < now − STALE_AFTER_MS` — закинуте; рівно 4 год — ще активне.
+  if (w.startedAt < f.now - STALE_AFTER_MS) return "stop";
+  if (f.rowCount !== s0.rows) return "stop";
+  if (!f.hasPosition) return "stop";
+  if (f.remindersOn === false) return "stop";
+  if (!f.allowed) return "stop";
+  return "send";
+}
+
+export type RestWrite = { op: "none" } | { op: "delete" } | { op: "put"; state: RestState };
+
+/**
+ * Кроки 4–5: рішення з фактів і захоплення етапу. `s1` — повторне читання `t` після D1.
+ * `s1` немає чи інша постановка/етап → нічого (стан уже належить новому `arm`): ні відправки, ні запису.
+ * Стоп → видалити `t`. Надіслати → 5.1 трактує кожен етап як останній: видалити `t` до відправки.
+ */
+export function restAlarmDecision(s0: RestState, s1: RestState | null, f: RestFacts): { send: boolean; write: RestWrite } {
+  if (!s1 || s1.gen !== s0.gen || s1.stage !== s0.stage) return { send: false, write: { op: "none" } };
+  if (restVerdict(s0, f) === "stop") return { send: false, write: { op: "delete" } };
+  return { send: true, write: { op: "delete" } };
+}
+
+/** Позиція для тексту нагадування: перший слот, де рядків менше за `sets` (як екран /trening). */
+export function restPosition<S extends { id: number; sets: number }>(
+  slots: readonly S[],
+  rows: readonly { programExerciseId: number; exerciseId: number }[],
+): { index: number; slot: S; done: number; firstExerciseId: number | null } | null {
+  for (const [index, slot] of slots.entries()) {
+    const mine = rows.filter((r) => r.programExerciseId === slot.id);
+    if (mine.length < slot.sets) return { index, slot, done: mine.length, firstExerciseId: mine[0]?.exerciseId ?? null };
+  }
+  return null;
+}
+
+/** `HH:MM` моменту `utcMs` у `tz` для підказки на екрані; секунди відкидаються. */
+export function restHhmm(utcMs: number, tz: string): string {
+  const { minutes } = localParts(utcMs, tz);
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}

@@ -217,6 +217,20 @@ export function warmupText(dayName: string, home: boolean): string {
   ].join("\n");
 }
 
+// --- Таймер відпочинку (phase-5.md, розділ 5): підказка на екрані й нагадування 1 ---
+
+/** Останній рядок екрана після ✅, що поставив таймер: `HH:MM` — локальний час кінця відпочинку. */
+export const restHint = (hhmm: string): string => `⏱ Відпочинок до ${hhmm}`;
+
+/** Екран із підказкою відпочинку останнім рядком (у межах ліміту Telegram). */
+export const withRestHint = (screen: string, hhmm: string): string => clip(`${screen}\n${restHint(hhmm)}`);
+
+/** Нагадування 1, у поточному слоті вже є підходи: `n/k` — номер підходу й `sets` слота. */
+export const restRemind1Set = (nameUk: string, n: number, k: number): string => `⏰ Відпочинок минув — пора: ${esc(nameUk)}, підхід ${n}/${k}`;
+
+/** Нагадування 1, поточний слот ще без підходів: `i/m` — номер вправи й кількість слотів дня. */
+export const restRemind1Next = (nameUk: string, i: number, m: number): string => `⏰ Відпочинок минув — наступна вправа: ${esc(nameUk)} (вправа ${i}/${m})`;
+
 export const swapTitle = (name: string): string => `🔁 Чим замінити <b>${esc(name)}</b>?`;
 export const RATING_TEXT = "✅ <b>Готово!</b> Наскільки було важко?\n<i>1 — легко, 5 — на межі.</i>";
 

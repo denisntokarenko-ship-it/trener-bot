@@ -2,7 +2,7 @@
 // читання дає null / [], запис — false без змін (phase-1.md, «Ізоляція»). Винятки без userId:
 // processed_updates (службова, ключ — update_id), foods і food_aliases (спільний каталог, як exercises), expirePendingMeals, expireProposals, abandonStale і getReminderUsers (крон по всіх користувачах) та cron_state (один рядок).
 import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
-import { CHAT_HISTORY_MAX_AGE_MS, CHAT_HISTORY_TURNS, CHAT_INFLIGHT_MS, CHAT_TURN_MAX_CHARS, FOOD_MAX_ITEMS, PROPOSAL_TTL_MS, PROPOSALS_PENDING_MAX } from "../config";
+import { CHAT_HISTORY_MAX_AGE_MS, CHAT_HISTORY_TURNS, CHAT_INFLIGHT_MS, CHAT_TURN_MAX_CHARS, FOOD_MAX_ITEMS, PROPOSAL_TTL_MS, PROPOSALS_PENDING_MAX, STALE_AFTER_MS } from "../config";
 import type { Db } from "./client";
 import type { Limit, Plan, PlanCatalogItem } from "../domain/plan";
 import { FIRST_NAME_MAX } from "../constants";
@@ -15,12 +15,13 @@ import { normalizeAlias } from "../domain/text";
 import { bodyWeights, cronState, exerciseSubstitutes, exercises, onboardingState, processedUpdates, programDays, programExercises, programs, remindersSent, startWeights, userProfiles, users, workoutSets, workouts, type FoodSource, type MealConfidence, type MealStatus, type ProposalKind, type ProposalStatus, type ReminderKind, type TargetReason } from "./schema";
 
 export { FIRST_NAME_MAX };
-/** active старше за цей вік закривається як abandoned (phase-1-flow.md). */
-export const STALE_AFTER_MS = 4 * 60 * 60 * 1000;
+/** active старше за цей вік закривається як abandoned (phase-1-flow.md). Живе в config.ts: ту саму межу перевіряє alarm таймера відпочинку (phase-5.md, розділ 4). */
+export { STALE_AFTER_MS };
 
 export type Equipment = (typeof exercises.equipment.enumValues)[number];
 export type MuscleGroup = (typeof exercises.muscleGroup.enumValues)[number];
 export type WorkoutStatus = (typeof workouts.status.enumValues)[number];
+export type ExerciseKind = (typeof exercises.kind.enumValues)[number];
 
 export interface Exercise {
   id: number;
@@ -34,6 +35,8 @@ export interface Exercise {
   videoUrl: string | null;
   /** Повтори рахуються на кожну сторону (випади, тяга однією рукою): див. `domain/units.ts`. */
   unilateral: boolean;
+  /** Багатосуглобова чи ізольована (міграція 0002); тривалість відпочинку (phase-5.md, 3.2). Немає — як `accessory`. */
+  kind?: ExerciseKind | null;
 }
 
 export interface ActiveProgram {

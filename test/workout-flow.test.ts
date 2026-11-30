@@ -582,7 +582,8 @@ describe("F-1 В1: призначення через БД на ≥ 2 сесія�
 });
 
 describe("F-1 В2: кількість запитів D1 на натискання", () => {
-  it("✅ другого підходу того самого слота: ≤ 8 запитів D1 (було 9; +1 читання start_weights, лише без історії вправи — 1b.2)", async () => {
+  // Фаза 5 (5.1): +1 читання users.tz для підказки «⏱ Відпочинок до HH:MM» (phase-5.md, 3.4) — лише коли таймер поставлено.
+  it("✅ другого підходу того самого слота: ≤ 9 запитів D1 (F-1: 8; +1 users.tz для підказки відпочинку — 5.1)", async () => {
     await trening();
     await press("✅"); // підхід 1
     const next = button("✅").callback_data;
@@ -600,7 +601,7 @@ describe("F-1 В2: кількість запитів D1 на натисканн�
     const handler = telegramHandler(counted, { fetch: tg.fetch, botInfo, now: () => nowMs });
     await handleRequest(webhookRequest(cbUpdate(next)), counted, handler);
     expect(await setCount()).toBe(2);
-    expect(queries).toBeLessThanOrEqual(8);
+    expect(queries).toBeLessThanOrEqual(9);
   });
 });
 

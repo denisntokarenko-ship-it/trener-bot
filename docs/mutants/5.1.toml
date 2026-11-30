@@ -1,0 +1,237 @@
+# Мутанти завдання 5.1 (таймер відпочинку): М1–М18 з docs/spec/phase-5.md, розділ 10. Кожен — червоний названий критерій.
+# М3, М10, М11, М17 мають по два варіанти (a/b): обидві половини описаної поломки.
+test = "npx vitest run --reporter=dot test/rest-timer.test.ts test/rest-domain.test.ts"
+timeout = 600
+
+[[mutant]]
+id = "M1"
+file = "src/domain/rest.ts"
+old = '''  if (!w || w.status !== "active") return "stop";'''
+new = '''  if (!w) return "stop";'''
+why = "без перевірки status === 'active': тренування done/abandoned посеред дня отримує нагадування"
+match = "P5\\.1\\.7"
+
+[[mutant]]
+id = "M2"
+file = "src/domain/rest.ts"
+old = '''  if (f.rowCount !== s0.rows) return "stop";
+'''
+new = ""
+why = "без порівняння rows: ✅ записано, arm не дійшов — нагадування все одно йде"
+match = "P5\\.1\\.5"
+
+[[mutant]]
+id = "M3a"
+file = "src/domain/rest.ts"
+old = '''  if (!s1 || s1.gen !== s0.gen || s1.stage !== s0.stage) return { send: false, write: { op: "none" } };'''
+new = '''  if (!s1 || s1.stage !== s0.stage) return { send: false, write: { op: "none" } };'''
+why = "крок 5 без порівняння gen: стан нового arm приймається за свій"
+match = "P5\\.1\\.6"
+
+[[mutant]]
+id = "M3b"
+file = "src/rest/timer-do.ts"
+old = '''    const s1 = (await this.ctx.storage.get<RestState>(STATE)) ?? null;'''
+new = '''    const s1 = s0;'''
+why = "крок 5 без повторного читання t: arm, що прийшов, поки alarm читав D1, затирається"
+match = "P5\\.1\\.6"
+
+[[mutant]]
+id = "M4"
+file = "src/rest/timer-do.ts"
+old = '''    if (d.write.op === "delete") await this.ctx.storage.delete(STATE);'''
+new = '''    if (d.send && text !== null) await sendMessage(this.env.TELEGRAM_BOT_TOKEN!, s0.userId, text, (input, init) => fetch(input, init), TELEGRAM_SEND_TIMEOUT_MS).then(() => (d.send = false));
+    if (d.write.op === "delete") await this.ctx.storage.delete(STATE);'''
+why = "захоплення етапу після sendMessage: на момент запиту t ще не захоплено (повтор дублював би)"
+match = "P5\\.1\\.24"
+
+[[mutant]]
+id = "M5"
+file = "src/rest/timer-do.ts"
+old = '''    if (isPremature(now, s0.dueAt)) {'''
+new = '''    if (now < 0 && isPremature(now, s0.dueAt)) {'''
+why = "без кроку 2: передчасний повтор alarm виконує етап і шле"
+match = "P5\\.1\\.9"
+
+[[mutant]]
+id = "M6"
+file = "src/bot/workout-flow.ts"
+old = '''      return current(same ? ANSWER.recorded : ANSWER.staleShowCurrent);'''
+new = '''      if (same) await armRest(userId, { workoutId: workout.id, rows: sets.length, dueAt: restDueAt(now(), exercise.kind, false) });
+      return current(same ? ANSWER.recorded : ANSWER.staleShowCurrent);'''
+why = "arm і на повторне натискання («Записано»)"
+match = "P5\\.1\\.12"
+
+[[mutant]]
+id = "M7"
+file = "src/bot/workout-flow.ts"
+old = '''        await cancelRest(userId);
+        if (!(await repo.finishWorkout('''
+new = '''        if (!(await repo.finishWorkout('''
+why = "оцінка f не знімає таймер"
+match = "P5\\.1\\.7"
+
+[[mutant]]
+id = "M8"
+file = "src/bot/workout-flow.ts"
+old = '''      await cancelRest(userId);
+      const added: WorkoutSetRow[] = [];'''
+new = '''      const added: WorkoutSetRow[] = [];'''
+why = "пропуск k не знімає таймер"
+match = "P5\\.1\\.15"
+
+[[mutant]]
+id = "M9"
+file = "src/bot/workout-flow.ts"
+old = '''    if (!next) await cancelRest(userId);
+'''
+new = ""
+why = "✅ останнього слота не знімає таймер"
+match = "P5\\.1\\.3"
+
+[[mutant]]
+id = "M10a"
+file = "src/domain/rest.ts"
+old = '''kind === "compound" ? REST_COMPOUND_SEC : REST_ACCESSORY_SEC'''
+new = '''kind === "compound" ? REST_ACCESSORY_SEC : REST_COMPOUND_SEC'''
+why = "compound ↔ accessory: тривалості переплутано"
+match = "P5\\.1\\.1"
+
+[[mutant]]
+id = "M10b"
+file = "src/domain/rest.ts"
+old = '''(between ? REST_BETWEEN_EXTRA_SEC * 1000 : 0)'''
+new = '''0'''
+why = "без REST_BETWEEN_EXTRA_SEC: відпочинок «між вправами» як звичайний"
+match = "P5\\.1\\.2"
+
+[[mutant]]
+id = "M11a"
+file = "src/domain/rest.ts"
+old = '''  if (w.startedAt < f.now - STALE_AFTER_MS) return "stop";
+'''
+new = ""
+why = "без порогу 4 год: закинуте (ще active) тренування отримує нагадування"
+match = "P5\\.1\\.8"
+
+[[mutant]]
+id = "M11b"
+file = "src/domain/rest.ts"
+old = '''w.startedAt < f.now - STALE_AFTER_MS'''
+new = '''w.startedAt <= f.now - STALE_AFTER_MS'''
+why = "≤ замість <: межа розходиться з abandonStale (рівно 4 год — ще активне)"
+match = "P5\\.1\\.8"
+
+[[mutant]]
+id = "M12"
+file = "src/domain/rest.ts"
+old = '''  if (!f.allowed) return "stop";
+'''
+new = ""
+why = "без білого списку: нагадування йде тому, кого прибрали з ALLOWED_TELEGRAM_IDS"
+match = "P5\\.1\\.18"
+
+[[mutant]]
+id = "M13"
+file = "src/rest/timer-do.ts"
+old = '''      if (res.status === 403) {'''
+new = '''      if (res.status === -403) {'''
+why = "403 не знімає t і alarm: наступний етап іде заблокованому боту"
+match = "P5\\.1\\.11"
+
+[[mutant]]
+id = "M14"
+file = "src/bot/workout-flow.ts"
+old = '''    try {
+      await rest.arm(userId, a);
+    } catch (e) {
+      console.warn("rest_timer_arm_failed", { error: e instanceof Error ? e.name : typeof e });
+      return null;
+    }'''
+new = '''    await rest.arm(userId, a);'''
+why = "arm поза try: збій DO ламає екран після ✅"
+match = "P5\\.1\\.17"
+
+[[mutant]]
+id = "M15"
+file = "src/rest/port.ts"
+old = '''ns.idFromName(String(userId))'''
+new = '''ns.idFromName("rest-timer")'''
+why = "idFromName від константи: одна інстанція на всіх користувачів"
+match = "P5\\.1\\.19"
+
+[[mutant]]
+id = "M16"
+file = "src/rest/timer-do.ts"
+old = '''  async cancel(): Promise<void> {
+    await this.ctx.storage.delete(STATE);'''
+new = '''  async cancel(): Promise<void> {
+    await this.ctx.storage.delete(GEN);
+    await this.ctx.storage.delete(STATE);'''
+why = "cancel скидає й лічильник g: arm → cancel → arm дає той самий gen (ABA)"
+match = "P5\\.1\\.23"
+
+[[mutant]]
+id = "M17a"
+file = "src/bot/workout-flow.ts"
+old = '''        await cancelRest(userId);
+        if (!(await repo.finishWorkout(userId, workout.id, cb.q, now()))) return ANSWER.ratedAlready;'''
+new = '''        if (!(await repo.finishWorkout(userId, workout.id, cb.q, now()))) return ANSWER.ratedAlready;
+        await cancelRest(userId);'''
+why = "f: cancel після запису done у D1"
+match = "P5\\.1\\.25"
+
+[[mutant]]
+id = "M17b"
+file = "src/bot/workout-flow.ts"
+old = '''      await cancelRest(userId);
+      const added: WorkoutSetRow[] = [];
+      for (let n = cb.n; n <= slot.sets; n++) {'''
+new = '''      const added: WorkoutSetRow[] = [];
+      for (let n = cb.n; n <= slot.sets; n++) {
+        if (n === cb.n + 1) await cancelRest(userId);'''
+why = "k: cancel після запису першого пропущеного підходу"
+match = "P5\\.1\\.25"
+
+[[mutant]]
+id = "M18"
+file = "src/bot/workout-flow.ts"
+old = '''    try {
+      await rest.cancel(userId);
+    } catch (e) {
+      console.warn("rest_timer_cancel_failed", { error: e instanceof Error ? e.name : typeof e });
+    }'''
+new = '''    await rest.cancel(userId);'''
+why = "cancel поза try: збій DO зупиняє пропуск і оцінку"
+match = "P5\\.1\\.26"
+
+# --- Рев'ю 5.1 (docs/reviews/5.1.md): тест на кожну дрібницю, що змінювала код або закривала прогалину тестів ---
+
+[[mutant]]
+id = "R-D2"
+file = "src/bot/workout-flow.ts"
+old = '''    try {
+      return restHhmm(a.dueAt, (await repo.getUserTz(userId)) ?? "Europe/Kyiv");
+    } catch (e) {
+      console.warn("rest_hint_failed", { error: e instanceof Error ? e.name : typeof e });
+      return null;
+    }'''
+new = '''    return restHhmm(a.dueAt, (await repo.getUserTz(userId)) ?? "Europe/Kyiv");'''
+why = "Д2: getUserTz поза try — збій читання tz ламає екран після ✅"
+match = "Д2"
+
+[[mutant]]
+id = "R-D3"
+file = "src/app.ts"
+old = '''    console.warn("rest_timer_unbound");'''
+new = ""
+why = "Д3: відсутній binding REST_TIMER вимикає таймер мовчки"
+match = "Д3"
+
+[[mutant]]
+id = "R-D4"
+file = "src/db/repo.ts"
+old = '''        .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))'''
+new = '''        .where(eq(workouts.id, workoutId))'''
+why = "Д4: getWorkout без фільтра userId — alarm власника бачить чуже тренування"
+match = "Д4"

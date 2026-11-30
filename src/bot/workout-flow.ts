@@ -9,7 +9,8 @@ import { buildProgress } from "../domain/records";
 import { addDays, localDate } from "../domain/time";
 import { unitsOf } from "../domain/units";
 import { PROGRESS_BACK_CB, PROGRESS_RECENT_CB, fullProgressText, programText, progressKeyboard, progressText, recentKeyboard, weightModel } from "./progress-view";
-import { PROGRESS_EMPTY, recordReps, recordWeight, weightEcho } from "./texts";
+import { PROGRESS_EMPTY, recordReps, recordWeight, weightEcho, withRestHint } from "./texts";
+import { restDueAt, restHhmm, type RestTimerPort } from "../domain/rest";
 import {
   ANSWER,
   NOT_UNDERSTOOD,
@@ -87,7 +88,38 @@ function parseAwait(raw: string | null): AwaitState | null {
   }
 }
 
-export function createWorkoutFlow(repo: Repo, now: () => number) {
+export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTimerPort) {
+  /**
+   * Таймер відпочинку (phase-5.md, 3.1): `arm` після запису ✅, до редагування екрана; виняток не зупиняє запис і відповідь (Г17).
+   * Повертає `HH:MM` для підказки лише після успішного `arm`.
+   */
+  async function armRest(userId: number, a: { workoutId: number; rows: number; dueAt: number }): Promise<string | null> {
+    if (!rest) return null;
+    try {
+      await rest.arm(userId, a);
+    } catch (e) {
+      console.warn("rest_timer_arm_failed", { error: e instanceof Error ? e.name : typeof e });
+      return null;
+    }
+    // Підказка — необов'язкова: збій читання tz лише прибирає її, екран і відповідь ідуть далі (рев'ю 5.1, Д2).
+    try {
+      return restHhmm(a.dueAt, (await repo.getUserTz(userId)) ?? "Europe/Kyiv");
+    } catch (e) {
+      console.warn("rest_hint_failed", { error: e instanceof Error ? e.name : typeof e });
+      return null;
+    }
+  }
+
+  /** `cancel` — після перевірок кнопки, до запису в D1 (рев'ю 5.0, В6); виняток лише логується, дія виконується далі. */
+  async function cancelRest(userId: number): Promise<void> {
+    if (!rest) return;
+    try {
+      await rest.cancel(userId);
+    } catch (e) {
+      console.warn("rest_timer_cancel_failed", { error: e instanceof Error ? e.name : typeof e });
+    }
+  }
+
   /** memo — на один апдейт: призначення вправи в межах натискання рахується один раз (рев'ю Фази 1, В2). */
   const prescribe = (userId: number, exercise: Exercise, slot: Slot, memo?: Memo): Promise<Prescription> => {
     const key = `${exercise.id}:${slot.id}`;
@@ -325,6 +357,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number) {
         return undefined;
       case "f": {
         if (position(day, sets)) return current(ANSWER.stale);
+        await cancelRest(userId);
         if (!(await repo.finishWorkout(userId, workout.id, cb.q, now()))) return ANSWER.ratedAlready;
         const done = (await repo.getWorkout(userId, workout.id)) ?? workout;
         await edit(ctx, { text: await summary(userId, done, day, sets) });
@@ -365,9 +398,16 @@ export function createWorkoutFlow(repo: Repo, now: () => number) {
       prescribedWeightKg: pres.weightKg,
       prescribedReps: pres.targetReps,
     };
+    const after = [...sets, row];
+    const next = position(day, after);
+    // ✅, що закриває останній слот (далі екран оцінки), знімає таймер до запису в D1.
+    if (!next) await cancelRest(userId);
     const ok = await repo.upsertSet(userId, { workoutId: workout.id, ...toInput(row) });
     if (!ok) return current(ANSWER.stale);
-    await edit(ctx, await screen(userId, workout, day, [...sets, row], { memo }));
+    // Новий рядок, далі є слот: відпочинок «підхід» або «між вправами» (✅ завершило слот).
+    const hhmm = next ? await armRest(userId, { workoutId: workout.id, rows: after.length, dueAt: restDueAt(now(), exercise.kind, setNo === slot.sets) }) : null;
+    const r = await screen(userId, workout, day, after, { memo });
+    await edit(ctx, hhmm ? { ...r, text: withRestHint(r.text, hhmm) } : r);
     return undefined;
   }
 
@@ -386,6 +426,8 @@ export function createWorkoutFlow(repo: Repo, now: () => number) {
     const { slot, rows, exercise } = v;
     if (cb.n === rows.length + 1 && cb.n <= slot.sets) {
       const pres = await prescribe(userId, exercise, slot, memo);
+      // Пропуск не запускає відпочинку й знімає поточний — до запису пропуску (phase-5.md, 3.1).
+      await cancelRest(userId);
       const added: WorkoutSetRow[] = [];
       for (let n = cb.n; n <= slot.sets; n++) {
         const row: WorkoutSetRow = {

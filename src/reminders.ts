@@ -38,7 +38,7 @@ export interface ReminderOptions {
 // blocked — 403 (бот заблокований): заявку лишено, повтору в цей день немає; у лічильниках — «skipped», це не збій системи.
 type Outcome = "sent" | "skipped" | "released" | "unknown" | "blocked";
 
-type SendResult = { ok: true; messageId: number | null } | { ok: false; definite: boolean; status: number | null };
+export type SendResult = { ok: true; messageId: number | null } | { ok: false; definite: boolean; status: number | null };
 
 /**
  * sendMessage з AbortController. «Визначена» недоставка — Telegram відповів статусом 4xx (429 теж): запит відхилено, повідомлення
@@ -46,7 +46,7 @@ type SendResult = { ok: true; messageId: number | null } | { ok: false; definite
  * Telegram міг прийняти запит, тож повтор дав би дубль (Д2 рев'ю 2.3).
  * У лог не потрапляють ні токен (він в URL), ні текст.
  */
-async function sendMessage(token: string, chatId: number, text: string, fetchFn: typeof fetch, timeoutMs: number, markup?: unknown): Promise<SendResult> {
+export async function sendMessage(token: string, chatId: number, text: string, fetchFn: typeof fetch, timeoutMs: number, markup?: unknown): Promise<SendResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
