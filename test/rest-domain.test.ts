@@ -1,6 +1,6 @@
 // Завдання 5.1: чисті функції таймера відпочинку (src/domain/rest.ts) і його тексти (docs/spec/phase-5.md).
 import { describe, expect, it } from "vitest";
-import { restHint, restRemind1Next, restRemind1Set, withRestHint } from "../src/bot/texts";
+import { SETTINGS_BTN, restHint, restRemind1Next, restRemind1Set, restRemind2Next, restRemind2Set, settingsRestLine, withRestHint } from "../src/bot/texts";
 import { isPremature, restAlarmDecision, restDueAt, restHhmm, restPosition, restVerdict, type RestFacts, type RestState } from "../src/domain/rest";
 
 // Значення зі спеки (3.2), а не імпорт констант: тест не рухається разом зі зламаною константою.
@@ -13,6 +13,7 @@ const facts = (o: Partial<RestFacts> = {}): RestFacts => ({
   workout: { status: "active", startedAt: NOW - 60 * 60 * 1000 },
   rowCount: 4,
   hasPosition: true,
+  remindersOn: true,
   allowed: true,
   ...o,
 });
@@ -59,8 +60,18 @@ describe("restVerdict (крок 4)", () => {
 });
 
 describe("restAlarmDecision (кроки 4–5)", () => {
-  it("send → надіслати й видалити t до відправки (5.1: кожен етап останній)", () => {
-    expect(restAlarmDecision(s0, { ...s0 }, facts())).toEqual({ send: true, write: { op: "delete" } });
+  it("P5.2.1: етап 1 send → надіслати й до відправки перейти на етап 2 рівно через 120 с від dueAt₁ (не від now)", () => {
+    expect(restAlarmDecision(s0, { ...s0 }, facts())).toEqual({ send: true, write: { op: "put", state: { ...s0, stage: 2, dueAt: s0.dueAt + 120_000 } } });
+    // Запізнілий alarm (now далеко за dueAt₁) не зсуває другого нагадування.
+    expect(restAlarmDecision(s0, { ...s0 }, facts({ now: NOW + 50_000 }))).toEqual({ send: true, write: { op: "put", state: { ...s0, stage: 2, dueAt: s0.dueAt + 120_000 } } });
+  });
+  it("P5.2.1: етап 2 send → надіслати й видалити t: далі тиша", () => {
+    const st2 = { ...s0, stage: 2 };
+    expect(restAlarmDecision(st2, { ...st2 }, facts())).toEqual({ send: true, write: { op: "delete" } });
+  });
+  it("P5.2.7: вимикач = 0 → стоп на будь-якому етапі", () => {
+    expect(restVerdict(s0, facts({ remindersOn: false }))).toBe("stop");
+    expect(restAlarmDecision({ ...s0, stage: 2 }, { ...s0, stage: 2 }, facts({ remindersOn: false }))).toEqual({ send: false, write: { op: "delete" } });
   });
   it("стоп → видалити t, не слати", () => {
     expect(restAlarmDecision(s0, { ...s0 }, facts({ rowCount: 5 }))).toEqual({ send: false, write: { op: "delete" } });
@@ -110,5 +121,20 @@ describe("тексти (розділ 5) і HH:MM", () => {
     expect(restHhmm(Date.UTC(2026, 6, 1, 8, 42, 59), "Europe/Kyiv")).toBe("11:42"); // UTC+3
     expect(restHhmm(Date.UTC(2026, 10, 30, 23, 5, 0), "Europe/Kyiv")).toBe("01:05");
     expect(restHhmm(Date.UTC(2026, 10, 30, 8, 42, 10), "America/New_York")).toBe("03:42");
+  });
+});
+
+describe("P5.2.10: тексти 5.2 (розділ 5)", () => {
+  it("нагадування 2 — обидві форми; назва екранується (parse_mode HTML)", () => {
+    expect(restRemind2Set("Жим лежачи", 2, 3)).toBe("⏰ Нагадую ще раз: Жим лежачи, підхід 2/3 чекає");
+    expect(restRemind2Next("Тяга верхнього блока", 3, 5)).toBe("⏰ Нагадую ще раз: чекає Тяга верхнього блока (вправа 3/5)");
+    expect(restRemind2Set("A<b>&", 1, 1)).toBe("⏰ Нагадую ще раз: A&lt;b&gt;&amp;, підхід 1/1 чекає");
+  });
+  it("налаштування: рядок і кнопки; callback_data ≤ 64 байти", () => {
+    expect(settingsRestLine(true)).toBe("⏱ Таймер відпочинку: увімкнено");
+    expect(settingsRestLine(false)).toBe("⏱ Таймер відпочинку: вимкнено");
+    expect(SETTINGS_BTN.restOff).toBe("⏱ Вимкнути таймер");
+    expect(SETTINGS_BTN.restOn).toBe("⏱ Увімкнути таймер");
+    for (const d of ["s:r:0", "s:r:1"]) expect(new TextEncoder().encode(d).length).toBeLessThanOrEqual(64);
   });
 });

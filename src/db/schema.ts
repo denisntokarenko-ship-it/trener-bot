@@ -16,8 +16,13 @@ export const users = sqliteTable(
     /** `HH:MM`, кратне 15 хв, 05:00–22:00; NULL — вимкнено. */
     remindTime: text("remind_time").default("08:00"),
     weighTime: text("weigh_time").default("07:30"),
+    // Міграція 0014 (phase-5.md, 5.2): вимикач таймера відпочинку; true — увімкнено. CHECK — і в SQL міграції.
+    restReminders: integer("rest_reminders", { mode: "boolean" }).notNull().default(true),
   },
-  (t) => [check("users_first_name_len", sql`length(${t.firstName}) <= ${sql.raw(String(FIRST_NAME_MAX))}`)],
+  (t) => [
+    check("users_first_name_len", sql`length(${t.firstName}) <= ${sql.raw(String(FIRST_NAME_MAX))}`),
+    check("users_rest_reminders", sql`${t.restReminders} IN (0, 1)`),
+  ],
 );
 
 export const processedUpdates = sqliteTable(

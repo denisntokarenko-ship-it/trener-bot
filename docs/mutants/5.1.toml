@@ -143,12 +143,14 @@ match = "P5\\.1\\.11"
 id = "M14"
 file = "src/bot/workout-flow.ts"
 old = '''    try {
+      if (!(await repo.getRestReminders(userId))) return null;
       await rest.arm(userId, a);
     } catch (e) {
       console.warn("rest_timer_arm_failed", { error: e instanceof Error ? e.name : typeof e });
       return null;
     }'''
-new = '''    await rest.arm(userId, a);'''
+new = '''    if (!(await repo.getRestReminders(userId))) return null;
+    await rest.arm(userId, a);'''
 why = "arm поза try: збій DO ламає екран після ✅"
 match = "P5\\.1\\.17"
 

@@ -91,11 +91,12 @@ function parseAwait(raw: string | null): AwaitState | null {
 export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTimerPort) {
   /**
    * Таймер відпочинку (phase-5.md, 3.1): `arm` після запису ✅, до редагування екрана; виняток не зупиняє запис і відповідь (Г17).
-   * Повертає `HH:MM` для підказки лише після успішного `arm`.
+   * Повертає `HH:MM` для підказки лише після успішного `arm`. Вимикач (5.2) вимкнено — `arm` не викликається, підказки немає.
    */
   async function armRest(userId: number, a: { workoutId: number; rows: number; dueAt: number }): Promise<string | null> {
     if (!rest) return null;
     try {
+      if (!(await repo.getRestReminders(userId))) return null;
       await rest.arm(userId, a);
     } catch (e) {
       console.warn("rest_timer_arm_failed", { error: e instanceof Error ? e.name : typeof e });

@@ -1,9 +1,11 @@
 // /nalashtuvannia (docs/spec/phase-2.md, розділ 5): один екран, що редагується на місці; стану в БД немає.
-// callback_data: s:m | s:d | s:d:<1-7> | s:z | s:p | s:t:<r|w> | s:t:<r|w>:<HH> | s:t:<r|w>:<HH>:<MM> | s:t:<r|w>:off.
+// callback_data: s:m | s:d | s:d:<1-7> | s:z | s:p | s:t:<r|w> | s:t:<r|w>:<HH> | s:t:<r|w>:<HH>:<MM> | s:t:<r|w>:off |
+// s:r:<0|1> — вимикач таймера відпочинку (phase-5.md, 5.2): цільове значення, не «перемкнути» (N3).
 // Значення з callback перевіряється тут і в repo.updateUserSettings — застаріле чи підроблене нічого не пише.
 import { GrammyError, InlineKeyboard, type Context } from "grammy";
 import type { Repo } from "../db/repo";
 import { DEFAULTS } from "../domain/plan";
+import type { RestTimerPort } from "../domain/rest";
 import { parseTrainingDays } from "../domain/reminders";
 import { parseTimezone, reminderTimeFrom, toggleTrainingDay } from "../domain/settings";
 import { SETTINGS_BTN as B, SETTINGS_MSG as M, WEEKDAYS_UK, settingsDaysTitle, settingsText, settingsTimeTitle, settingsTzHint, settingsTzSaved } from "./texts";
@@ -16,7 +18,8 @@ type Kind = "r" | "w";
 export type SettingsCb =
   | { a: "m" | "d" | "z" | "p" }
   | { a: "dt"; day: number }
-  | { a: "t"; kind: Kind; hour?: number; minute?: number; off?: true };
+  | { a: "t"; kind: Kind; hour?: number; minute?: number; off?: true }
+  | { a: "r"; on: boolean };
 
 /** Розбір `s:…`; битий формат, невідомий вид чи час поза сіткою — null («застаріло», без запису). */
 export function parseSettingsCb(data: string): SettingsCb | null {
@@ -25,6 +28,7 @@ export function parseSettingsCb(data: string): SettingsCb | null {
   const [, a, x, y, z] = p;
   if (p.length === 2 && (a === "m" || a === "d" || a === "z" || a === "p")) return { a };
   if (a === "d" && p.length === 3 && /^[1-7]$/.test(x!)) return { a: "dt", day: Number(x) };
+  if (a === "r" && p.length === 3 && (x === "0" || x === "1")) return { a: "r", on: x === "1" };
   if (a === "t" && (x === "r" || x === "w") && p.length >= 3 && p.length <= 5) {
     const kind: Kind = x;
     if (p.length === 3) return { a: "t", kind };
@@ -47,9 +51,10 @@ export const isSettingsCb = (data: string): boolean => data.startsWith("s:") && 
 
 const isNotModified = (e: unknown): boolean => e instanceof GrammyError && /not modified/i.test(e.description);
 
-function mainKeyboard(): InlineKeyboard {
+function mainKeyboard(restOn: boolean): InlineKeyboard {
   return new InlineKeyboard()
     .text(B.days, "s:d").text(B.remind, "s:t:r").text(B.weigh, "s:t:w").row()
+    .text(restOn ? B.restOff : B.restOn, restOn ? "s:r:0" : "s:r:1").row()
     .text(B.tz, "s:z").text(B.profile, "s:p");
 }
 
@@ -74,12 +79,13 @@ function minutesKeyboard(kind: Kind, hour: number): InlineKeyboard {
   return kb.row().text(B.back, `s:t:${kind}`);
 }
 
-export function createSettingsFlow(repo: Repo, showProfile: (ctx: Context) => Promise<void>) {
+export function createSettingsFlow(repo: Repo, showProfile: (ctx: Context) => Promise<void>, rest?: RestTimerPort) {
   async function mainScreen(userId: number): Promise<{ text: string; keyboard: InlineKeyboard } | null> {
     const [s, program, profile] = await Promise.all([repo.getUserSettings(userId), repo.getActiveProgram(userId), repo.getProfile(userId)]);
     if (!s) return null;
     const days = parseTrainingDays(s.trainingDays) ?? [];
-    return { text: settingsText({ days, remindTime: s.remindTime, weighTime: s.weighTime, tz: s.tz, planDays: program ? (profile?.daysPerWeek ?? DEFAULTS.daysPerWeek) : null }), keyboard: mainKeyboard() };
+    const planDays = program ? (profile?.daysPerWeek ?? DEFAULTS.daysPerWeek) : null;
+    return { text: settingsText({ days, remindTime: s.remindTime, weighTime: s.weighTime, tz: s.tz, planDays, restReminders: s.restReminders }), keyboard: mainKeyboard(s.restReminders) };
   }
 
   async function edit(ctx: Context, text: string, keyboard: InlineKeyboard): Promise<void> {
@@ -123,6 +129,23 @@ export function createSettingsFlow(repo: Repo, showProfile: (ctx: Context) => Pr
       case "p":
         await showProfile(ctx);
         return undefined;
+      case "r": {
+        // Вимкнення: `cancel` до `UPDATE users` (Г18) — alarm, захоплений після нього, не знайде стану. Збій `cancel`
+        // лише логується: вимикач однаково пишеться, а alarm, що лишився, зупинить крок 4 (вимикач = 0).
+        if (!cb.on && rest) {
+          try {
+            await rest.cancel(userId);
+          } catch (e) {
+            console.warn("rest_timer_cancel_failed", { error: e instanceof Error ? e.name : typeof e });
+          }
+        }
+        if (cur.restReminders !== cb.on) {
+          const saved = await repo.updateUserSettings(userId, { restReminders: cb.on });
+          if (!saved) return M.failed;
+        }
+        await showMain(ctx, userId);
+        return M.saved;
+      }
       case "t": {
         const title = cb.kind === "r" ? "remind" : "weigh";
         if (cb.off || cb.minute !== undefined) {

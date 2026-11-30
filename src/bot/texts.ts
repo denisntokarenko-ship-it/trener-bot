@@ -217,7 +217,7 @@ export function warmupText(dayName: string, home: boolean): string {
   ].join("\n");
 }
 
-// --- Таймер відпочинку (phase-5.md, розділ 5): підказка на екрані й нагадування 1 ---
+// --- Таймер відпочинку (phase-5.md, розділ 5): підказка на екрані, нагадування 1 і 2 ---
 
 /** Останній рядок екрана після ✅, що поставив таймер: `HH:MM` — локальний час кінця відпочинку. */
 export const restHint = (hhmm: string): string => `⏱ Відпочинок до ${hhmm}`;
@@ -230,6 +230,12 @@ export const restRemind1Set = (nameUk: string, n: number, k: number): string => 
 
 /** Нагадування 1, поточний слот ще без підходів: `i/m` — номер вправи й кількість слотів дня. */
 export const restRemind1Next = (nameUk: string, i: number, m: number): string => `⏰ Відпочинок минув — наступна вправа: ${esc(nameUk)} (вправа ${i}/${m})`;
+
+/** Нагадування 2 (через `REST_REMIND2_AFTER_SEC` після першого), у поточному слоті вже є підходи. */
+export const restRemind2Set = (nameUk: string, n: number, k: number): string => `⏰ Нагадую ще раз: ${esc(nameUk)}, підхід ${n}/${k} чекає`;
+
+/** Нагадування 2, поточний слот ще без підходів. */
+export const restRemind2Next = (nameUk: string, i: number, m: number): string => `⏰ Нагадую ще раз: чекає ${esc(nameUk)} (вправа ${i}/${m})`;
 
 export const swapTitle = (name: string): string => `🔁 Чим замінити <b>${esc(name)}</b>?`;
 export const RATING_TEXT = "✅ <b>Готово!</b> Наскільки було важко?\n<i>1 — легко, 5 — на межі.</i>";
@@ -829,6 +835,9 @@ export const SETTINGS_BTN = {
   done: "✅ Готово",
   back: "⬅️ Назад",
   off: "🔕 Вимкнути",
+  /** Вимикач таймера відпочинку (phase-5.md, 5.2): кнопка несе цільове значення (`s:r:0` / `s:r:1`). */
+  restOff: "⏱ Вимкнути таймер",
+  restOn: "⏱ Увімкнути таймер",
 } as const;
 
 export const SETTINGS_MSG = {
@@ -845,12 +854,16 @@ export const settingsDaysTitle = "📅 <b>Дні тренувань</b>\nНат�
 export const settingsTimeTitle = (kind: "remind" | "weigh", hour?: number): string =>
   `${kind === "remind" ? "🏋️ <b>Нагадування про тренування</b>" : "⚖️ <b>Нагадування про вагу</b>"}\n${hour === undefined ? "Обери годину." : `Година ${String(hour).padStart(2, "0")}:__ — обери хвилини.`}`;
 
-export function settingsText(s: { days: readonly number[]; remindTime: string | null; weighTime: string | null; tz: string; planDays: number | null }): string {
+/** Рядок налаштувань про таймер відпочинку (phase-5.md, розділ 5). */
+export const settingsRestLine = (on: boolean): string => `⏱ Таймер відпочинку: ${on ? "увімкнено" : "вимкнено"}`;
+
+export function settingsText(s: { days: readonly number[]; remindTime: string | null; weighTime: string | null; tz: string; planDays: number | null; restReminders: boolean }): string {
   const lines = [
     "⚙️ <b>Налаштування</b>",
     `📅 Дні тренувань: ${s.days.map((d) => WEEKDAYS_UK[d - 1]).join(", ")}`,
     `🏋️ Нагадування про тренування: ${s.remindTime ?? "вимкнено"}`,
     `⚖️ Нагадування про вагу: ${s.weighTime ?? "вимкнено"}`,
+    settingsRestLine(s.restReminders),
     `🌍 Часовий пояс: ${esc(s.tz)}`,
   ];
   if (s.planDays !== null && s.planDays !== s.days.length) {
