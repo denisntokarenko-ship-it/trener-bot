@@ -3,6 +3,7 @@ import { InlineKeyboard } from "grammy";
 import type { Exercise } from "../db/repo";
 import { isVideoUrl } from "../domain/video";
 import { MAX_REPS, encodeCb } from "./callbacks";
+import { whyCb } from "./why-flow";
 import { BTN, ANSWER, NOT_UNDERSTOOD, NO_PROGRAM, RATING_TEXT, screenText as renderScreen, summaryText, swapTitle, warmupText, weightPromptText, badWeightText } from "./texts";
 
 // Повторний експорт: решта коду й тести імпортують ці імена звідси.
@@ -48,7 +49,7 @@ export function screenKeyboard(m: ScreenModel): InlineKeyboard {
   if (!isBodyweight(m.exercise)) kb.text(BTN.weight, encodeCb("v", { ...base, r: m.reps }));
   if (m.canSwap) kb.text(BTN.swap, encodeCb("x", { ...base, r: m.reps }));
   kb.text(BTN.skipSet, encodeCb("k", base));
-  kb.row().text(BTN.cues, encodeCb("t", { ...base, r: m.reps, t: 1 }));
+  kb.row().text(BTN.cues, encodeCb("t", { ...base, r: m.reps, t: 1 })).text(BTN.why, whyCb(m.exercise.id));
   // URL-кнопка без callback_data; окремим рядком. Невалідне чи відсутнє посилання — кнопки немає.
   if (isVideoUrl(m.exercise.videoUrl)) kb.row().url(BTN.video, m.exercise.videoUrl);
   return kb;

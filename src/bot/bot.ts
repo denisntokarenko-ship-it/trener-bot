@@ -12,6 +12,7 @@ import { createSettingsFlow, isSettingsCb } from "./settings-flow";
 import { createTrendFlow, isTrendCb } from "./trend-flow";
 import { NOT_UNDERSTOOD, SOMETHING_WRONG } from "./texts";
 import { createWeightFlow } from "./weight-flow";
+import { createWhyFlow, isWhyCb } from "./why-flow";
 import { createWorkoutFlow } from "./workout-flow";
 
 export interface BotOptions {
@@ -53,6 +54,7 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
   });
 
   const flow = createWorkoutFlow(repo, now, opts.restTimer);
+  const why = createWhyFlow(repo);
   const onboarding = createOnboardingFlow(repo, now);
   const weight = createWeightFlow(repo, now);
   const food = createFoodFlow(repo, now);
@@ -97,6 +99,7 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
     const d = ctx.callbackQuery.data;
     // f:go|sx|ac:… — питання про профіль для норми (food-flow); f:<число>:<число> — оцінка тренування, її бере flow; m:… — прийом їжі.
     if (d.startsWith("o:")) return onboarding.callback(ctx);
+    if (isWhyCb(d)) return why.callback(ctx); // h:<exercise_id> — «Чому ця вправа?»: довідка, до flow (його parseCb зняв би клавіатуру)
     if (isFoodCb(d)) return food.callback(ctx);
     if (isMealCb(d)) return meal.callback(ctx);
     if (isTrendCb(d)) return trend.callback(ctx); // n:a|d:… — пропозиція корекції норми за трендом

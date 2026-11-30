@@ -161,6 +161,7 @@ export const BTN = {
   swap: "🔁 Замінити",
   skipSet: "⏭ Пропустити",
   cues: "💡 Техніка",
+  why: "❓ Чому ця вправа?",
   video: "🎥 Відео",
   cancel: "↩️ Скасувати",
   backToSet: "↩️ Назад",
