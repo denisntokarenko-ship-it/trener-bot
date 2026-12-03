@@ -11,7 +11,7 @@ import { createDb } from "../db/client";
 import { createRepo } from "../db/repo";
 import { isPremature, restAlarmDecision, restPosition, sameScreen, type RestFacts, type RestScreen, type RestState, type ScreenView } from "../domain/rest";
 import type { Env } from "../env";
-import { deleteMessage, sendMessage } from "../reminders";
+import { deleteMessage, removeKeyboard, sendMessage } from "../reminders";
 
 /** Ключ стану поточного відпочинку. */
 const STATE = "t";
@@ -120,11 +120,20 @@ export class RestTimer extends DurableObject<Env> {
 
   /**
    * Новий екран надіслано: запамʼятати його й видалити попередній. Якщо за час відправки людина щось натиснула
-   * (`arm`, `cancel`, `screen`) — нічого не видаляємо й не пишемо. Невдале видалення лише логується.
+   * (`arm`, `cancel`, `screen`) — нічого не видаляємо й не пишемо, а в того з двох екранів, яким вона не користується,
+   * прибираємо кнопки (рев'ю RS, В2). Невдача прибирання лише логується.
    */
   private async replaceScreen(token: string, userId: number, before: RestScreen | null, sentId: number | null): Promise<void> {
     const after = (await this.ctx.storage.get<RestScreen>(SCREEN)) ?? null;
-    if (!before || !sameScreen(before, after)) return;
+    if (!before) return; // стан без `s` (поставлено до появи ключа): що прибирати — невідомо
+    if (!sameScreen(before, after)) {
+      // Натиснула вже на новому — зайвий старий; інакше зайвий щойно надісланий.
+      const extra = after !== null && after.messageId === sentId ? before.messageId : sentId;
+      if (extra === null) return;
+      const res = await removeKeyboard(token, userId, extra, (input, init) => fetch(input, init), TELEGRAM_SEND_TIMEOUT_MS);
+      if (!res.ok) console.warn("rest_reminder_keyboard_failed", { status: res.status });
+      return;
+    }
     await this.ctx.storage.put(SCREEN, { ...before, messageId: sentId });
     if (before.messageId === null || before.messageId === sentId) return;
     const del = await deleteMessage(token, userId, before.messageId, (input, init) => fetch(input, init), TELEGRAM_SEND_TIMEOUT_MS);

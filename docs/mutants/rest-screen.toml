@@ -1,5 +1,6 @@
 # Мутанти завдання rest-screen (нагадування таймера — новий екран вправи замість старого; docs/spec/decisions.md,
-# «Нагадування таймера — екраном вправи»). R1–R4 — обовʼязкові з брифу; R5–R13 — гілки навколо них.
+# «Нагадування таймера — екраном вправи»). R1–R4 — обовʼязкові з брифу; R5–R13 — гілки навколо них,
+# R14–R21 — виправлення за рев'ю (docs/reviews/rest-screen.md: В1–В3, Д3).
 test = "npx vitest run --reporter=dot test/rest-timer.test.ts"
 timeout = 600
 
@@ -41,8 +42,8 @@ match = "RS3"
 [[mutant]]
 id = "R5"
 file = "src/rest/timer-do.ts"
-old = '''    if (!before || !sameScreen(before, after)) return;'''
-new = '''    if (!before) return;'''
+old = '''    if (!sameScreen(before, after)) {'''
+new = '''    if (!after) {'''
 why = "видаляє, навіть коли людина натиснула кнопку під час відправки"
 match = "RS10"
 
@@ -83,30 +84,25 @@ id = "R10"
 file = "src/bot/workout-flow.ts"
 old = '''      if (view && pos.slot.id === view.p && pos.rows.length + 1 === view.n) {'''
 new = '''      if (view) {'''
-why = "вибір з іншого підходу переноситься: еквівалентний, бо arm після ✅ скидає view"
-expect = "survived"
+why = "вибір з іншого підходу переноситься (запізніле натискання паралельно з ✅)"
+match = "RS7"
 
 [[mutant]]
 id = "R11"
 file = "src/bot/workout-flow.ts"
-old = '''      await trackScreen(userId, workout.id, sent.message_id, null);'''
-new = ''''''
+old = '''      const sent = await ctx.reply(r.text, { reply_markup: r.keyboard });
+      await trackScreen(userId, workout.id, sent.message_id, null);'''
+new = '''      await ctx.reply(r.text, { reply_markup: r.keyboard });'''
 why = "/trening під час відпочинку: таймер не знає про новий екран і видаляє старий"
 match = "RS8"
 
 [[mutant]]
 id = "R12"
 file = "src/bot/workout-flow.ts"
-old = '''      if (!isNotModified(err) && !isGone(err)) throw err;
-    }
-  }
-
-  /**'''
-new = '''      if (!isNotModified(err)) throw err;
-    }
-  }
-
-  /**'''
+old = '''      if (!isGone(err)) throw err;
+'''
+new = '''      throw err;
+'''
 why = "натискання на щойно видаленому екрані → «Щось пішло не так»"
 match = "RS5"
 
@@ -126,3 +122,71 @@ new = '''    await this.ctx.storage.delete(STATE);
   /** Обробник'''
 why = "cancel лишає повідомлення з кнопками: відправка, що вже йде, видалила б його після дії людини"
 match = "RS10"
+
+[[mutant]]
+id = "R14"
+file = "src/bot/workout-flow.ts"
+old = '''      // Нагадування таймера видалило це повідомлення в момент натискання: той самий екран — новим повідомленням (рев'ю RS, В1).
+'''
+new = '''      return;
+'''
+why = "В1: видалений екран ковтається мовчки, нового немає"
+match = "RS5"
+
+[[mutant]]
+id = "R15"
+file = "src/bot/workout-flow.ts"
+old = '''      if (r.keyboard && workoutId !== undefined) await trackScreen(ctx.from!.id, workoutId, sent.message_id, view);
+'''
+new = ''''''
+why = "В1: новий екран не відстежено — таймер видаляє вже видалений"
+match = "RS5"
+
+[[mutant]]
+id = "R16"
+file = "src/bot/workout-flow.ts"
+old = '''workoutId, sent.message_id, view)'''
+new = '''workoutId, sent.message_id, null)'''
+why = "В1: вибір на новому екрані не доходить до нагадування"
+match = "RS5"
+
+[[mutant]]
+id = "R17"
+file = "src/rest/timer-do.ts"
+old = '''      const res = await removeKeyboard(token, userId, extra, (input, init) => fetch(input, init), TELEGRAM_SEND_TIMEOUT_MS);'''
+new = '''      const res = { ok: true, status: 200 };'''
+why = "В2: зайве нагадування лишається з кнопками"
+match = "RS10"
+
+[[mutant]]
+id = "R18"
+file = "src/rest/timer-do.ts"
+old = '''after.messageId === sentId ? before.messageId : sentId'''
+new = '''after.messageId === sentId ? sentId : sentId'''
+why = "В2: кнопки прибрано в того екрана, яким людина вже користується"
+match = "RS10"
+
+[[mutant]]
+id = "R19"
+file = "src/bot/workout-flow.ts"
+old = '''      if (state.n !== v.rows.length + 1) {'''
+new = '''      if (state.n < 0) {'''
+why = "В3: вага для вже записаного підходу приймається"
+match = "RS12"
+
+[[mutant]]
+id = "R20"
+file = "src/bot/workout-flow.ts"
+old = '''cb.e, g: cb.g, r: cb.r, cues };'''
+new = '''cb.e, g: cb.g, r: cb.r };'''
+why = "Д3 (мутант X4 рецензента): розгорнута техніка не переходить у нагадування"
+match = "RS7"
+
+[[mutant]]
+id = "R21"
+file = "src/bot/workout-flow.ts"
+old = '''        await trackScreen(userId, workout.id, sent.message_id, null);
+        return;'''
+new = '''        return;'''
+why = "В3: поточний екран після застарілої ваги не відстежено"
+match = "RS12"

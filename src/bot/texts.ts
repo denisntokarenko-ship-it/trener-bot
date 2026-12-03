@@ -228,6 +228,9 @@ export const restHint = (hhmm: string): string => `⏱ Відпочинок до
 /** Екран із підказкою відпочинку останнім рядком (у межах ліміту Telegram). */
 export const withRestHint = (screen: string, hhmm: string): string => clip(`${screen}\n${restHint(hhmm)}`);
 
+/** Вагу ввели текстом, а той підхід уже записано з іншого екрана. */
+export const WEIGHT_STALE = "Той підхід уже записано — вагу не застосовано. Ось поточний:";
+
 /** Екран-нагадування: рядок «⏰ …» першим, під ним звичайний екран вправи (у межах ліміту Telegram). */
 export const withRestReminder = (line: string, screen: string): string => clip(`${line}\n\n${screen}`);
 
