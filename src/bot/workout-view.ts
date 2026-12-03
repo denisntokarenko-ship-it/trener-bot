@@ -2,6 +2,7 @@
 import { InlineKeyboard } from "grammy";
 import type { Exercise } from "../db/repo";
 import { isVideoUrl } from "../domain/video";
+import type { WarmupPulse } from "../domain/warmup";
 import { MAX_REPS, encodeCb } from "./callbacks";
 import { whyCb } from "./why-flow";
 import { BTN, ANSWER, NOT_UNDERSTOOD, NO_PROGRAM, RATING_TEXT, screenText as renderScreen, summaryText, swapTitle, warmupText, weightPromptText, badWeightText } from "./texts";
@@ -74,9 +75,9 @@ export function weightPrompt(e: Exercise, workoutId: number): { text: string; ke
 }
 
 /** Екран розминки перед першою вправою нового тренування: обидві кнопки однаково ведуть до вправи. */
-export function warmupScreen(dayName: string, home: boolean, workoutId: number): { text: string; keyboard: InlineKeyboard } {
+export function warmupScreen(dayName: string, home: boolean, workoutId: number, pulse: WarmupPulse): { text: string; keyboard: InlineKeyboard } {
   const keyboard = new InlineKeyboard().text(BTN.warmupDone, encodeCb("u", { w: workoutId, t: 1 })).text(BTN.skip, encodeCb("u", { w: workoutId, t: 0 }));
-  return { text: warmupText(dayName, home), keyboard };
+  return { text: warmupText(dayName, home, pulse), keyboard };
 }
 
 export const badWeight = (e: Exercise): string => badWeightText(e);

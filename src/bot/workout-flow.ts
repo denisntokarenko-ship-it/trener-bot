@@ -7,6 +7,7 @@ import { MAX_WEIGHT_KG, parseCb, type Cb } from "./callbacks";
 import { prescribeSlot } from "./prescribe";
 import { buildProgress } from "../domain/records";
 import { addDays, localDate } from "../domain/time";
+import { ageFromBirthYear, warmupPulse } from "../domain/warmup";
 import { unitsOf } from "../domain/units";
 import { PROGRESS_BACK_CB, PROGRESS_RECENT_CB, fullProgressText, programText, progressKeyboard, progressText, recentKeyboard, weightModel } from "./progress-view";
 import { PROGRESS_EMPTY, recordReps, recordWeight, weightEcho, withRestHint } from "./texts";
@@ -521,8 +522,10 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         return;
       }
       if (fresh) {
-        const home = (await repo.getProfile(userId))?.place === "home";
-        const w = warmupScreen(dayName(day), home, workout.id);
+        const profile = await repo.getProfile(userId);
+        const tz = (await repo.getUserTz(userId)) ?? "Europe/Kyiv";
+        const age = ageFromBirthYear(profile?.birthYear, Number(localDate(now(), tz).slice(0, 4)));
+        const w = warmupScreen(dayName(day), profile?.place === "home", workout.id, warmupPulse(age));
         await ctx.reply(w.text, { reply_markup: w.keyboard });
         return;
       }
