@@ -9,6 +9,7 @@ import type { Exercise, ProfileRow, ProgramDay, StartWeight } from "../db/repo";
 // `.ts` — бо scripts/set-webhook.ts і set-bot-profile.ts запускає голий node (зняття типів не дописує розширень): значення з src — лише з розширенням.
 import { GUESTS_MAX, INVITES_PER_DAY } from "../config.ts";
 import { GOAL_LABELS, type Goal, type Plan } from "../domain/plan.ts";
+import type { WarmupPulse } from "../domain/warmup.ts";
 import { NO_UNITS, kgUnit, repsTail, unitsNote, unitsOf, type ExerciseUnits } from "../domain/units.ts";
 
 /** Пояснення одиниць із великої літери: «Вага — однієї гантелі · повтори — на кожну ногу»; null — звичайна вправа. */
@@ -207,13 +208,14 @@ export function screenText(m: ScreenTextModel): string {
 
 // --- Тренування: екран розминки (перед першою вправою нового тренування) ---
 
-export function warmupText(dayName: string, home: boolean): string {
+export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse): string {
   const cardio = home
     ? "швидка ходьба або стрибки на місці"
     : "доріжка, велосипед або скакалка";
+  const bpm = pulse.byAge ? `пульс ${pulse.min}–${pulse.max} уд/хв` : `пульс ≈ ${pulse.min}–${pulse.max} уд/хв`;
   return [
     `🔥 <b>Розминка</b> · <i>${esc(dayName)}</i>`,
-    `<b>Кардіо, 5–7 хв:</b> ${cardio}.`,
+    `<b>Кардіо, 5–7 хв:</b> ${cardio}. ${bpm}; дихання частішає, але можеш говорити реченнями.`,
     "<b>Суглоби, 2–3 хв:</b> кола плечима й тазом, 10 присідань без ваги, 10 ягідичних містків.",
   ].join("\n");
 }

@@ -745,4 +745,31 @@ describe("Розминка (phase-1-flow.md, «Розминка»)", () => {
     expect(view().text).toContain("доріжка, велосипед або скакалка");
     expect(view().text).not.toContain("стрибки на місці");
   });
+
+  describe("пульс у рядку кардіо", () => {
+    const cardioLine = () => view().text.split("\n").find((l) => l.includes("Кардіо"))!;
+
+    it("W8 рік народження відомий: пульс 50–60 % від 220 − вік + тест розмови в рядку кардіо", async () => {
+      await repo.upsertProfile(OWNER, { birthYear: 1995 }, 1); // T0 = жовтень 2025 → вік 30
+      await say("/trening");
+      expect(cardioLine()).toContain("пульс 95–114 уд/хв");
+      expect(cardioLine()).not.toContain("≈");
+      expect(cardioLine()).toContain("можеш говорити реченнями");
+      expect(cardioLine().length).toBeLessThanOrEqual(200);
+    });
+
+    it("W9 року народження немає: орієнтир 100–120 і той самий тест розмови", async () => {
+      await say("/trening");
+      expect(cardioLine()).toContain("пульс ≈ 100–120 уд/хв");
+      expect(cardioLine()).toContain("можеш говорити реченнями");
+    });
+
+    it("W10 вік рахується від локального року (users.tz), а не UTC", async () => {
+      await repo.upsertProfile(OWNER, { birthYear: 1996 }, 1);
+      await env.DB.prepare("UPDATE users SET tz = 'Europe/Kyiv' WHERE id = ?").bind(OWNER).run();
+      nowMs = Date.UTC(2025, 11, 31, 23, 30); // Київ уже 2026-01-01 → вік 30; UTC ще 2025 → було б 29 (96–115)
+      await say("/trening");
+      expect(cardioLine()).toContain("пульс 95–114 уд/хв");
+    });
+  });
 });
