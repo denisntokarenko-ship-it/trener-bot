@@ -71,6 +71,35 @@ export async function sendMessage(token: string, chatId: number, text: string, f
 
 const errorName = (e: unknown): string => (e instanceof Error ? e.name : typeof e);
 
+type QuietResult = Promise<{ ok: boolean; status: number | null }>;
+
+/** Прибирання повідомлення з тим самим дедлайном. Невдача (уже видалене, 400, таймаут) — лише результат, без винятку. */
+async function quietCall(token: string, method: string, body: unknown, fetchFn: typeof fetch, timeoutMs: number): QuietResult {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchFn(`https://api.telegram.org/bot${token}/${method}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    await res.body?.cancel();
+    return { ok: res.ok, status: res.status };
+  } catch {
+    return { ok: false, status: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const deleteMessage = (token: string, chatId: number, messageId: number, fetchFn: typeof fetch, timeoutMs: number): QuietResult =>
+  quietCall(token, "deleteMessage", { chat_id: chatId, message_id: messageId }, fetchFn, timeoutMs);
+
+/** Прибрати кнопки, лишивши текст. */
+export const removeKeyboard = (token: string, chatId: number, messageId: number, fetchFn: typeof fetch, timeoutMs: number): QuietResult =>
+  quietCall(token, "editMessageReplyMarkup", { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } }, fetchFn, timeoutMs);
+
 interface PairCtx {
   repo: Repo;
   token: string;

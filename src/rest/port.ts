@@ -6,10 +6,13 @@ export function restTimerPort(ns: DurableObjectNamespace<RestTimer>): RestTimerP
   const stub = (userId: number) => ns.get(ns.idFromName(String(userId)));
   return {
     async arm(userId, a) {
-      await stub(userId).arm({ userId, workoutId: a.workoutId, rows: a.rows, dueAt: a.dueAt });
+      await stub(userId).arm({ userId, workoutId: a.workoutId, rows: a.rows, dueAt: a.dueAt, messageId: a.messageId });
     },
     async cancel(userId) {
       await stub(userId).cancel();
+    },
+    async screen(userId, a) {
+      await stub(userId).screen({ userId, ...a });
     },
   };
 }
