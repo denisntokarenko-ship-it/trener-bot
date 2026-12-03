@@ -1,13 +1,13 @@
 # Мутанти завдання rest-screen (нагадування таймера — новий екран вправи замість старого; docs/spec/decisions.md,
 # «Нагадування таймера — екраном вправи»). R1–R4 — обовʼязкові з брифу; R5–R13 — гілки навколо них,
-# R14–R21 — виправлення за рев'ю (docs/reviews/rest-screen.md: В1–В3, Д3).
+# R14–R21 — виправлення за рев'ю (docs/reviews/rest-screen.md: В1–В3, Д3); R22–R29 — ВП1 повторного рев'ю (список `live`).
 test = "npx vitest run --reporter=dot test/rest-timer.test.ts"
 timeout = 600
 
 [[mutant]]
 id = "R1"
 file = "src/rest/timer-do.ts"
-old = '''    const del = await deleteMessage(token, userId, before.messageId, (input, init) => fetch(input, init), TELEGRAM_SEND_TIMEOUT_MS);'''
+old = '''    const del = await deleteMessage(token, userId, prev, (input, init) => fetch(input, init), TELEGRAM_SEND_TIMEOUT_MS);'''
 new = '''    const del = { ok: true, status: 200 };'''
 why = "без delete попереднього повідомлення"
 match = "RS1"
@@ -15,7 +15,7 @@ match = "RS1"
 [[mutant]]
 id = "R2"
 file = "src/rest/timer-do.ts"
-old = '''deleteMessage(token, userId, before.messageId,'''
+old = '''deleteMessage(token, userId, prev,'''
 new = '''deleteMessage(token, userId, sentId ?? 0,'''
 why = "видалити не той id: щойно надісланий екран замість попереднього"
 match = "RS2"
@@ -50,10 +50,10 @@ match = "RS10"
 [[mutant]]
 id = "R6"
 file = "src/rest/timer-do.ts"
-old = '''    await this.ctx.storage.put(SCREEN, { ...before, messageId: sentId });'''
-new = ''''''
+old = '''    await this.ctx.storage.put(SCREEN, { ...before, messageId: sentId, live });'''
+new = '''    await this.ctx.storage.put(SCREEN, { ...before, live });'''
 why = "id нового екрана не запамʼятовано: друге нагадування видаляє не перше"
-match = "RS2"
+match = "без messageId"
 
 [[mutant]]
 id = "R7"
@@ -153,16 +153,16 @@ match = "RS5"
 [[mutant]]
 id = "R17"
 file = "src/rest/timer-do.ts"
-old = '''      const res = await removeKeyboard(token, userId, extra, (input, init) => fetch(input, init), TELEGRAM_SEND_TIMEOUT_MS);'''
-new = '''      const res = { ok: true, status: 200 };'''
+old = '''      await this.strip(userId, [onSent ? before.messageId : sentId].filter(isId));'''
+new = ''''''
 why = "В2: зайве нагадування лишається з кнопками"
 match = "RS10"
 
 [[mutant]]
 id = "R18"
 file = "src/rest/timer-do.ts"
-old = '''after.messageId === sentId ? before.messageId : sentId'''
-new = '''after.messageId === sentId ? sentId : sentId'''
+old = '''[onSent ? before.messageId : sentId]'''
+new = '''[onSent ? sentId : sentId]'''
 why = "В2: кнопки прибрано в того екрана, яким людина вже користується"
 match = "RS10"
 
@@ -190,3 +190,67 @@ old = '''        await trackScreen(userId, workout.id, sent.message_id, null);
 new = '''        return;'''
 why = "В3: поточний екран після застарілої ваги не відстежено"
 match = "RS12"
+
+[[mutant]]
+id = "R22"
+file = "src/domain/rest.ts"
+old = '''  return { keep: [], drop: [...live] };'''
+new = '''  return { keep: [], drop: [] };'''
+why = "ВП1: людина перейшла на інший екран, а кнопки нагадування таймера не прибрано (не прибирати live)"
+match = "RS5 після нагадування"
+
+[[mutant]]
+id = "R23"
+file = "src/domain/rest.ts"
+old = '''  if (messageId === null || live.includes(messageId)) return'''
+new = '''  if (messageId === null) return'''
+why = "ВП1: кнопки прибираються навіть при натисканні на самому нагадуванні (messageId ∈ live)"
+match = "натискання на нагадуванні"
+
+[[mutant]]
+id = "R24"
+file = "src/rest/timer-do.ts"
+old = '''...[prev, sentId].filter(isId)'''
+new = '''...[sentId].filter(isId)'''
+why = "ВП1, вікно put → delete: попередній екран не в live, натискання на ньому прибирає кнопки нагадування, яке лишиться єдиним"
+match = "вікно put"
+
+[[mutant]]
+id = "R25"
+file = "src/rest/timer-do.ts"
+old = '''    const repoint = s2.messageId === prev && isId(sentId);'''
+new = '''    const repoint = false;'''
+why = "ВП1, вікно put → delete: натиснутий і вже видалений екран лишається відстеженим, нагадування — сирота"
+match = "вікно put"
+
+[[mutant]]
+id = "R26"
+file = "src/rest/timer-do.ts"
+old = '''    const { keep, drop } = settleLive(old?.live ?? [], messageId);'''
+new = '''    const { keep, drop } = { keep: old?.live ?? [], drop: [] as number[] };'''
+why = "ВП1: ✅ на іншому (вцілілому) екрані не прибирає кнопок нагадування"
+match = "delete 7 не вдався"
+
+[[mutant]]
+id = "R27"
+file = "src/rest/timer-do.ts"
+old = '''.filter((id) => id !== before.messageId), sentId] });'''
+new = '''.filter((id) => id !== before.messageId)] });'''
+why = "ВП1: нагадування, натиснуте під час власної відправки, не в live — перехід на інший екран лишає його з кнопками"
+match = "під час його відправки"
+
+[[mutant]]
+id = "R28"
+file = "src/rest/timer-do.ts"
+old = '''live: (s2.live ?? []).filter((id) => id !== prev),'''
+new = '''live: s2.live ?? [],'''
+why = "ВП1: після вікна попередній екран лишається в live — натискання на вцілілому не прибирає кнопок нагадування"
+match = "delete 7 не вдався"
+
+[[mutant]]
+id = "R29"
+file = "src/rest/timer-do.ts"
+old = '''      if (!res.ok) console.warn("rest_reminder_keyboard_failed", { status: res.status });'''
+new = '''      if (!res.ok) throw new Error("strip failed");'''
+why = "ВП1: збій прибирання кнопок кидає замість логу"
+match = "прибирання кнопок 50"

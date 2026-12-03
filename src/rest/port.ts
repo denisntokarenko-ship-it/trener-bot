@@ -12,7 +12,7 @@ export function restTimerPort(ns: DurableObjectNamespace<RestTimer>): RestTimerP
       await stub(userId).cancel();
     },
     async screen(userId, a) {
-      await stub(userId).screen(a);
+      await stub(userId).screen({ userId, ...a });
     },
   };
 }

@@ -32,6 +32,20 @@ export interface RestScreen {
   workoutId: number;
   messageId: number | null;
   view: ScreenView | null;
+  /**
+   * Повідомлення з кнопками, які прибере сам таймер: його нагадування й попередній екран, поки йде його видалення
+   * (рев'ю RS, ВП1). Немає — стан записано до появи поля.
+   */
+  live?: number[];
+}
+
+/**
+ * Натискання (або новий екран) на `messageId`: якщо це не повідомлення таймера, усі його повідомлення з кнопками —
+ * зайві (`drop`), людина вже на іншому екрані. `messageId` невідомий — нічого не змінюємо.
+ */
+export function settleLive(live: readonly number[], messageId: number | null): { keep: number[]; drop: number[] } {
+  if (messageId === null || live.includes(messageId)) return { keep: [...live], drop: [] };
+  return { keep: [], drop: [...live] };
 }
 
 /** Чи можна видаляти попереднє повідомлення: після відправки стан той самий, що й до неї (ні нового `arm`, ні `cancel`, ні натискань). */

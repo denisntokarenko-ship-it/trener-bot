@@ -9,7 +9,7 @@ import { createWorkoutFlow } from "../bot/workout-flow";
 import { TELEGRAM_SEND_TIMEOUT_MS } from "../config";
 import { createDb } from "../db/client";
 import { createRepo } from "../db/repo";
-import { isPremature, restAlarmDecision, restPosition, sameScreen, type RestFacts, type RestScreen, type RestState, type ScreenView } from "../domain/rest";
+import { isPremature, restAlarmDecision, restPosition, sameScreen, settleLive, type RestFacts, type RestScreen, type RestState, type ScreenView } from "../domain/rest";
 import type { Env } from "../env";
 import { deleteMessage, removeKeyboard, sendMessage } from "../reminders";
 
@@ -50,16 +50,35 @@ export class RestTimer extends DurableObject<Env> {
     await this.ctx.storage.put(GEN, gen);
     const t: RestState = { v: 1, userId: a.userId, workoutId: a.workoutId, rows: a.rows, gen, stage: 1, dueAt: a.dueAt };
     await this.ctx.storage.put(STATE, t);
-    const s: RestScreen = { gen, rev: 0, workoutId: a.workoutId, messageId: isId(a.messageId) ? a.messageId : null, view: null };
+    const messageId = isId(a.messageId) ? a.messageId : null;
+    const old = await this.ctx.storage.get<RestScreen>(SCREEN);
+    const { keep, drop } = settleLive(old?.live ?? [], messageId);
+    const s: RestScreen = { gen, rev: 0, workoutId: a.workoutId, messageId, view: null, live: keep };
     await this.ctx.storage.put(SCREEN, s);
     await this.ctx.storage.setAlarm(a.dueAt);
+    await this.strip(a.userId, drop);
   }
 
   /** Повідомлення з кнопками змінилось під час відпочинку. Без постановки для цього тренування — нічого. */
-  async screen(a: { workoutId: number; messageId: number; view: ScreenView | null }): Promise<void> {
+  async screen(a: { userId: number; workoutId: number; messageId: number; view: ScreenView | null }): Promise<void> {
     const s = await this.ctx.storage.get<RestScreen>(SCREEN);
-    if (!s || s.workoutId !== a.workoutId || !isId(a.messageId)) return;
-    await this.ctx.storage.put(SCREEN, { ...s, rev: s.rev + 1, messageId: a.messageId, view: a.view });
+    if (!s || s.workoutId !== a.workoutId || !isId(a.messageId) || !isId(a.userId)) return;
+    const { keep, drop } = settleLive(s.live ?? [], a.messageId);
+    await this.ctx.storage.put(SCREEN, { ...s, rev: s.rev + 1, messageId: a.messageId, view: a.view, live: keep });
+    await this.strip(a.userId, drop);
+  }
+
+  /**
+   * Людина на екрані, якого таймер не надсилав: у його нагадувань прибрати кнопки (рев'ю RS, ВП1). Стан уже записано
+   * до цього I/O, тож паралельні виклики бачать порожній `live`. Невдача лише логується.
+   */
+  private async strip(userId: number, ids: readonly number[]): Promise<void> {
+    const token = this.env.TELEGRAM_BOT_TOKEN;
+    if (!token) return;
+    for (const id of ids) {
+      const res = await removeKeyboard(token, userId, id, (input, init) => fetch(input, init), TELEGRAM_SEND_TIMEOUT_MS);
+      if (!res.ok) console.warn("rest_reminder_keyboard_failed", { status: res.status });
+    }
   }
 
   /** Зняти відпочинок; `g` лишається. Повторний виклик — без помилки. */
@@ -121,23 +140,32 @@ export class RestTimer extends DurableObject<Env> {
   /**
    * Новий екран надіслано: запамʼятати його й видалити попередній. Якщо за час відправки людина щось натиснула
    * (`arm`, `cancel`, `screen`) — нічого не видаляємо й не пишемо, а в того з двох екранів, яким вона не користується,
-   * прибираємо кнопки (рев'ю RS, В2). Невдача прибирання лише логується.
+   * прибираємо кнопки (рев'ю RS, В2). Невдача прибирання лише логується. Надіслане з кнопками потрапляє в `live`.
    */
   private async replaceScreen(token: string, userId: number, before: RestScreen | null, sentId: number | null): Promise<void> {
     const after = (await this.ctx.storage.get<RestScreen>(SCREEN)) ?? null;
     if (!before) return; // стан без `s` (поставлено до появи ключа): що прибирати — невідомо
     if (!sameScreen(before, after)) {
-      // Натиснула вже на новому — зайвий старий; інакше зайвий щойно надісланий.
-      const extra = after !== null && after.messageId === sentId ? before.messageId : sentId;
-      if (extra === null) return;
-      const res = await removeKeyboard(token, userId, extra, (input, init) => fetch(input, init), TELEGRAM_SEND_TIMEOUT_MS);
-      if (!res.ok) console.warn("rest_reminder_keyboard_failed", { status: res.status });
+      // Натиснула вже на новому — зайвий старий, а новий тепер її екран і нагадування таймера; інакше зайвий щойно надісланий.
+      const onSent = after !== null && sentId !== null && after.messageId === sentId;
+      if (onSent) await this.ctx.storage.put(SCREEN, { ...after, live: [...(after.live ?? []).filter((id) => id !== before.messageId), sentId] });
+      await this.strip(userId, [onSent ? before.messageId : sentId].filter(isId));
       return;
     }
-    await this.ctx.storage.put(SCREEN, { ...before, messageId: sentId });
-    if (before.messageId === null || before.messageId === sentId) return;
-    const del = await deleteMessage(token, userId, before.messageId, (input, init) => fetch(input, init), TELEGRAM_SEND_TIMEOUT_MS);
+    const prev = before.messageId;
+    // `prev` лишається в `live`, поки його видаляємо: натискання на ньому в цьому вікні не прибирає кнопок нагадування.
+    const live = [...new Set([...(before.live ?? []), ...[prev, sentId].filter(isId)])];
+    await this.ctx.storage.put(SCREEN, { ...before, messageId: sentId, live });
+    if (prev === null || prev === sentId) return;
+    const del = await deleteMessage(token, userId, prev, (input, init) => fetch(input, init), TELEGRAM_SEND_TIMEOUT_MS);
     if (!del.ok) console.warn("rest_reminder_delete_failed", { status: del.status });
+    // Вікно put → delete (рев'ю RS, ВП1): людина натиснула на `prev`, і його видалено разом з її вибором — відстежувати
+    // знову нагадування, яке точно є в чаті. І при збої delete: таймаут не каже, чи `prev` вцілів, а вцілілий `prev`
+    // наступним натисканням сам прибере кнопки нагадування (`settleLive`). Повторне читання й запис — без I/O між ними.
+    const s2 = await this.ctx.storage.get<RestScreen>(SCREEN);
+    if (!s2) return;
+    const repoint = s2.messageId === prev && isId(sentId);
+    await this.ctx.storage.put(SCREEN, { ...s2, live: (s2.live ?? []).filter((id) => id !== prev), ...(repoint ? { messageId: sentId } : {}) });
   }
 
   /** Крок 3: тренування, його рядки, позиція (і нагадування етапу `s₀.stage` за нею), вимикач, доступ (`hasAccess` на `now`). */

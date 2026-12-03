@@ -69,6 +69,8 @@ let nextMessageId = 50;
 let deleteStatus: number | "timeout" = 200;
 let tgStatus: number | "timeout" = 200;
 let onSend: (() => Promise<void>) | null = null;
+/** Дія людини, поки deleteMessage DO ще не відповів (вікно put → delete). */
+let onDelete: (() => Promise<void>) | null = null;
 let fetchSpy: MockInstance<typeof fetch>;
 let warnSpy: MockInstance<typeof console.warn>;
 
@@ -166,6 +168,7 @@ beforeEach(async () => {
   deleteStatus = 200;
   tgStatus = 200;
   onSend = null;
+  onDelete = null;
   fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     if (!url.startsWith("https://api.telegram.org/")) throw new Error("неочікуваний fetch: " + url);
@@ -173,6 +176,7 @@ beforeEach(async () => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     doCalls.push({ method, body });
     if (method !== "sendMessage") {
+      if (method === "deleteMessage" && onDelete) await onDelete();
       if (deleteStatus === "timeout") throw new DOMException("The operation was aborted", "AbortError");
       return new Response(JSON.stringify({ ok: deleteStatus === 200, result: true }), { status: deleteStatus });
     }
@@ -970,6 +974,15 @@ describe("нагадування — новий екран вправи замі
     expect(deletedIds()).toEqual([7, 50]);
   });
 
+  it("RS2: таймер без messageId (натиснуте повідомлення невідоме) → етап 1 нічого не видаляє, етап 2 видаляє нагадування 50", async () => {
+    await rest();
+    await realPort.arm(OWNER, { workoutId: (await activeWorkout())!.id, rows: 1, dueAt: Date.now() + 90_000 });
+    await alarm();
+    expect(deletedIds()).toEqual([]);
+    await alarm();
+    expect(deletedIds()).toEqual([50]);
+  });
+
   it.each([400, 429, 500, "timeout"] as const)("RS3: delete → %s: alarm не кидає, нагадування одне, лог без персональних даних, етап 2 видаляє перше", async (status) => {
     await rest();
     deleteStatus = status;
@@ -1165,6 +1178,114 @@ describe("нагадування — новий екран вправи замі
     deleteStatus = status;
     await expect(alarm()).resolves.toBe(true);
     expect(warnSpy.mock.calls.filter((c) => String(c[0]).startsWith("rest_reminder_"))).toEqual([["rest_reminder_keyboard_failed", { status: status === "timeout" ? null : status }]]);
+  });
+
+  // ВП1 (повторне рев'ю RS): нагадування таймера не лишається другим живим екраном.
+  it("RS5 після нагадування: ✅ на видаленому 7 → у 50 прибрано кнопки, новий екран (1) відстежено, наступне нагадування видаляє 1", async () => {
+    await rest();
+    const done = button("✅").callback_data;
+    await alarm(); // 50 надіслано, 7 видалено
+    goneEdits();
+    await tap(done);
+    expect(await setCount()).toBe(2);
+    expect(strippedIds()).toEqual([50]);
+    expect(view().text).toContain("Підхід 3/3");
+    await alarm();
+    expect(deletedIds()).toEqual([7, 1]);
+    expect(strippedIds()).toEqual([50]);
+  });
+
+  it("RS5 після нагадування: +1 на видаленому 7 → у 50 прибрано кнопки, нагадування 2 видаляє новий екран (1)", async () => {
+    await rest();
+    const plus = button("+1").callback_data;
+    await alarm();
+    goneEdits();
+    await tap(plus);
+    expect(strippedIds()).toEqual([50]);
+    await alarm();
+    expect(sent).toHaveLength(2);
+    expect(deletedIds()).toEqual([7, 1]);
+  });
+
+  it("ВП1: delete 7 не вдався → ✅ на вцілілому 7 прибирає кнопки в 50, наступне нагадування видаляє 7", async () => {
+    await rest();
+    const done = button("✅").callback_data;
+    deleteStatus = 400;
+    await alarm();
+    deleteStatus = 200;
+    await tap(done);
+    expect(strippedIds()).toEqual([50]);
+    await alarm();
+    expect(deletedIds()).toEqual([7, 7]);
+  });
+
+  it("ВП1: натискання на нагадуванні (+1, потім ✅ на 50) кнопок не прибирає, наступне нагадування видаляє 50", async () => {
+    await rest();
+    await alarm();
+    await tap(buttonsOf(sent[0]!).find((b) => b.text.startsWith("+1"))!.callback_data, OWNER, 50);
+    await tap(button("✅").callback_data, OWNER, 50);
+    expect(await setCount()).toBe(2);
+    expect(strippedIds()).toEqual([]);
+    await alarm();
+    expect(deletedIds()).toEqual([7, 50]);
+    expect(strippedIds()).toEqual([]);
+  });
+
+  it("ВП1: /trening після нагадування → у 50 прибрано кнопки, наступне нагадування видаляє новий екран (1)", async () => {
+    await rest();
+    await alarm();
+    await say("/trening");
+    expect(strippedIds()).toEqual([50]);
+    await alarm();
+    expect(deletedIds()).toEqual([7, 1]);
+  });
+
+  it("ВП1: натиснули на 50 під час його відправки, потім /trening → кнопки прибрано і в 50", async () => {
+    await rest();
+    await duringSend("screen", 50);
+    await alarm();
+    expect(strippedIds()).toEqual([7]);
+    await say("/trening");
+    expect(strippedIds()).toEqual([7, 50]);
+  });
+
+  it.each(["+1", "✅"])("ВП1, вікно put → delete: %s на 7, поки його видаляють → кнопки 50 не прибрано, наступне нагадування видаляє 50, а не 7 вдруге", async (prefix) => {
+    await rest();
+    const data = button(prefix).callback_data;
+    onDelete = async () => {
+      onDelete = null;
+      await tap(data); // редагування 7 ще проходить: Telegram видалить його вже після
+    };
+    await alarm();
+    expect(strippedIds()).toEqual([]);
+    await alarm();
+    expect(deletedIds()).toEqual([7, 50]);
+    expect(strippedIds()).toEqual([]);
+  });
+
+  it("ВП1, вікно put → delete: +1 на 7, а редагування вже «not found» → новий екран (1), у 50 прибрано кнопки, наступне нагадування видаляє 1", async () => {
+    await rest();
+    const plus = button("+1").callback_data;
+    onDelete = async () => {
+      onDelete = null;
+      goneEdits();
+      await tap(plus);
+    };
+    await alarm();
+    expect(strippedIds()).toContain(50);
+    await alarm();
+    expect(deletedIds()).toEqual([7, 1]);
+  });
+
+  it.each([400, "timeout"] as const)("ВП1: прибирання кнопок 50 при переході на інший екран → %s: екран надіслано, лише лог без персональних даних", async (status) => {
+    await rest();
+    await alarm();
+    deleteStatus = status;
+    const before = tg.calls.length;
+    await say("/trening");
+    expect(tg.calls.slice(before).map((c) => c.method)).toEqual(["sendMessage"]);
+    expect(strippedIds()).toEqual([50]);
+    expect(warnSpy.mock.calls.filter((c) => String(c[0]).startsWith("rest_"))).toEqual([["rest_reminder_keyboard_failed", { status: status === "timeout" ? null : status }]]);
   });
 
   it("RS12: вагу введено для підходу, який уже записано з іншого екрана → застаріло: поточний екран, нагадування без тієї ваги", async () => {
