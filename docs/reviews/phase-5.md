@@ -150,3 +150,10 @@
     sum { activeTime cpuTime duration rowsWritten storageWriteUnits subrequests exceededCpuErrors } }
   ```
 - У Git Bash шлях REST API, що починається з `/`, MSYS перетворює на шлях Windows (404 «No route»). Тому — `MSYS_NO_PATHCONV=1`.
+
+
+## Закриття Б1 (оркестратор, 2026-12-03)
+
+**Вердикт: ЗАКРИТА.** Перше живе тренування власника з таймером на проді (версія `09a07630`): нагадування етапу 1 і 2 приходять, далі тиша (скриншот людини, 12:16–12:38 за Києвом). Свідок платформи — Cloudflare GraphQL `durableObjectsInvocationsAdaptiveGroups`, 2026-12-02/03, `trener-prod`: `alarm` 13 викликів, 0 помилок, CPU p50 17 190 мкс / p99 21 851 мкс, wall p50 333 мс / p99 413 мс; `jsrpc` 19 викликів, 0 помилок, CPU p50 560 мкс.
+
+N5.1 (CPU alarm p50 ≤ 5 мс, p99 ≤ 10 мс) **не виконано**: фактично 17/22 мс. Як і N1 у Фазі 1, відхилення прийнято без правки коду (рішення в `decisions.md`): ліміт CPU на Workers Paid — 30 с, запас > 1000×; виклик містить `fetch` у Telegram і читання D1.
