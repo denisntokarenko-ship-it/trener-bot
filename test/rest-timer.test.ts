@@ -28,6 +28,8 @@ let updateId = 1;
 /** Порт, яким користується бот: шпигун поверх справжнього DO (лічильник і порядок викликів). */
 let port: RestTimerPort;
 let portCalls: string[] = [];
+/** Виклики `port.screen` окремо: вони не ставлять і не знімають таймер. */
+let screenCalls: { messageId: number; view: unknown }[] = [];
 /** Без шпигуна — порт із binding env (перевірка проводки telegramHandler → REST_TIMER). */
 let useDefaultPort = false;
 
@@ -60,6 +62,11 @@ interface Sent {
   reply_markup?: unknown;
 }
 let sent: Sent[] = [];
+/** Усі запити DO до Telegram по порядку. */
+let doCalls: { method: string; body: Record<string, unknown> }[] = [];
+/** id, який отримає наступне повідомлення DO. */
+let nextMessageId = 50;
+let deleteStatus: number | "timeout" = 200;
 let tgStatus: number | "timeout" = 200;
 let onSend: (() => Promise<void>) | null = null;
 let fetchSpy: MockInstance<typeof fetch>;
@@ -72,7 +79,7 @@ async function send(update: Update): Promise<void> {
 }
 const say = (text: string, from = OWNER) => send(textUpdate(updateId++, from, text));
 
-function cbUpdate(data: string, from = OWNER): Update {
+function cbUpdate(data: string, from = OWNER, messageId = 7): Update {
   return {
     update_id: updateId++,
     callback_query: {
@@ -80,11 +87,11 @@ function cbUpdate(data: string, from = OWNER): Update {
       from: { id: from, is_bot: false, first_name: "Денис" },
       chat_instance: "ci",
       data,
-      message: { message_id: 7, date: 0, chat: { id: from, type: "private", first_name: "Денис" }, text: "екран" },
+      message: { message_id: messageId, date: 0, chat: { id: from, type: "private", first_name: "Денис" }, text: "екран" },
     },
   } as Update;
 }
-const tap = (data: string, from = OWNER) => send(cbUpdate(data, from));
+const tap = (data: string, from = OWNER, messageId = 7) => send(cbUpdate(data, from, messageId));
 
 interface Button {
   text: string;
@@ -118,6 +125,10 @@ async function trening(from = OWNER): Promise<void> {
 
 /** Повідомлення-нагадування від DO (sendMessage на api.telegram.org). */
 const reminders = () => sent;
+/** Перший рядок кожного нагадування — «⏰ …». */
+const lines = () => sent.map((m) => m.text.split("\n")[0]);
+const methods = () => doCalls.map((c) => c.method);
+const deletedIds = () => doCalls.filter((c) => c.method === "deleteMessage").map((c) => c.body.message_id);
 
 beforeEach(async () => {
   await resetDb();
@@ -126,6 +137,7 @@ beforeEach(async () => {
   updateId = 1;
   useDefaultPort = false;
   portCalls = [];
+  screenCalls = [];
   port = {
     arm: async (userId, a) => {
       portCalls.push(`arm:${userId}`);
@@ -135,6 +147,10 @@ beforeEach(async () => {
       portCalls.push(`cancel:${userId}`);
       await realPort.cancel(userId);
     },
+    screen: async (userId, a) => {
+      screenCalls.push({ messageId: a.messageId, view: a.view });
+      await realPort.screen(userId, a);
+    },
   };
   for (const id of [OWNER, OTHER, OUTSIDER]) {
     await runInDurableObject(stub(id), async (_i, state) => {
@@ -143,16 +159,26 @@ beforeEach(async () => {
     });
   }
   sent = [];
+  doCalls = [];
+  nextMessageId = 50;
+  deleteStatus = 200;
   tgStatus = 200;
   onSend = null;
   fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     if (!url.startsWith("https://api.telegram.org/")) throw new Error("неочікуваний fetch: " + url);
-    sent.push(JSON.parse(String(init?.body)) as Sent);
+    const method = url.slice(url.lastIndexOf("/") + 1);
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    doCalls.push({ method, body });
+    if (method === "deleteMessage") {
+      if (deleteStatus === "timeout") throw new DOMException("The operation was aborted", "AbortError");
+      return new Response(JSON.stringify({ ok: deleteStatus === 200, result: true }), { status: deleteStatus });
+    }
+    sent.push(body as unknown as Sent);
     if (onSend) await onSend();
     if (tgStatus === "timeout") throw new DOMException("The operation was aborted", "AbortError");
     const ok = tgStatus === 200;
-    return new Response(JSON.stringify(ok ? { ok: true, result: { message_id: 50 } } : { ok: false, error_code: tgStatus }), { status: tgStatus });
+    return new Response(JSON.stringify(ok ? { ok: true, result: { message_id: nextMessageId++ } } : { ok: false, error_code: tgStatus }), { status: tgStatus });
   });
   warnSpy = vi.spyOn(console, "warn");
   await repo.upsertUser(OWNER, "Денис", 0);
@@ -163,6 +189,7 @@ afterEach(() => {
   fetchSpy.mockRestore();
   warnSpy.mockRestore();
   expect(outgoingProblems(tg.calls)).toEqual([]);
+  expect(outgoingProblems(sent.map((payload) => ({ method: "sendMessage", payload: { ...payload } })))).toEqual([]);
 });
 
 const kindOf = async (slug: string) => (await env.DB.prepare("SELECT kind FROM exercises WHERE slug = ?").bind(slug).first<{ kind: string | null }>())!.kind;
@@ -235,7 +262,7 @@ describe("P5.1 ✅ ставить таймер", () => {
     await expire(OWNER);
     expect(await runDurableObjectAlarm(stub(OWNER))).toBe(true);
     expect(reminders()).toHaveLength(1);
-    expect(reminders()[0]!.text).toBe("⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 3/3");
+    expect(lines()).toEqual(["⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 3/3"]);
     expect((await doState(OWNER)).t).toMatchObject({ gen: 2, rows: 2, stage: 2 }); // 5.2: далі етап 2 цієї ж постановки
   });
 
@@ -428,13 +455,15 @@ describe("P5.1 скасування", () => {
 });
 
 describe("P5.1 alarm", () => {
-  it("P5.1.21: слот із рядками → рівно одне «⏰ Відпочинок минув — пора: …, підхід 2/3» без reply_markup на chat_id = userId", async () => {
+  it("P5.1.21: слот із рядками → рівно один екран «⏰ Відпочинок минув — пора: …, підхід 2/3» з клавіатурою на chat_id = userId", async () => {
     await trening();
     await press("✅");
     await expire(OWNER);
     expect(await runDurableObjectAlarm(stub(OWNER))).toBe(true);
-    expect(reminders()).toEqual([{ chat_id: OWNER, text: "⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 2/3", parse_mode: "HTML" }]);
-    expect(reminders()[0]).not.toHaveProperty("reply_markup");
+    expect(reminders()).toHaveLength(1);
+    expect(reminders()[0]).toMatchObject({ chat_id: OWNER, parse_mode: "HTML" });
+    expect(lines()).toEqual(["⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 2/3"]);
+    expect(reminders()[0]).toHaveProperty("reply_markup");
     expect((await doState(OWNER)).t).toMatchObject({ stage: 2 }); // 5.2: етап 1 → етап 2
   });
 
@@ -465,7 +494,7 @@ describe("P5.1 alarm", () => {
     expect((await doState(OWNER)).t).toBeNull();
   });
 
-  it("P5.1.16: відпочинок «між вправами», обрано заміну (не закріплено) → нагадування називає вправу слота; порт на x/y не викликано", async () => {
+  it("P5.1.16: відпочинок «між вправами», обрано заміну (не закріплено) → нагадування-екран тієї самої заміни; arm і cancel на x/y не викликано", async () => {
     await dropLongSubstitute();
     await trening();
     for (let i = 0; i < 3; i++) await press("✅");
@@ -477,7 +506,8 @@ describe("P5.1 alarm", () => {
     expect(portCalls).toEqual([]);
     await expire(OWNER);
     await runDurableObjectAlarm(stub(OWNER));
-    expect(reminders().map((m) => m.text)).toEqual(["⏰ Відпочинок минув — наступна вправа: Жим лежачи (вправа 2/5)"]);
+    expect(lines()).toEqual([`⏰ Відпочинок минув — наступна вправа: ${sub.text} (вправа 2/5)`]);
+    expect(reminders()[0]!.text.split("\n").slice(1).join("\n")).toContain(sub.text); // і на самому екрані
   });
 
   it("P5.1.16: заміну закріплено першим підходом → нагадування називає фактичну вправу", async () => {
@@ -490,16 +520,16 @@ describe("P5.1 alarm", () => {
     await press("✅");
     await expire(OWNER);
     await runDurableObjectAlarm(stub(OWNER));
-    expect(reminders().map((m) => m.text)).toEqual([`⏰ Відпочинок минув — пора: ${sub.text}, підхід 2/3`]);
+    expect(lines()).toEqual([`⏰ Відпочинок минув — пора: ${sub.text}, підхід 2/3`]);
   });
 
-  it("P5.1.22: гантельна одностороння (dumbbell-lunge) — у нагадуванні немає «кг», «на гантель», «на кожну»", async () => {
+  it("P5.1.22: гантельна одностороння (dumbbell-lunge) — у рядку ⏰ немає «кг», «на гантель», «на кожну»", async () => {
     await env.DB.prepare("UPDATE program_exercises SET exercise_id = (SELECT id FROM exercises WHERE slug = 'dumbbell-lunge') WHERE exercise_id = (SELECT id FROM exercises WHERE slug = 'barbell-squat')").run();
     await trening();
     await press("✅");
     await expire(OWNER);
     await runDurableObjectAlarm(stub(OWNER));
-    const text = reminders()[0]!.text;
+    const text = lines()[0]!;
     expect(text).toBe("⏰ Відпочинок минув — пора: Випади з гантелями, підхід 2/3");
     for (const bad of ["кг", "на гантель", "на кожну"]) expect(text).not.toContain(bad);
   });
@@ -680,7 +710,8 @@ describe("P5.1 alarm", () => {
     expect((await doState(OWNER)).t).toMatchObject({ userId: OWNER, rows: 4 });
     await expire(OTHER);
     await runDurableObjectAlarm(stub(OTHER));
-    expect(reminders()).toEqual([{ chat_id: OTHER, text: "⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 2/3", parse_mode: "HTML" }]);
+    expect(reminders().map((m) => m.chat_id)).toEqual([OTHER]);
+    expect(lines()).toEqual(["⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 2/3"]);
   });
 
   it("P5.1.23: arm → cancel → arm → t.gen = 2 (g не скинуто)", async () => {
@@ -708,11 +739,11 @@ describe("P5.2 нагадування 2", () => {
     expect(s.alarm).toBe(d1 + 120_000);
     await expire(OWNER);
     expect(await runDurableObjectAlarm(stub(OWNER))).toBe(true);
-    expect(reminders().map((m) => m.text)).toEqual([
+    expect(lines()).toEqual([
       "⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 2/3",
       "⏰ Нагадую ще раз: Присідання зі штангою, підхід 2/3 чекає",
     ]);
-    expect(reminders()[1]).not.toHaveProperty("reply_markup");
+    expect(reminders()[1]).toHaveProperty("reply_markup");
     s = await doState(OWNER);
     expect(s.t).toBeNull();
     expect(await runDurableObjectAlarm(stub(OWNER))).toBe(false);
@@ -726,7 +757,7 @@ describe("P5.2 нагадування 2", () => {
     await runDurableObjectAlarm(stub(OWNER));
     await expire(OWNER);
     await runDurableObjectAlarm(stub(OWNER));
-    expect(reminders().at(-1)!.text).toMatch(/^⏰ Нагадую ще раз: чекає Жим лежачи \(вправа 2\/\d\)$/);
+    expect(lines().at(-1)).toMatch(/^⏰ Нагадую ще раз: чекає Жим лежачи \(вправа 2\/\d\)$/);
   });
 
   it("P5.2.2: після етапу 1 записано ✅ → етап 2 старого відпочинку не надсилається, наступний alarm — етап 1 нового", async () => {
@@ -739,7 +770,7 @@ describe("P5.2 нагадування 2", () => {
     expect((await doState(OWNER)).t).toMatchObject({ gen: 2, rows: 2, stage: 1 });
     await expire(OWNER);
     await runDurableObjectAlarm(stub(OWNER));
-    expect(reminders().map((m) => m.text)).toEqual([
+    expect(lines()).toEqual([
       "⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 2/3",
       "⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 3/3",
     ]);
@@ -761,7 +792,7 @@ describe("P5.2 нагадування 2", () => {
     expect(s.alarm).toBe(s.t!.dueAt);
     await expire(OWNER);
     await runDurableObjectAlarm(stub(OWNER));
-    expect(reminders().map((m) => m.text)).toEqual([
+    expect(lines()).toEqual([
       "⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 2/3",
       "⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 2/3",
     ]);
@@ -778,7 +809,7 @@ describe("P5.2 нагадування 2", () => {
     await expire(OWNER);
     await runDurableObjectAlarm(stub(OWNER));
     expect(reminders()).toHaveLength(2);
-    expect(reminders()[1]!.text).toBe("⏰ Нагадую ще раз: Присідання зі штангою, підхід 2/3 чекає");
+    expect(lines()[1]).toBe("⏰ Нагадую ще раз: Присідання зі штангою, підхід 2/3 чекає");
   });
 });
 
@@ -787,6 +818,7 @@ describe("P5.2 вимикач", () => {
     const flagAtCancel: number[] = [];
     port = {
       arm: port.arm,
+      screen: port.screen,
       cancel: async (userId) => {
         flagAtCancel.push(await restFlag(userId));
         portCalls.push(`cancel:${userId}`);
@@ -898,3 +930,184 @@ function gatedDb(real: D1Database, before: () => Promise<void>): D1Database {
     },
   });
 }
+
+describe("нагадування — новий екран вправи замість старого", () => {
+  interface Markup {
+    inline_keyboard: Button[][];
+  }
+  const buttonsOf = (m: Sent): Button[] => (m.reply_markup as Markup).inline_keyboard.flat();
+  /** Останнє редагування/надсилання екрана ботом. */
+  const botScreen = () => [...tg.calls].reverse().find((c) => c.method === "editMessageText" || c.method === "sendMessage")!.payload;
+  const HINT = /\n⏱ Відпочинок до \d\d:\d\d$/;
+  const alarm = async () => {
+    await expire(OWNER);
+    return runDurableObjectAlarm(stub(OWNER));
+  };
+  /** /trening → ✅ першого підходу на повідомленні 7: стоїть таймер. */
+  const rest = async () => {
+    await trening();
+    await press("✅");
+  };
+
+  it("RS1: текст і клавіатура — як у звичайного екрана вправи, рядок ⏰ першим; спершу send, потім delete повідомлення 7", async () => {
+    await rest();
+    const plain = botScreen();
+    await alarm();
+    expect(methods()).toEqual(["sendMessage", "deleteMessage"]);
+    expect(String(plain.text)).toMatch(HINT);
+    expect(sent[0]!.text).toBe(`⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 2/3\n\n${String(plain.text).replace(HINT, "")}`);
+    expect(JSON.parse(JSON.stringify(sent[0]!.reply_markup))).toEqual(JSON.parse(JSON.stringify(plain.reply_markup)));
+    expect(doCalls[1]!.body).toEqual({ chat_id: OWNER, message_id: 7 });
+  });
+
+  it("RS2: друге нагадування видаляє перше (id 50), не старий екран удруге", async () => {
+    await rest();
+    await alarm();
+    await alarm();
+    expect(methods()).toEqual(["sendMessage", "deleteMessage", "sendMessage", "deleteMessage"]);
+    expect(deletedIds()).toEqual([7, 50]);
+  });
+
+  it.each([400, 429, 500, "timeout"] as const)("RS3: delete → %s: alarm не кидає, нагадування одне, лог без персональних даних, етап 2 видаляє перше", async (status) => {
+    await rest();
+    deleteStatus = status;
+    await expect(alarm()).resolves.toBe(true);
+    expect(sent).toHaveLength(1);
+    const logs = warnSpy.mock.calls.filter((c) => c[0] === "rest_reminder_delete_failed");
+    expect(logs).toEqual([["rest_reminder_delete_failed", { status: status === "timeout" ? null : status }]]);
+    expect(warnSpy.mock.calls.filter((c) => c[0] === "rest_reminder_not_sent")).toEqual([]);
+    expect((await doState(OWNER)).t).toMatchObject({ stage: 2 });
+    deleteStatus = 200;
+    await alarm();
+    expect(sent).toHaveLength(2);
+    expect(deletedIds()).toEqual([7, 50]);
+  });
+
+  it.each([400, 403, 429, 500, "timeout"] as const)("RS4: send → %s: нічого не видаляється", async (status) => {
+    await rest();
+    tgStatus = status;
+    await alarm();
+    expect(methods()).toEqual(["sendMessage"]);
+  });
+
+  it("RS4: етап 1 не надіслано (500) → етап 2 видаляє старий екран 7", async () => {
+    await rest();
+    tgStatus = 500;
+    await alarm();
+    tgStatus = 200;
+    await alarm();
+    expect(deletedIds()).toEqual([7]);
+  });
+
+  it("RS5: ✅ на старому екрані після нового (ще не видалився) пише один підхід; та сама ✅ на новому — «Записано» без дубля", async () => {
+    await rest();
+    await alarm();
+    const done = buttonsOf(sent[0]!).find((b) => b.text.startsWith("✅"))!.callback_data;
+    await tap(done, OWNER, 7);
+    expect(await setCount()).toBe(2);
+    await tap(done, OWNER, 50);
+    expect(await setCount()).toBe(2);
+    expect(answers().at(-1)!.payload.text).toBe("Записано");
+    expect((await doState(OWNER)).t).toMatchObject({ gen: 2, rows: 2 });
+  });
+
+  it("RS5: старий екран уже видалено в момент натискання (edit → message to edit not found) → підхід записано, без «Щось пішло не так»", async () => {
+    await rest();
+    const data = button("✅").callback_data;
+    const real = tg.fetch;
+    tg.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input instanceof Request ? input.url : input).endsWith("/editMessageText")) return real(input, init);
+      return new Response(JSON.stringify({ ok: false, error_code: 400, description: "Bad Request: message to edit not found" }), { headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const before = tg.calls.length;
+    await tap(data);
+    expect(await setCount()).toBe(2);
+    expect(tg.calls.slice(before).map((c) => c.method)).toEqual(["answerCallbackQuery"]);
+  });
+
+  it("RS6: натиснута на нагадуванні ✅ → наступне нагадування видаляє саме його", async () => {
+    await rest();
+    await alarm();
+    await tap(buttonsOf(sent[0]!).find((b) => b.text.startsWith("✅"))!.callback_data, OWNER, 50);
+    await alarm();
+    expect(deletedIds()).toEqual([7, 50]);
+    expect(lines()[1]).toBe("⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 3/3");
+  });
+
+  it("RS7: +1 під час відпочинку → нагадування зберігає обрані повтори", async () => {
+    await rest();
+    await press("+1");
+    const chosen = button("✅").callback_data;
+    await alarm();
+    expect(buttonsOf(sent[0]!).find((b) => b.text.startsWith("✅"))!.callback_data).toBe(chosen);
+    expect(deletedIds()).toEqual([7]);
+  });
+
+  it("RS7: вибір з попереднього підходу не переноситься на наступний", async () => {
+    await trening();
+    await press("+1");
+    const bumped = button("✅").text;
+    await press("✅");
+    await press("−1");
+    await press("✅");
+    await alarm();
+    expect(buttonsOf(sent[0]!).find((b) => b.text.startsWith("✅"))!.text).not.toBe(bumped);
+  });
+
+  it("RS8: /trening під час відпочинку надіслав новий екран (id 1) → видаляється він", async () => {
+    await rest();
+    await say("/trening");
+    await alarm();
+    expect(deletedIds()).toEqual([1]);
+  });
+
+  it("RS9: чекаємо вагу текстом → коротке нагадування без клавіатури, підказку не видалено", async () => {
+    await rest();
+    await press("⚖️ Вага");
+    await alarm();
+    expect(sent[0]!.text).toBe("⏰ Відпочинок минув — пора: Присідання зі штангою, підхід 2/3");
+    expect(sent[0]).not.toHaveProperty("reply_markup");
+    expect(deletedIds()).toEqual([]);
+  });
+
+  it("RS9: вагу введено текстом → нагадування з тією вагою, видаляє новий екран (id 1)", async () => {
+    await rest();
+    await press("⚖️ Вага");
+    await say("45");
+    const chosen = button("✅").callback_data;
+    await alarm();
+    expect(buttonsOf(sent[0]!).find((b) => b.text.startsWith("✅"))!.callback_data).toBe(chosen);
+    expect(deletedIds()).toEqual([1]);
+  });
+
+  it.each(["arm", "cancel", "screen"] as const)("RS10: %s поки нове нагадування надсилається → нічого не видаляється", async (action) => {
+    await rest();
+    const workoutId = (await activeWorkout())!.id;
+    onSend = async () => {
+      onSend = null;
+      if (action === "arm") await realPort.arm(OWNER, { workoutId, rows: 1, dueAt: Date.now() + 90_000, messageId: 7 });
+      else if (action === "cancel") await realPort.cancel(OWNER);
+      else await realPort.screen(OWNER, { workoutId, messageId: 7, view: null });
+    };
+    await alarm();
+    expect(methods()).toEqual(["sendMessage"]);
+  });
+
+  it("RS11: ⏭ пропуск, вимикач, завершення тренування → після них жодних send і delete", async () => {
+    await rest();
+    await press("⏭");
+    expect(await runDurableObjectAlarm(stub(OWNER))).toBe(false);
+    await press("✅");
+    await say("/nalashtuvannia");
+    await tap("s:r:0");
+    expect(await runDurableObjectAlarm(stub(OWNER))).toBe(false);
+    expect(doCalls).toEqual([]);
+  });
+
+  it("RS11: тренування вже не active, а t лишився → тиша: ні send, ні delete", async () => {
+    await rest();
+    await env.DB.prepare("UPDATE workouts SET status = 'abandoned', finished_at = ?").bind(Date.now()).run();
+    await alarm();
+    expect(doCalls).toEqual([]);
+  });
+});

@@ -228,6 +228,9 @@ export const restHint = (hhmm: string): string => `⏱ Відпочинок до
 /** Екран із підказкою відпочинку останнім рядком (у межах ліміту Telegram). */
 export const withRestHint = (screen: string, hhmm: string): string => clip(`${screen}\n${restHint(hhmm)}`);
 
+/** Екран-нагадування: рядок «⏰ …» першим, під ним звичайний екран вправи (у межах ліміту Telegram). */
+export const withRestReminder = (line: string, screen: string): string => clip(`${line}\n\n${screen}`);
+
 /** Нагадування 1, у поточному слоті вже є підходи: `n/k` — номер підходу й `sets` слота. */
 export const restRemind1Set = (nameUk: string, n: number, k: number): string => `⏰ Відпочинок минув — пора: ${esc(nameUk)}, підхід ${n}/${k}`;
 

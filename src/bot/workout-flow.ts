@@ -11,7 +11,7 @@ import { ageFromBirthYear, warmupPulse } from "../domain/warmup";
 import { unitsOf } from "../domain/units";
 import { PROGRESS_BACK_CB, PROGRESS_RECENT_CB, fullProgressText, programText, progressKeyboard, progressText, recentKeyboard, weightModel } from "./progress-view";
 import { PROGRESS_EMPTY, recordReps, recordWeight, weightEcho, withRestHint } from "./texts";
-import { restDueAt, restHhmm, type RestTimerPort } from "../domain/rest";
+import { restDueAt, restHhmm, type RestTimerPort, type ScreenView } from "../domain/rest";
 import {
   ANSWER,
   NOT_UNDERSTOOD,
@@ -78,6 +78,10 @@ function isNotModified(err: unknown): boolean {
   return err instanceof GrammyError && err.description.includes("message is not modified");
 }
 
+function isGone(err: unknown): boolean {
+  return err instanceof GrammyError && err.description.includes("message to edit not found");
+}
+
 function parseAwait(raw: string | null): AwaitState | null {
   if (!raw) return null;
   try {
@@ -94,7 +98,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
    * Таймер відпочинку (phase-5.md, 3.1): `arm` після запису ✅, до редагування екрана; виняток не зупиняє запис і відповідь (Г17).
    * Повертає `HH:MM` для підказки лише після успішного `arm`. Вимикач (5.2) вимкнено — `arm` не викликається, підказки немає.
    */
-  async function armRest(userId: number, a: { workoutId: number; rows: number; dueAt: number }): Promise<string | null> {
+  async function armRest(userId: number, a: { workoutId: number; rows: number; dueAt: number; messageId?: number }): Promise<string | null> {
     if (!rest) return null;
     try {
       if (!(await repo.getRestReminders(userId))) return null;
@@ -187,14 +191,31 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
   async function screen(userId: number, w: Workout, day: ProgramDay, sets: readonly WorkoutSetRow[], o: ScreenOpts = {}): Promise<Rendered> {
     const m = await model(userId, w, day, sets, o);
     if (!m) return { text: RATING_TEXT, keyboard: ratingKeyboard(w.id) };
-    return { text: screenText(m), keyboard: screenKeyboard(m) };
+    return render(m);
   }
+
+  /** Єдиний рендер екрана вправи: потік /trening і нагадування таймера (`exerciseScreen`). */
+  const render = (m: ScreenModel): Rendered => ({ text: screenText(m), keyboard: screenKeyboard(m) });
 
   async function edit(ctx: Context, r: Rendered): Promise<void> {
     try {
       await ctx.editMessageText(r.text, { reply_markup: r.keyboard });
     } catch (err) {
-      if (!isNotModified(err)) throw err;
+      // «Not found» — нагадування таймера вже замінило це повідомлення новим екраном (натискання в момент видалення).
+      if (!isNotModified(err) && !isGone(err)) throw err;
+    }
+  }
+
+  /**
+   * Повідомлення з кнопками вправи змінилось — таймер має знати, яке заміняти нагадуванням і що на ньому обрано.
+   * Без відпочинку DO нічого не робить; виняток лише логується.
+   */
+  async function trackScreen(userId: number, workoutId: number, messageId: number | undefined, view: ScreenView | null): Promise<void> {
+    if (!rest || !messageId) return;
+    try {
+      await rest.screen(userId, { workoutId, messageId, view });
+    } catch (e) {
+      console.warn("rest_timer_screen_failed", { error: e instanceof Error ? e.name : typeof e });
     }
   }
 
@@ -311,6 +332,10 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       return text;
     };
 
+    const messageId = ctx.callbackQuery?.message?.message_id;
+    /** Натиснуте повідомлення тепер показує цей слот із цим вибором (`v` null — звичайний екран). */
+    const track = (view: ScreenView | null): Promise<void> => trackScreen(userId, workout.id, messageId, view);
+
     switch (cb.a) {
       case "s":
         return recordSet(ctx, userId, cb, workout, day, sets, current, memo);
@@ -320,15 +345,16 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         const v = await resolve(day, sets, cb.p, cb.e);
         if (!v || v.exercise.equipment === "bodyweight") return current(ANSWER.stale);
         if (cb.n !== v.rows.length + 1) return current(ANSWER.staleShowCurrent);
-        const messageId = ctx.callbackQuery?.message?.message_id ?? 0;
-        const state: AwaitState = { p: cb.p, e: cb.e, n: cb.n, r: cb.r, m: messageId };
+        const state: AwaitState = { p: cb.p, e: cb.e, n: cb.n, r: cb.r, m: messageId ?? 0 };
         await repo.setAwaitInput(userId, workout.id, JSON.stringify(state));
         const prompt = weightPrompt(v.exercise, workout.id);
+        await track(null);
         await edit(ctx, prompt);
         return undefined;
       }
       case "c":
         await repo.setAwaitInput(userId, workout.id, null);
+        await track(null);
         await edit(ctx, await screen(userId, workout, day, sets));
         return undefined;
       case "x": {
@@ -336,12 +362,14 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         if (!v || v.rows.length > 0) return current(ANSWER.stale);
         const m = await model(userId, workout, day, sets, { exercise: v.exercise, g: cb.g, r: cb.r });
         if (!m) return current(ANSWER.stale);
+        await track({ p: cb.p, n: m.setNo, e: cb.e, g: cb.g, r: cb.r });
         await edit(ctx, swapMenu(m, await available(day, sets, v.slot)));
         return undefined;
       }
       case "y": {
         const v = await resolve(day, sets, cb.p, cb.e);
         if (!v || v.rows.length > 0 || v.exercise.id === v.slot.exercise.id) return current(ANSWER.stale);
+        await track({ p: cb.p, n: 1, e: cb.e });
         await edit(ctx, await screen(userId, workout, day, sets, { exercise: v.exercise }));
         return undefined;
       }
@@ -350,7 +378,9 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         const v = await resolve(day, sets, cb.p, cb.e);
         if (!v) return current(ANSWER.stale);
         if (cb.n !== v.rows.length + 1) return current(ANSWER.staleShowCurrent);
-        await edit(ctx, await screen(userId, workout, day, sets, { exercise: v.exercise, g: cb.g, r: cb.r, cues: cb.a === "t" && cb.t === 1 }));
+        const cues = cb.a === "t" && cb.t === 1;
+        await track({ p: cb.p, n: cb.n, e: cb.e, g: cb.g, r: cb.r, cues });
+        await edit(ctx, await screen(userId, workout, day, sets, { exercise: v.exercise, g: cb.g, r: cb.r, cues }));
         return undefined;
       }
       case "u":
@@ -407,7 +437,8 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     const ok = await repo.upsertSet(userId, { workoutId: workout.id, ...toInput(row) });
     if (!ok) return current(ANSWER.stale);
     // Новий рядок, далі є слот: відпочинок «підхід» або «між вправами» (✅ завершило слот).
-    const hhmm = next ? await armRest(userId, { workoutId: workout.id, rows: after.length, dueAt: restDueAt(now(), exercise.kind, setNo === slot.sets) }) : null;
+    const messageId = ctx.callbackQuery?.message?.message_id;
+    const hhmm = next ? await armRest(userId, { workoutId: workout.id, rows: after.length, dueAt: restDueAt(now(), exercise.kind, setNo === slot.sets), messageId }) : null;
     const r = await screen(userId, workout, day, after, { memo });
     await edit(ctx, hhmm ? { ...r, text: withRestHint(r.text, hhmm) } : r);
     return undefined;
@@ -455,6 +486,22 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
   }
 
   return {
+    /**
+     * Екран поточної вправи для нагадування таймера — той самий `screen`, що й у /trening. `view` (вибір людини на екрані)
+     * діє лише для того ж слота й номера підходу. Повертає й назву вправи на екрані — для рядка «⏰ …».
+     */
+    async exerciseScreen(userId: number, w: Workout, day: ProgramDay, sets: readonly WorkoutSetRow[], view: ScreenView | null): Promise<Rendered & { exerciseName: string } | null> {
+      const pos = position(day, sets);
+      if (!pos) return null;
+      let o: ScreenOpts = {};
+      if (view && pos.slot.id === view.p && pos.rows.length + 1 === view.n) {
+        const v = await resolve(day, sets, view.p, view.e);
+        if (v) o = { exercise: v.exercise, g: view.g, r: view.r, cues: view.cues };
+      }
+      const m = await model(userId, w, day, sets, o);
+      return m ? { ...render(m), exerciseName: m.exercise.nameUk } : null;
+    },
+
     /** /prohrama: обидва дні, наступний день із призначеннями й, якщо є, поточне тренування. */
     async prohrama(ctx: Context): Promise<void> {
       const userId = ctx.from!.id;
@@ -530,7 +577,8 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         return;
       }
       const r = await screen(userId, workout, day, await repo.getWorkoutSets(userId, workout.id));
-      await ctx.reply(r.text, { reply_markup: r.keyboard });
+      const sent = await ctx.reply(r.text, { reply_markup: r.keyboard });
+      await trackScreen(userId, workout.id, sent.message_id, null);
     },
 
     /** Кожне натискання: рівно один answerCallbackQuery (P1.5.6), навіть коли обробка впала. */
@@ -594,10 +642,12 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       try {
         await ctx.api.editMessageText(ctx.chat!.id, state.m, weightEcho(kg, unitsOf(v.exercise)));
       } catch (err) {
-        if (!isNotModified(err)) throw err;
+        if (!isNotModified(err) && !isGone(err)) throw err;
       }
-      const r = await screen(userId, workout, day, sets, { exercise: v.exercise, g: Math.round(kg * 10), r: state.r });
-      await ctx.reply(r.text, { reply_markup: r.keyboard });
+      const g = Math.round(kg * 10);
+      const r = await screen(userId, workout, day, sets, { exercise: v.exercise, g, r: state.r });
+      const sent = await ctx.reply(r.text, { reply_markup: r.keyboard });
+      await trackScreen(userId, workout.id, sent.message_id, { p: state.p, n: state.n, e: state.e, g, r: state.r });
     },
   };
 }

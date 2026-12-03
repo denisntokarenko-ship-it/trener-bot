@@ -3,10 +3,40 @@
 import { REST_ACCESSORY_SEC, REST_BETWEEN_EXTRA_SEC, REST_COMPOUND_SEC, REST_EARLY_MS, REST_REMIND2_AFTER_SEC, STALE_AFTER_MS } from "../config";
 import { localParts } from "./time";
 
+/** Що людина вже обрала на екрані вправи (кнопки −1/+1, вага, заміна, техніка), щоб нагадування-екран цього не скинуло. */
+export interface ScreenView {
+  /** Слот (`program_exercises.id`) і номер підходу, для яких обрано; на іншій позиції вибір не діє. */
+  p: number;
+  n: number;
+  e: number;
+  /** Вага в десятих кг. */
+  g?: number;
+  r?: number;
+  cues?: boolean;
+}
+
 /** Порт для бота: `src/bot/**` не знає класу DO (розділ 2, «Порт для бота»). */
 export interface RestTimerPort {
-  arm(userId: number, a: { workoutId: number; rows: number; dueAt: number }): Promise<void>;
+  /** `messageId` — повідомлення з кнопками, на якому натиснули ✅: його замінить нагадування. */
+  arm(userId: number, a: { workoutId: number; rows: number; dueAt: number; messageId?: number }): Promise<void>;
   cancel(userId: number): Promise<void>;
+  /** Під час відпочинку повідомлення з кнопками змінилось (нове або відредаговане). Без `arm` — нічого. */
+  screen(userId: number, a: { workoutId: number; messageId: number; view: ScreenView | null }): Promise<void>;
+}
+
+/** Повідомлення з кнопками поточного відпочинку: ключ `s` сховища DO. */
+export interface RestScreen {
+  /** `gen` постановки; `rev` росте з кожним `screen` — alarm після відправки бачить, чи людина щось натиснула. */
+  gen: number;
+  rev: number;
+  workoutId: number;
+  messageId: number | null;
+  view: ScreenView | null;
+}
+
+/** Чи можна видаляти попереднє повідомлення: після відправки стан той самий, що й до неї (ні нового `arm`, ні `cancel`, ні натискань). */
+export function sameScreen(before: RestScreen | null, after: RestScreen | null): boolean {
+  return before !== null && after !== null && before.gen === after.gen && before.rev === after.rev;
 }
 
 /** Стан DO під ключем `t` (розділ 2). */

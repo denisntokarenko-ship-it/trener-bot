@@ -1,0 +1,128 @@
+# Мутанти завдання rest-screen (нагадування таймера — новий екран вправи замість старого; docs/spec/decisions.md,
+# «Нагадування таймера — екраном вправи»). R1–R4 — обовʼязкові з брифу; R5–R13 — гілки навколо них.
+test = "npx vitest run --reporter=dot test/rest-timer.test.ts"
+timeout = 600
+
+[[mutant]]
+id = "R1"
+file = "src/rest/timer-do.ts"
+old = '''    const del = await deleteMessage(token, userId, before.messageId, (input, init) => fetch(input, init), TELEGRAM_SEND_TIMEOUT_MS);'''
+new = '''    const del = { ok: true, status: 200 };'''
+why = "без delete попереднього повідомлення"
+match = "RS1"
+
+[[mutant]]
+id = "R2"
+file = "src/rest/timer-do.ts"
+old = '''deleteMessage(token, userId, before.messageId,'''
+new = '''deleteMessage(token, userId, sentId ?? 0,'''
+why = "видалити не той id: щойно надісланий екран замість попереднього"
+match = "RS2"
+
+[[mutant]]
+id = "R3"
+file = "src/rest/timer-do.ts"
+old = '''      const res = token
+        ? await sendMessage('''
+new = '''      if (token && message.keyboard && screen0?.messageId) await deleteMessage(token, s0.userId, screen0.messageId, (input, init) => fetch(input, init), 1000);
+      const res = token
+        ? await sendMessage('''
+why = "видалення до відправки: збій send лишає людину без кнопок"
+match = "RS4"
+
+[[mutant]]
+id = "R4"
+file = "src/rest/timer-do.ts"
+old = '''    if (!del.ok) console.warn("rest_reminder_delete_failed", { status: del.status });'''
+new = '''    if (!del.ok) throw new Error("delete failed");'''
+why = "помилка delete не ковтається"
+match = "RS3"
+
+[[mutant]]
+id = "R5"
+file = "src/rest/timer-do.ts"
+old = '''    if (!before || !sameScreen(before, after)) return;'''
+new = '''    if (!before) return;'''
+why = "видаляє, навіть коли людина натиснула кнопку під час відправки"
+match = "RS10"
+
+[[mutant]]
+id = "R6"
+file = "src/rest/timer-do.ts"
+old = '''    await this.ctx.storage.put(SCREEN, { ...before, messageId: sentId });'''
+new = ''''''
+why = "id нового екрана не запамʼятовано: друге нагадування видаляє не перше"
+match = "RS2"
+
+[[mutant]]
+id = "R7"
+file = "src/rest/timer-do.ts"
+old = '''withRestReminder(line, screen.text), keyboard: screen.keyboard }'''
+new = '''withRestReminder(line, screen.text) }'''
+why = "нагадування без клавіатури вправи"
+match = "RS1|P5\\.1\\.21"
+
+[[mutant]]
+id = "R8"
+file = "src/rest/timer-do.ts"
+old = '''workout.awaitInput === null ?'''
+new = '''true ?'''
+why = "екран замість підказки «введи вагу»: видаляє повідомлення, яке чекає текст"
+match = "RS9"
+
+[[mutant]]
+id = "R9"
+file = "src/bot/workout-flow.ts"
+old = '''        if (v) o = { exercise: v.exercise, g: view.g, r: view.r, cues: view.cues };'''
+new = ''''''
+why = "нагадування скидає вибір людини (повтори, вага, заміна)"
+match = "RS7"
+
+[[mutant]]
+id = "R10"
+file = "src/bot/workout-flow.ts"
+old = '''      if (view && pos.slot.id === view.p && pos.rows.length + 1 === view.n) {'''
+new = '''      if (view) {'''
+why = "вибір з іншого підходу переноситься: еквівалентний, бо arm після ✅ скидає view"
+expect = "survived"
+
+[[mutant]]
+id = "R11"
+file = "src/bot/workout-flow.ts"
+old = '''      await trackScreen(userId, workout.id, sent.message_id, null);'''
+new = ''''''
+why = "/trening під час відпочинку: таймер не знає про новий екран і видаляє старий"
+match = "RS8"
+
+[[mutant]]
+id = "R12"
+file = "src/bot/workout-flow.ts"
+old = '''      if (!isNotModified(err) && !isGone(err)) throw err;
+    }
+  }
+
+  /**'''
+new = '''      if (!isNotModified(err)) throw err;
+    }
+  }
+
+  /**'''
+why = "натискання на щойно видаленому екрані → «Щось пішло не так»"
+match = "RS5"
+
+[[mutant]]
+id = "R13"
+file = "src/rest/timer-do.ts"
+old = '''    await this.ctx.storage.delete(STATE);
+    await this.ctx.storage.delete(SCREEN);
+    await this.ctx.storage.deleteAlarm();
+  }
+
+  /** Обробник'''
+new = '''    await this.ctx.storage.delete(STATE);
+    await this.ctx.storage.deleteAlarm();
+  }
+
+  /** Обробник'''
+why = "cancel лишає повідомлення з кнопками: відправка, що вже йде, видалила б його після дії людини"
+match = "RS10"

@@ -71,6 +71,26 @@ export async function sendMessage(token: string, chatId: number, text: string, f
 
 const errorName = (e: unknown): string => (e instanceof Error ? e.name : typeof e);
 
+/** deleteMessage з тим самим дедлайном. Невдача (старше 48 год, уже видалене, 400, таймаут) — лише результат, без винятку. */
+export async function deleteMessage(token: string, chatId: number, messageId: number, fetchFn: typeof fetch, timeoutMs: number): Promise<{ ok: boolean; status: number | null }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchFn(`https://api.telegram.org/bot${token}/deleteMessage`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, message_id: messageId }),
+      signal: controller.signal,
+    });
+    await res.body?.cancel();
+    return { ok: res.ok, status: res.status };
+  } catch {
+    return { ok: false, status: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 interface PairCtx {
   repo: Repo;
   token: string;
