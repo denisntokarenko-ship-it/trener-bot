@@ -256,6 +256,19 @@ describe("P7.4 свіжий слот на екрані", () => {
     expect(next.map((x) => x.exerciseId)).not.toContain(44);
   });
 
+  it("P7.4.7 звичну вправу свіжого слота інший слот не забирає: до неї ще можна повернутись", async () => {
+    const [first] = await repo.getSubstitutes(OWNER, 2);
+    await run("UPDATE program_exercises SET exercise_id = ? WHERE id = 4", first!.id);
+    const day = (await repo.getProgramDay(OWNER, "A"))!;
+    await repo.startWorkout(OWNER, day.id, bot.now, [{ slotId: 4, exerciseId: 22 }]);
+    await bot.say("/trening");
+    await goTo(2);
+    await bot.press("🔁");
+    const offered = bot.view().buttons.map((b) => b.text);
+    expect(offered.length).toBeGreaterThan(1);
+    expect(offered).not.toContain(first!.nameUk);
+  });
+
   it("P7.4.8 свіжу пропущено — «була»; новинка в тому ж слоті двічі поспіль не йде", async () => {
     await repo.setNovelty(OWNER, "more");
     await bot.start();
@@ -301,6 +314,10 @@ describe("P7.4 свіжий слот на екрані", () => {
     expect(await start([{ slotId: 3, exerciseId: 2 }])).toEqual(usual);
     expect(await start([{ slotId: 3, exerciseId: 44 }, { slotId: 4, exerciseId: 44 }])).toEqual(usual.map((s, i) => (i === 2 ? [44, true] : s)));
     expect(await start([{ slotId: 8, exerciseId: 44 }])).toEqual(usual); // слот іншого дня
+    // Повтор старту в ту саму мілісекунду з іншим вибором: діє перший.
+    await start([{ slotId: 3, exerciseId: 44 }]);
+    await repo.startWorkout(OWNER, day.id, T0, [{ slotId: 3, exerciseId: 45 }]);
+    expect((await freshRows()).map((r) => r.e)).toEqual([44]);
     expect(catalog.get(22)!.stress).toContain("shoulder");
     await repo.upsertProfile(OWNER, { limits: "shoulder" }, T0);
     expect(await start([{ slotId: 4, exerciseId: 22 }])).toEqual(usual);

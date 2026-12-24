@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createDb } from "../src/db/client";
 import { createRepo } from "../src/db/repo";
-import { MIN, createFlowBot } from "./flow-kit";
+import { createFlowBot } from "./flow-kit";
 import { OWNER, env } from "./helpers";
 
 const repo = createRepo(createDb(env.DB));

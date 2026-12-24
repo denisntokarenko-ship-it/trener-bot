@@ -115,7 +115,7 @@ why = "вимикач не вимикає збереженого рівня"
 match = "P7.3.7"
 
 [[mutant]]
-id = "M88"
+id = "M87"
 file = "src/bot/texts.ts"
 old = '''sameWeight ? " Беремо останню вагу." : ""'''
 new = '''sameWeight || !sameWeight ? " Беремо останню вагу." : ""'''
@@ -123,7 +123,7 @@ why = "текст каже «остання вага», коли вага інш
 match = "рівень off"
 
 [[mutant]]
-id = "M89"
+id = "M88"
 file = "src/bot/workout-flow.ts"
 test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.4.9"
 old = '''fresh !== null && pres.last.length === 0'''
