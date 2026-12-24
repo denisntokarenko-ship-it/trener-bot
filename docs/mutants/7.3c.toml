@@ -80,12 +80,12 @@ match = "P7.2.1"
 [[mutant]]
 id = "M48"
 file = "src/bot/novelty-flow.ts"
-test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.11"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t бюджет"
 old = '''    if (level === "off") return NOTHING;
 '''
 new = ''''''
-why = "підходи й картки без згоди"
-match = "P7.5.11"
+why = "без згоди бот однаково читає й рахує новизну (записів не дає ще й SQL)"
+match = "бюджет D1"
 
 [[mutant]]
 id = "M90"
@@ -146,7 +146,7 @@ match = "видалили"
 [[mutant]]
 id = "C1"
 file = "src/domain/novelty.ts"
-test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.6.1"
+test = "npx vitest run test/novelty.test.ts --reporter=dot -t P7.6.1"
 old = '''return low !== undefined && low <= before! && weights.at(-1) === low ?'''
 new = '''return low !== undefined ?'''
 why = "замінити опору, яка щойно побила рекорд"
