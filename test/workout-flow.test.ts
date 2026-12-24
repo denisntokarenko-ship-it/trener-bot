@@ -147,7 +147,7 @@ describe("P1.3 записати тренування", () => {
     expect(view().text).toContain("Присідання зі штангою");
     expect(view().text).toContain("Підхід 1/3 · ціль <b>20 кг × 6</b>");
     expect(view().text).toContain("Калібрування: підбери робочу вагу кнопкою ⚖️");
-    expect(view().buttons.map((b) => b.text)).toEqual(["✅ 6", "−1", "+1", "⚖️ Вага", "🔁 Замінити", "⏭ Пропустити", "💡 Техніка", "❓ Чому ця вправа?", "🎥 Відео"]);
+    expect(view().buttons.map((b) => b.text)).toEqual(["✅ 6", "−1", "+1", "⚖️ Вага", "🔁 Замінити", "⏭ Пропустити", "💡 Техніка", "❓ Чому ця вправа?", "🎥 Відео", "⋯ Ще"]);
   });
 
   it("P1.3.5 повний прохід дня A: рівно одне натискання на підхід + /trening + оцінка; рядки як очікувано", async () => {
@@ -658,7 +658,7 @@ describe("1b.3: назви тренувань (P3.2, P3.3)", () => {
 describe("Розминка (phase-1-flow.md, «Розминка»)", () => {
   const warmupButtons = () => view().buttons.filter((b) => (b.callback_data ?? "").startsWith("u:"));
 
-  it("W1 нове тренування: екран розминки перед першою вправою, дві кнопки ≤ 24 символи, у БД порожньо", async () => {
+  it("W1 нове тренування: екран розминки перед першою вправою, три кнопки ≤ 24 символи, у БД порожньо", async () => {
     await say("/trening");
     expect(view().method).toBe("sendMessage");
     const text = view().text;
@@ -666,7 +666,7 @@ describe("Розминка (phase-1-flow.md, «Розминка»)", () => {
     expect(text).toContain("Кардіо, 5–7 хв:</b> доріжка, велосипед або скакалка");
     expect(text).toContain("Суглоби, 2–3 хв:</b> кола плечима й тазом, 10 присідань без ваги, 10 ягідичних містків");
     expect(text).not.toContain("вправа 1/5");
-    expect(view().buttons.map((b) => b.text)).toEqual(["✅ Розминку зроблено", "⏭ Пропустити"]);
+    expect(view().buttons.map((b) => b.text)).toEqual(["✅ Розминку зроблено", "⏭ Пропустити", "⏱ Коротше, до 25 хв"]);
     for (const b of view().buttons) expect([...b.text].length).toBeLessThanOrEqual(24);
     expect(await setCount()).toBe(0);
     expect((await workoutRow())?.status).toBe("active");

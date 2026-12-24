@@ -322,7 +322,7 @@ describe("P7.10 коротке тренування", () => {
   }, 30_000);
 
   it("P7.3.7 вимкнено — нових кнопок немає, старі «неактуально», 0 змін", async () => {
-    bot.noveltyEnabled = undefined;
+    bot.noveltyEnabled = false;
     await bot.say("/trening");
     expect(rowsOf()).toHaveLength(1);
     expect(bot.view().text).not.toContain("Мало часу");

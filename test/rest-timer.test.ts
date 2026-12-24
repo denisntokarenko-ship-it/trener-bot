@@ -1331,7 +1331,7 @@ describe("нагадування — новий екран вправи замі
     expect(view().text).toContain("Тяга верхнього блока");
     await runInDurableObject(stub(OWNER), (i) => void ((i as unknown as { noveltyEnabled: boolean }).noveltyEnabled = true));
     await alarm();
-    await runInDurableObject(stub(OWNER), (i) => void ((i as unknown as { noveltyEnabled: boolean }).noveltyEnabled = false)); // об'єкт спільний для тестів
+    await runInDurableObject(stub(OWNER), (i) => void ((i as unknown as { noveltyEnabled: boolean }).noveltyEnabled = true)); // об'єкт спільний для тестів
     expect(sent[0]!.text.split("\n")[0]).toContain("Тяга верхнього блока");
     expect(sent[0]!.text).toContain("вправа 2/5");
     expect(deletedIds()).toEqual([9]);
@@ -1370,9 +1370,9 @@ describe("нагадування — новий екран вправи замі
       await alarm();
       return sent.at(-1)!.text;
     };
-    const byDefault = await runInDurableObject(stub(OWNER), (i) => (i as unknown as { noveltyEnabled: boolean }).noveltyEnabled);
-    expect(byDefault).toBe(false);
-    expect(await reminder(byDefault)).toContain("ціль <b>65 кг × 6</b>");
+    // Новий об'єкт: спільний OWNER міг лишитись із прапорцем іншого тесту.
+    expect(await runInDurableObject(stub(990_001), (i) => (i as unknown as { noveltyEnabled: boolean }).noveltyEnabled)).toBe(true);
+    expect(await reminder(false)).toContain("ціль <b>65 кг × 6</b>");
     expect(await reminder(true)).toContain("ціль <b>60 кг × 10</b>");
   });
 
