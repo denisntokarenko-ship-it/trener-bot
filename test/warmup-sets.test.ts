@@ -17,7 +17,7 @@ const item = (slug: string) => CATALOG.find((e) => e.slug === slug)!;
 const of = (slug: string) => ({ kind: item(slug).kind, equipment: item(slug).equipment, weightStepKg: item(slug).stepKg, minWeightKg: item(slug).minKg });
 const ramp = (slug: string, weightKg: number): string => rampSets(weightKg, of(slug)).map((s) => `${s.weightKg} × ${s.reps}`).join(", ");
 /** Рядок розігріву на екрані; немає — null. */
-const line = (): string | null => /<i>(Розігрів: [^<]*)<\/i>/.exec(bot.view().text)?.[1] ?? null;
+const line = (): string | null => /<i>(Розігрів, без запису: [^<]*)<\/i>/.exec(bot.view().text)?.[1] ?? null;
 const title = () => bot.view().text.split("\n")[1];
 
 beforeEach(async () => {
@@ -97,7 +97,7 @@ describe("P8.1 розігрів на екрані вправи", () => {
   it("P8.1.1 присідання 60 кг: рядок під поясненнями перед першим підходом; після ✅ його немає", async () => {
     await startWeight("barbell-squat", 60);
     await open("A");
-    expect(bot.view().text).toBe("🏋️ <i>Все тіло A · вправа 1/5</i>\n<b>Присідання зі штангою</b>\nПідхід 1/3 · ціль <b>60 кг × 6</b>\n<i>Калібрування: підбери робочу вагу кнопкою ⚖️ — таку, щоб лишалось 1–2 повтори в запасі</i>\n<i>Розігрів: 30 кг × 8, 45 кг × 4</i>");
+    expect(bot.view().text).toBe("🏋️ <i>Все тіло A · вправа 1/5</i>\n<b>Присідання зі штангою</b>\nПідхід 1/3 · ціль <b>60 кг × 6</b>\n<i>Калібрування: підбери робочу вагу кнопкою ⚖️ — таку, щоб лишалось 1–2 повтори в запасі</i>\n<i>Розігрів, без запису: 30 кг × 8, 45 кг × 4</i>");
     await bot.press("✅");
     expect(line()).toBeNull();
     expect(bot.view().text).toContain("Підхід 2/3");
@@ -110,7 +110,7 @@ describe("P8.1 розігрів на екрані вправи", () => {
     await open("A");
     await bot.press("⚖️");
     await bot.say("100");
-    expect(line()).toBe("Розігрів: 50 кг × 8, 75 кг × 4");
+    expect(line()).toBe("Розігрів, без запису: 50 кг × 8, 75 кг × 4");
     await bot.press("⚖️");
     await bot.say("25");
     expect(line()).toBeNull();
@@ -124,7 +124,7 @@ describe("P8.1 розігрів на екрані вправи", () => {
     await bot.press("🔁");
     await bot.press("Гоблет-присідання");
     expect(title()).toBe("<b>Гоблет-присідання</b>");
-    expect(line()).toBe("Розігрів: 10 кг × 8, 14 кг × 4 (на гантель)");
+    expect(line()).toBe("Розігрів, без запису: 10 кг × 8, 14 кг × 4 (на гантель)");
   });
 
   it("P8.1.3 ізоляція й легка вага — екран такий самий, як без розігріву", async () => {
@@ -138,7 +138,7 @@ describe("P8.1 розігрів на екрані вправи", () => {
   it("P8.1.4 друга базова на ноги — без рядка (і з пам'яті, і з БД); інша група — з рядком", async () => {
     for (const [slug, kg] of [["barbell-romanian-deadlift", 60], ["leg-press", 100], ["seated-cable-row", 40]] as const) await startWeight(slug, kg);
     await open("B");
-    expect(line()).toBe("Розігрів: 30 кг × 8, 45 кг × 4");
+    expect(line()).toBe("Розігрів, без запису: 30 кг × 8, 45 кг × 4");
     for (let i = 0; i < 3; i++) await bot.press("✅");
     expect(title()).toBe("<b>Жим ногами</b>");
     expect(line()).toBeNull();
@@ -147,7 +147,7 @@ describe("P8.1 розігрів на екрані вправи", () => {
     expect(line()).toBeNull();
     for (let i = 0; i < 3; i++) await bot.press("✅");
     expect(title()).toBe("<b>Тяга горизонтального блока</b>");
-    expect(line()).toBe("Розігрів: 20 кг × 8, 30 кг × 4");
+    expect(line()).toBe("Розігрів, без запису: 20 кг × 8, 30 кг × 4");
   });
 
   it("P8.1.4 базова на один підхід розігріває вже на наступному екрані, ще до перезавантаження", async () => {
@@ -174,7 +174,7 @@ describe("P8.1 розігрів на екрані вправи", () => {
     await open("B");
     await bot.press("⏭");
     expect(title()).toBe("<b>Жим ногами</b>");
-    expect(line()).toBe("Розігрів: 50 кг × 8, 75 кг × 4");
+    expect(line()).toBe("Розігрів, без запису: 50 кг × 8, 75 кг × 4");
   });
 
   it("P8.1.4 ізоляція тієї самої групи не рахується, базова з вагою тіла — рахується", async () => {
@@ -183,9 +183,9 @@ describe("P8.1 розігрів на екрані вправи", () => {
     await open("B");
     for (let i = 0; i < 3; i++) await bot.press("✅");
     expect(title()).toBe("<b>Жим ногами</b>");
-    expect(line()).toBe("Розігрів: 50 кг × 8, 75 кг × 4");
+    expect(line()).toBe("Розігрів, без запису: 50 кг × 8, 75 кг × 4");
     await bot.say("/trening");
-    expect(line()).toBe("Розігрів: 50 кг × 8, 75 кг × 4");
+    expect(line()).toBe("Розігрів, без запису: 50 кг × 8, 75 кг × 4");
 
     await bot.fresh();
     await put(1, "dips");
@@ -200,6 +200,6 @@ describe("P8.1 розігрів на екрані вправи", () => {
     await put(1, "dumbbell-row");
     await startWeight("dumbbell-row", 20);
     await open("A");
-    expect(line()).toBe("Розігрів: 10 кг × 8, 14 кг × 4 (на гантель, на кожну руку)");
+    expect(line()).toBe("Розігрів, без запису: 10 кг × 8, 14 кг × 4 (на гантель, на кожну руку)");
   });
 });

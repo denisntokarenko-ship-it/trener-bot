@@ -81,6 +81,11 @@
 | 7.3e | Виклик дня | Sonnet 5.6 | high | phase-7/03e-challenge | ✅ | ✅ |
 | 7.4 | Реліз Фази 7 у прод | Opus 5.6 | xhigh | phase-7/04-prod-release | ✅ | ✅ |
 | R-7 | Рев'ю Фази 7 | Opus 5.6 | xhigh | review/phase-7 | ✅ | — |
+| 8.1 | Розігрів перед важкою вправою: рядок-підказка (без міграцій) | Sonnet 5.6 | high | phase-8/01-warmup-sets | ✅ | ✅ |
+| 8.2 | Специфікація «Болить» | Opus 5.6 | xhigh | phase-8/02-pain-spec | ✅ | ✅ |
+| 8.2a | «Болить»: екрани в залі, стоп, `pain_events` | Opus 5.6 | xhigh | phase-8/02a-pain-stop | ⬜ | ⬜ |
+| 8.2b | «Болить»: памʼять на наступний раз, картка заміни | Sonnet 5.6 | xhigh | phase-8/02b-pain-memory | ⬜ | ⬜ |
+| 8.2c | «Болить»: картка обмеження, борг [Z] | Sonnet 5.6 | high | phase-8/02c-pain-limits | ⬜ | ⬜ |
 
 ## Борг
 

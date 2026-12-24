@@ -293,10 +293,10 @@ function whyText(why: Why, sameWeight: boolean): string {
   }
 }
 
-/** «Розігрів: 30 кг × 8, 45 кг × 4»; одиниці вправи — у дужках наприкінці (phase-8-warmup.md). */
+/** «Розігрів, без запису: 30 кг × 8, 45 кг × 4»; одиниці вправи — у дужках наприкінці (phase-8-warmup.md). */
 export function rampLine(sets: readonly RampSet[], u: ExerciseUnits): string {
   const notes = [...(u.dumbbell ? ["на гантель"] : []), ...(u.side ? [`на кожну ${u.side}`] : [])];
-  return `Розігрів: ${sets.map((s) => `${fmtKg(s.weightKg)} кг × ${s.reps}`).join(", ")}${notes.length ? ` (${notes.join(", ")})` : ""}`;
+  return `Розігрів, без запису: ${sets.map((s) => `${fmtKg(s.weightKg)} кг × ${s.reps}`).join(", ")}${notes.length ? ` (${notes.join(", ")})` : ""}`;
 }
 
 export function screenText(m: ScreenTextModel): string {
