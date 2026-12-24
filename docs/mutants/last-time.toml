@@ -5,8 +5,8 @@ timeout = 180
 [[mutant]]
 id = "L1"
 file = "src/bot/texts.ts"
-old = '''m.setNo === 1 ? reasonLine(m, bodyweight) : null'''
-new = '''reasonLine(m, bodyweight)'''
+old = '''m.setNo === 1 ? reasonLine(m, bodyweight, u) : null'''
+new = '''reasonLine(m, bodyweight, u)'''
 why = "причина висить на кожному підході"
 match = "підхід 1"
 
@@ -37,8 +37,8 @@ match = "пропущений"
 [[mutant]]
 id = "L5"
 file = "src/bot/texts.ts"
-old = '''return same ? weight + cap(m.reason.reps > best'''
-new = '''return true ? weight + cap(m.reason.reps > best'''
+old = '''      if (!same) return null;'''
+new = ''''''
 why = "«вага та сама», хоча вона інша"
 match = "не та сама"
 
@@ -57,3 +57,59 @@ old = '''sessions.at(-1)?.sets'''
 new = '''sessions.at(0)?.sets'''
 why = "показано найдавнішу сесію"
 match = "останню"
+
+[[mutant]]
+id = "L8"
+file = "src/bot/texts.ts"
+old = '''if (m.weightKg < prev.weightKg) return'''
+new = '''if (m.weightKg <= prev.weightKg) return'''
+why = "«легше», коли легше не стає"
+match = "найменшій"
+
+[[mutant]]
+id = "L9"
+file = "src/bot/texts.ts"
+old = '''m.last.filter((s) => s.weightKg === prev.weightKg).map'''
+new = '''m.last.map'''
+why = "повтори іншої ваги"
+match = "останньої ваги"
+
+[[mutant]]
+id = "L10"
+file = "src/bot/texts.ts"
+old = '''const prev = m.last.at(-1);'''
+new = '''const prev = m.last.at(0);'''
+why = "порівняння з першою вагою"
+match = "з першою"
+
+[[mutant]]
+id = "L11"
+file = "src/bot/texts.ts"
+old = '''return same ? weight + cap("минулого разу'''
+new = '''return true ? weight + cap("минулого разу'''
+why = "hold на іншій вазі"
+match = "hold на іншій"
+
+[[mutant]]
+id = "L12"
+file = "src/bot/texts.ts"
+old = '''lastTimeLine(m.last, bodyweight)}'''
+new = '''lastTimeLine(m.last, false)}'''
+why = "«0 × 7» для власної ваги"
+match = "вага тіла: лише"
+
+[[mutant]]
+id = "L13"
+file = "src/bot/texts.ts"
+old = '''reasonLine(m, bodyweight, u) : null'''
+new = '''reasonLine(m, false, u) : null'''
+why = "«Вага та сама» для власної ваги"
+match = "вага тіла: лише"
+
+[[mutant]]
+id = "L14"
+file = "src/bot/texts.ts"
+old = '''return target > Math.min(...atWeight) ?'''
+new = '''return true ?'''
+why = "«до 14», коли вже 14 і 16"
+match = "вже на цілі"

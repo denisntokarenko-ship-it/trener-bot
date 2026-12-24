@@ -22,8 +22,8 @@ describe("рядок «Минулого разу»", () => {
 
 describe("причина ваги", () => {
   type Kind = "increase" | "reps" | "hold" | "deload" | "calibration" | "return";
-  const why = (last: { weightKg: number; reps: number }[], weightKg: number, kind: Kind | null, reps = 8, bodyweight = false) =>
-    reasonLine({ last, weightKg, reason: kind && { kind, reps } }, bodyweight);
+  const why = (last: { weightKg: number; reps: number }[], weightKg: number, kind: Kind | null, reps = 8, bodyweight = false, dumbbell = false) =>
+    reasonLine({ last, weightKg, reason: kind && { kind, reps } }, bodyweight, { dumbbell, side: null });
   it.each<[string, string | null, string | null]>([
     ["increase", why(s(60, 10, 10, 10), 65, "increase", 6), "Вага +5 кг: минулого разу вийшли всі повтори"],
     ["дробовий крок", why(s(10, 10), 11.25, "increase", 6), "Вага +1,25 кг: минулого разу вийшли всі повтори"],
@@ -31,6 +31,14 @@ describe("причина ваги", () => {
     ["reps, стелю взято не всюди", why(s(60, 10, 10, 9), 60, "reps", 10), "Вага та сама: тягнемо всі підходи до 10"],
     ["hold", why(s(60, 10, 10, 10), 60, "hold", 10), "Вага та сама: минулого разу було на межі"],
     ["deload", why(s(60, 5, 5, 5), 50, "deload", 6), "Трохи легше, щоб рушити далі"],
+    ["deload на найменшій вазі: легше не стає", why(s(20, 5, 5, 5), 20, "deload", 8), "Вага та сама: спершу всі підходи по 8"],
+    ["deload власної ваги", why(s(0, 5, 5, 5), 0, "deload", 8, true), "Спершу всі підходи по 8"],
+    ["deload після ваги, нижчої за найменшу", why([...s(2, 9), ...s(0, 9)], 2, "deload", 8), null],
+    ["гантель: крок на одну", why(s(10, 12), 12, "increase", 8, false, true), "Вага +2 кг на гантель: минулого разу вийшли всі повтори"],
+    ["усі підходи вже на цілі — мовчимо", why(s(25, 14, 16), 25, "reps", 14), null],
+    ["рахуємо підходи лише останньої ваги", why([...s(15, 12), ...s(10, 7, 7)], 10, "reps", 8), "Вага та сама: додаємо повтори"],
+    ["порівнюємо з останньою вагою, а не з першою", why([...s(15, 5), ...s(10, 7)], 15, "reps", 8), null],
+    ["hold на іншій вазі", why(s(62, 10), 60, "hold", 10), null],
     ["вага тіла: повтори", why(s(0, 7, 7), 0, "reps", 8, true), "Додаємо повтори"],
     ["вага тіла: стеля", why(s(0, 12, 12), 0, "increase", 12, true), null],
     ["вага не та сама — не кажемо «та сама»", why(s(62, 7), 60, "reps", 8), null],
@@ -112,6 +120,14 @@ describe("екран /trening", () => {
     expect(await open()).toContain("Минулого разу: 60 × 7, 7, 7</i>\n<i>Вага та сама: додаємо повтори</i>");
     await press("−1");
     expect(String(screen().payload.text)).toContain("Вага та сама: додаємо повтори");
+  });
+
+  it("вага тіла: лише повтори, слів про вагу немає", async () => {
+    await env.DB.prepare("UPDATE exercises SET equipment = 'bodyweight', weight_step_kg = 0, min_weight_kg = 0 WHERE id = ?").bind(day.slots[0]!.exercise.id).run();
+    await past([7, 7, 7], 0);
+    const text = await open();
+    expect(text).toContain("<i>Минулого разу: 7, 7, 7 повт.</i>\n<i>Додаємо повтори</i>");
+    expect(text).not.toContain("Вага");
   });
 
   it("пропущений підхід у рядок не потрапляє", async () => {

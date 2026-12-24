@@ -224,22 +224,27 @@ export function lastTimeLine(last: ScreenTextModel["last"], bodyweight: boolean)
  * Коротка причина призначення — лише коли вона точно правдива за показаними числами. Калібрування й повернення після
  * перерви мають власні рядки; слова «невдача» немає навмисно.
  */
-export function reasonLine(m: Pick<ScreenTextModel, "last" | "reason" | "weightKg">, bodyweight: boolean): string | null {
+export function reasonLine(m: Pick<ScreenTextModel, "last" | "reason" | "weightKg">, bodyweight: boolean, u: ExerciseUnits = NO_UNITS): string | null {
   const prev = m.last.at(-1);
   if (!prev || !m.reason) return null;
   const same = m.weightKg === prev.weightKg;
-  const best = Math.max(...m.last.filter((s) => s.weightKg === prev.weightKg).map((s) => s.reps));
+  const atWeight = m.last.filter((s) => s.weightKg === prev.weightKg).map((s) => s.reps);
+  const target = m.reason.reps;
   const weight = bodyweight ? "" : "Вага та сама: ";
   const cap = (t: string): string => (bodyweight ? t.charAt(0).toUpperCase() + t.slice(1) : t);
   switch (m.reason.kind) {
     case "increase":
-      return m.weightKg > prev.weightKg ? `Вага +${fmtKg(Math.round((m.weightKg - prev.weightKg) * 1000) / 1000)} кг: минулого разу вийшли всі повтори` : null;
+      return m.weightKg > prev.weightKg ? `Вага +${fmtKg(Math.round((m.weightKg - prev.weightKg) * 1000) / 1000)} ${kgUnit(u)}: минулого разу вийшли всі повтори` : null;
     case "reps":
-      return same ? weight + cap(m.reason.reps > best ? "додаємо повтори" : `тягнемо всі підходи до ${m.reason.reps}`) : null;
+      if (!same) return null;
+      if (target > Math.max(...atWeight)) return weight + cap("додаємо повтори");
+      return target > Math.min(...atWeight) ? weight + cap(`тягнемо всі підходи до ${target}`) : null;
     case "hold":
       return same ? weight + cap("минулого разу було на межі") : null;
     case "deload":
-      return "Трохи легше, щоб рушити далі";
+      // Вага вже мінімальна або власна: легше нікуди, тож слова «легше» немає.
+      if (m.weightKg < prev.weightKg) return "Трохи легше, щоб рушити далі";
+      return same ? weight + cap(`спершу всі підходи по ${target}`) : null;
     default:
       return null;
   }
@@ -258,7 +263,7 @@ export function screenText(m: ScreenTextModel): string {
   }
   const bodyweight = isBodyweight(m.exercise);
   if (m.last.length > 0) lines.push(`<i>${lastTimeLine(m.last, bodyweight)}</i>`);
-  const why = m.setNo === 1 ? reasonLine(m, bodyweight) : null;
+  const why = m.setNo === 1 ? reasonLine(m, bodyweight, u) : null;
   if (why) lines.push(`<i>${why}</i>`);
   if (m.easedFrom && m.setNo === 1) lines.push(`<i>${returnLine(m.easedFrom, isBodyweight(m.exercise), u)}</i>`);
   for (const s of m.done) {
