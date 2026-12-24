@@ -180,9 +180,21 @@ describe("P7.8 виклик дня", () => {
       { code: "calf", status: "offered", value: null },
       { code: "plank", status: "done", value: 30 },
     ]);
+    const edits = () => bot.tg.calls.filter((c) => c.method === "editMessageReplyMarkup");
+    const before = edits().length;
     await bot.tap(`z:c:${id}:10`);
-    expect(bot.answer()).toBe("Вже вибрано");
+    expect(bot.answer()).toBe("Це вже неактуально");
+    expect(edits()).toHaveLength(before + 1);
+    expect(edits().at(-1)!.payload.reply_markup).toBeUndefined(); // кнопки прибрано
     expect((await rows())[0]).toEqual({ code: "pushup", status: "skipped", value: null });
+  });
+
+  it("«Трохи» → «Більше» відкритий виклик не гасить", async () => {
+    await series(0, 3);
+    await repo.setNovelty(OWNER, "more", bot.now);
+    expect(await rows()).toEqual([{ code: "pushup", status: "offered", value: null }]);
+    await bot.press("15");
+    expect(await rows()).toEqual([{ code: "pushup", status: "done", value: 15 }]);
   });
 
   it("P7.8.3 [⏭] — skipped; програма, наступний день і лічильник блоку ті самі", async () => {
@@ -214,7 +226,8 @@ describe("P7.8 виклик дня", () => {
     expect(after).toHaveLength(1);
     expect([10, null]).toContain(after[0]!.value);
     await bot.tap(`z:c:${id}:20`);
-    expect(bot.answer()).toBe("Вже вибрано");
+    // Є результат — «Вже вибрано»; виграв пропуск — «неактуально».
+    expect(bot.answer()).toBe(after[0]!.value === null ? "Це вже неактуально" : "Вже вибрано");
     expect(await rows()).toEqual(after);
   });
 

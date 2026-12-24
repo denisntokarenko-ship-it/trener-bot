@@ -76,7 +76,7 @@ describe("P7.3 згода", () => {
       [{ text: "Без змін", callback_data: "z:l:off" }],
     ]);
     expect(String(card.payload.text)).toBe(
-      "🆕 <b>Додати трохи новизни?</b>\nБазові без твоєї згоди не міняю. Допоміжні інколи будуть іншими:\n<b>Трохи</b> - час від часу одна, ростимуть трохи повільніше.\n<b>Більше</b> - одна на кожному тренуванні, ростимуть помітно повільніше.\nПідходи базових бот підлаштує сам.\n<i>Обмеження з анкети враховую: /profil</i>",
+      "🆕 <b>Додати трохи новизни?</b>\nБазові без твоєї згоди не міняю. Допоміжні інколи будуть іншими:\n<b>Трохи</b> - час від часу одна, ростимуть трохи повільніше.\n<b>Більше</b> - одна майже на кожному тренуванні, ростимуть помітно повільніше.\nПідходи базових бот підлаштує сам.\n<i>Обмеження з анкети враховую: /profil</i>",
     );
     for (let i = 0; i < 2; i++) await doneWorkout();
     expect(offers()).toHaveLength(1);
@@ -177,13 +177,14 @@ describe("P7.3 згода", () => {
     await bot.press("Більше");
     expect(bot.answer()).toBe("Збережено");
     expect(bot.view().text).toContain("<b>Новизна: Більше</b>");
+    expect(bot.view().text).toContain("<b>Більше</b> - одна інша майже на кожному тренуванні.");
     expect((await user()).novelty).toBe("more");
     await bot.press("Назад");
     expect(bot.view().text).toContain("🆕 Новизна: Більше");
     await bot.say("/trening");
     expect(await freshRows()).toEqual([]);
     await bot.say("/prohrama");
-    expect(bot.view().text).toContain("🆕 На кожному тренуванні одна допоміжна вправа буде іншою");
+    expect(bot.view().text).toContain("🆕 Майже на кожному тренуванні одна допоміжна вправа буде іншою");
     await repo.setNovelty(OWNER, "some", T0);
     await bot.say("/prohrama");
     expect(bot.view().text).toContain("🆕 Час від часу одна допоміжна вправа буде іншою");

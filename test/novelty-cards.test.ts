@@ -296,6 +296,16 @@ describe("P7.5 оновлення блоку", () => {
     expect(await all("SELECT SUM(fresh) AS f FROM workout_slots WHERE workout_id = (SELECT MAX(id) FROM workouts)")).toEqual([{ f: 0 }]);
   });
 
+  it("«Трохи» → «Більше» відкриту картку не гасить: та сама кнопка діє", async () => {
+    await series(12);
+    const a = bot.dataOf("Взяти А");
+    await bot.tap("s:n:more");
+    expect(await offers()).toEqual([{ kind: "block", status: "pending" }]);
+    await bot.tap(a);
+    expect(await offers()).toEqual([{ kind: "block", status: "a" }]);
+    expect((await exercises())[2]).not.toBe(3);
+  });
+
   it.each(["off", null] as const)("P7.5.11, P7.6.6, P7.7.7 рівень %s: 24 тренування, застій, ріст і п'ятірки — ні карток, ні змін", async (level) => {
     await run("UPDATE users SET novelty = ?, novelty_offered_at = 1", level);
     const before = await program();
