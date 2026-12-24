@@ -227,7 +227,7 @@ match = "у свіжому слоті"
 
 [[mutant]]
 id = "B4"
-file = "src/domain/guide-role.ts"
+file = "src/domain/units.ts"
 test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t лапках"
 old = '''name.startsWith("«") ? name : '''
 new = ''''''
