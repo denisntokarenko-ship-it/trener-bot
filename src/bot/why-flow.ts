@@ -5,6 +5,7 @@ import type { Exercise, ProgramDay, Repo, WorkoutDay, WorkoutSetRow } from "../d
 import { guideFor } from "../domain/exercise-guide";
 import { whyFor } from "../domain/exercise-why";
 import { roleLine, type RoleDay, type RoleSwap } from "../domain/guide-role";
+import { slotOrder } from "../domain/rest";
 import { unitsOf } from "../domain/units";
 import { GUIDE_CLOSE_CB, guideKeyboard, guideText } from "./guide-view";
 import { position } from "./position";
@@ -36,7 +37,9 @@ export function createWhyFlow(repo: Repo) {
   async function swapToday(userId: number, e: Exercise, today: WorkoutDay, sets: readonly WorkoutSetRow[]): Promise<RoleSwap | null> {
     const facts = (index: number, done: boolean): RoleSwap => {
       const s = today.slots[index]!;
-      return { nameUk: s.base.nameUk, position: index + 1, slotCount: today.slots.length, sets: s.sets, repMin: s.repMin, repMax: s.repMax, done };
+      // Той самий номер, що й на екрані вправи: порядок і кількість сьогоднішні.
+      const order = slotOrder(today.slots, s.id);
+      return { nameUk: s.base.nameUk, position: order.index + 1, slotCount: order.count, sets: s.sets, repMin: s.repMin, repMax: s.repMax, done };
     };
     const row = sets.find((s) => s.exerciseId === e.id);
     const made = row ? today.slots.findIndex((s) => s.id === row.programExerciseId) : -1;

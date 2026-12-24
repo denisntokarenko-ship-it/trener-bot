@@ -77,6 +77,8 @@ export interface WorkoutDaySlot extends Slot {
   base: Exercise;
   /** Вправу слота на це тренування заступила свіжа; лишається true, і коли людина повернула звичну. */
   fresh: boolean;
+  /** Підходів за програмою на старті; `sets` менше — слот скорочено на сьогодні («Коротше»). */
+  planSets: number;
 }
 export interface WorkoutDay extends ProgramDay {
   slots: WorkoutDaySlot[];
@@ -614,6 +616,14 @@ const FREEZE_SLOT = (extra: string): string =>
    SELECT s.workout_id, pe.id, pe.position, MIN(s.exercise_id), pe.sets, pe.sets
    FROM workout_sets s JOIN program_exercises pe ON pe.id = s.program_exercise_id
    WHERE pe.id = ? AND ${extra} GROUP BY s.workout_id ON CONFLICT DO NOTHING`;
+/** Знімок відкритого тренування `?1` людини `?2`, якого ще немає (почате до появи знімків): перед зміною порядку чи підходів. */
+const SNAPSHOT_ACTIVE = `INSERT INTO workout_slots (workout_id, program_exercise_id, position, exercise_id, sets, plan_sets)
+  SELECT w.id, pe.id, pe.position, pe.exercise_id, pe.sets, pe.sets
+  FROM workouts w JOIN program_exercises pe ON pe.program_day_id = w.program_day_id
+  WHERE w.id = ?1 AND w.user_id = ?2 AND w.status = 'active' ON CONFLICT DO NOTHING`;
+/** `workout_slots` відкритого тренування `?1` людини `?2`. */
+const OWN_ACTIVE = "workout_id = (SELECT w.id FROM workouts w WHERE w.id = ?1 AND w.user_id = ?2 AND w.status = 'active')";
+const DROP_AWAIT = "UPDATE workouts SET await_input = NULL WHERE id = ?1 AND user_id = ?2 AND status = 'active'";
 const ACCEPTED_UNAPPLIED = "EXISTS (SELECT 1 FROM ai_proposals p WHERE p.id = ? AND p.user_id = ? AND p.status = 'accepted' AND p.applied_at IS NULL)";
 
 export function createRepo(db: Db) {
@@ -767,6 +777,7 @@ export function createRepo(db: Db) {
           slot: programExercises,
           position,
           sets: sql<number>`COALESCE(${workoutSlots.sets}, ${programExercises.sets})`,
+          planSets: sql<number>`COALESCE(${workoutSlots.planSets}, ${programExercises.sets})`,
           fresh: workoutSlots.fresh,
           exercise: exercises,
           base,
@@ -782,8 +793,8 @@ export function createRepo(db: Db) {
         .all();
       const day = rows[0]?.day;
       if (!day) return null;
-      const slots = rows.flatMap(({ slot, position, sets, fresh, exercise, base }) =>
-        slot && exercise && base ? [{ id: slot.id, position, sets, repMin: slot.repMin, repMax: slot.repMax, exercise: toExercise(exercise), base: toExercise(base), fresh: fresh === 1 }] : [],
+      const slots = rows.flatMap(({ slot, position, sets, planSets, fresh, exercise, base }) =>
+        slot && exercise && base ? [{ id: slot.id, position, sets, repMin: slot.repMin, repMax: slot.repMax, exercise: toExercise(exercise), base: toExercise(base), fresh: fresh === 1, planSets }] : [],
       );
       return { ...day, slots };
     },
@@ -1267,6 +1278,61 @@ export function createRepo(db: Db) {
         ON CONFLICT (workout_id, exercise_id, set_no) DO UPDATE SET weight_kg = excluded.weight_kg, reps = excluded.reps, prescribed_weight_kg = excluded.prescribed_weight_kg, prescribed_reps = excluded.prescribed_reps, skipped = excluded.skipped
           WHERE workout_sets.program_exercise_id = excluded.program_exercise_id`);
       return res.meta.changes === 1;
+    },
+
+    /**
+     * «Зробити пізніше»: слот стає останнім на сьогодні. `position` — та, яку прочитав потік: друге натискання вже бачить
+     * іншу, а слот із записаним підходом не відкладається. Очікування ваги знімається: вона була б для іншої вправи.
+     */
+    async postponeSlot(userId: number, workoutId: number, slotId: number, position: number): Promise<boolean> {
+      const d1 = db.$client;
+      const res = await d1.batch([
+        d1.prepare(SNAPSHOT_ACTIVE).bind(workoutId, userId),
+        d1
+          .prepare(
+            `UPDATE workout_slots SET position = (SELECT MAX(o.position) + 1 FROM workout_slots o WHERE o.workout_id = ?1)
+             WHERE ${OWN_ACTIVE} AND program_exercise_id = ?3 AND position = ?4
+               AND NOT EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = ?1 AND s.program_exercise_id = ?3)`,
+          )
+          .bind(workoutId, userId, slotId, position),
+        d1.prepare(DROP_AWAIT).bind(workoutId, userId),
+      ]);
+      return res[1]!.meta.changes === 1;
+    },
+
+    /**
+     * «Коротше»: підходи слотів на сьогодні (не більше, ніж у програмі), свіжі вправи — назад до звичних. Лише доки в
+     * тренуванні немає жодного підходу; усі слоти разом або жоден.
+     */
+    async shortenWorkout(userId: number, workoutId: number, sets: ReadonlyMap<number, number>): Promise<boolean> {
+      if (sets.size === 0) return false;
+      const d1 = db.$client;
+      const res = await d1.batch([
+        d1.prepare(SNAPSHOT_ACTIVE).bind(workoutId, userId),
+        ...[...sets].map(([slotId, n]) =>
+          d1
+            .prepare(
+              `UPDATE workout_slots SET sets = MIN(?4, plan_sets), fresh = 0,
+                 exercise_id = (SELECT pe.exercise_id FROM program_exercises pe WHERE pe.id = ?3)
+               WHERE ${OWN_ACTIVE} AND program_exercise_id = ?3 AND NOT EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = ?1)`,
+            )
+            .bind(workoutId, userId, slotId, n),
+        ),
+        d1.prepare(DROP_AWAIT).bind(workoutId, userId),
+      ]);
+      return res.slice(1, -1).every((r) => r.meta.changes === 1);
+    },
+
+    /** Слоти, скорочені в попередньому тренуванні того самого дня (лише такому, де людина справді тренувалась). */
+    async getLastCutSlots(userId: number, workoutId: number): Promise<Set<number>> {
+      const rows = await db.all<{ id: number }>(sql`
+        SELECT sl.program_exercise_id AS id FROM workout_slots sl
+        WHERE sl.sets < sl.plan_sets AND sl.workout_id = (
+          SELECT p.id FROM workouts w JOIN workouts p ON p.program_day_id = w.program_day_id AND p.user_id = w.user_id
+          WHERE w.id = ${workoutId} AND w.user_id = ${userId} AND p.status IN ('done', 'abandoned')
+            AND EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = p.id AND s.skipped = 0)
+          ORDER BY p.started_at DESC, p.id DESC LIMIT 1)`);
+      return new Set(rows.map((r) => r.id));
     },
 
     /** active (або `UNRATED` — забута оцінка) → done з оцінкою 1–5; await_input обнуляється. Повторна оцінка, чуже чи інше закрите — false без змін. */

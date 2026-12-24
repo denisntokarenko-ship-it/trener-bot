@@ -7,7 +7,7 @@ import { pickFresh, referenceExercises, type Novelty } from "../src/domain/novel
 import { buildPlan, fitsProfile, type Limit, type PlanProfile } from "../src/domain/plan";
 import { createWorkoutFlow } from "../src/bot/workout-flow";
 import { prescribeSlot } from "../src/bot/prescribe";
-import { DAY, MIN, T0, createFlowBot } from "./flow-kit";
+import { DAY, MIN, T0, createFlowBot, withoutControls } from "./flow-kit";
 import { OWNER, env, outgoingProblems } from "./helpers";
 import { AB, catalog, planCatalog } from "./novelty-kit";
 
@@ -120,8 +120,8 @@ describe("P7.3 згода", () => {
     bot.noveltyEnabled = false;
     const before = await bot.play();
     bot.noveltyEnabled = true;
-    expect(await bot.play()).toEqual(before);
-    expect(await bot.play(undefined, () => repo.setNovelty(OWNER, "off", T0))).toEqual(before);
+    expect(withoutControls(await bot.play())).toEqual(before);
+    expect(withoutControls(await bot.play(undefined, () => repo.setNovelty(OWNER, "off", T0)))).toEqual(before);
   }, 30_000);
 
   it("P7.3.7 вимкнено і збережений some — усе як до 7.3b, старі кнопки «неактуально», 0 записів", async () => {

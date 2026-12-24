@@ -23,6 +23,7 @@ const OUTSIDER = 333; // не в ALLOWED_TELEGRAM_IDS ("111, 222")
 const TOKEN = "123:test-token";
 
 let nowMs = Date.now();
+let noveltyEnabled: boolean | undefined;
 let tg = fakeTelegram();
 let updateId = 1;
 /** Порт, яким користується бот: шпигун поверх справжнього DO (лічильник і порядок викликів). */
@@ -76,7 +77,7 @@ let warnSpy: MockInstance<typeof console.warn>;
 
 // --- Бот ---
 async function send(update: Update): Promise<void> {
-  const handler = telegramHandler(env, { fetch: tg.fetch, botInfo, now: () => nowMs, restTimer: useDefaultPort ? undefined : port });
+  const handler = telegramHandler(env, { fetch: tg.fetch, botInfo, now: () => nowMs, restTimer: useDefaultPort ? undefined : port, noveltyEnabled });
   await handleRequest(webhookRequest(update), env, handler);
 }
 const say = (text: string, from = OWNER) => send(textUpdate(updateId++, from, text));
@@ -140,6 +141,7 @@ beforeEach(async () => {
   nowMs = Date.now();
   updateId = 1;
   useDefaultPort = false;
+  noveltyEnabled = undefined;
   portCalls = [];
   screenCalls = [];
   port = {
@@ -1317,6 +1319,23 @@ describe("нагадування — новий екран вправи замі
     await tap("s:r:0");
     expect(await runDurableObjectAlarm(stub(OWNER))).toBe(false);
     expect(doCalls).toEqual([]);
+  });
+
+  it("P7.9.4, Г17 вправу відклали під час відпочинку — нагадування про нову поточну, ✅ з нього записується", async () => {
+    noveltyEnabled = true;
+    await say("/trening");
+    await press("⏭ Пропустити"); // розминка
+    for (let i = 0; i < 3; i++) await press("✅"); // присідання зроблено, йде відпочинок між вправами
+    await press("⋯ Ще");
+    await press("⏳");
+    expect(view().text).toContain("Тяга верхнього блока");
+    await runInDurableObject(stub(OWNER), (i) => void ((i as unknown as { noveltyEnabled: boolean }).noveltyEnabled = true));
+    await alarm();
+    await runInDurableObject(stub(OWNER), (i) => void ((i as unknown as { noveltyEnabled: boolean }).noveltyEnabled = false)); // об'єкт спільний для тестів
+    expect(sent[0]!.text.split("\n")[0]).toContain("Тяга верхнього блока");
+    expect(sent[0]!.text).toContain("вправа 2/5");
+    await tap(buttonsOf(sent[0]!).find((b) => b.text.startsWith("✅"))!.callback_data, OWNER, 1);
+    expect((await env.DB.prepare("SELECT program_exercise_id AS p, set_no AS n FROM workout_sets ORDER BY id DESC").first())).toEqual({ p: 3, n: 1 });
   });
 
   it("слоти, прибрані на сьогодні, не входять у номер вправи й у нагадуванні", async () => {

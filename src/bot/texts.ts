@@ -140,6 +140,8 @@ export const ANSWER = {
   finished: "Тренування вже завершене. /trening — нове",
   ratedAlready: "Оцінку вже записано",
   recorded: "Записано",
+  postponed: "Гаразд, повернемось до неї пізніше",
+  started: "Тренування вже йде",
 } as const;
 
 // --- Кнопки (одна емодзі на кнопці, ≤ 24 символи) ---
@@ -172,6 +174,9 @@ export const BTN = {
   cancel: "↩️ Скасувати",
   backToSet: "↩️ Назад",
   warmupDone: "✅ Розминку зроблено",
+  more: "⋯ Ще",
+  later: "⏳ Зробити пізніше",
+  shorter: "⏱ Коротше, до 25 хв",
 } as const;
 
 // --- Тренування: екран вправи ---
@@ -342,7 +347,7 @@ export const GUIDE_STOP =
 
 // --- Тренування: екран розминки (перед першою вправою нового тренування) ---
 
-export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse): string {
+export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse, canShorten = false): string {
   const cardio = home
     ? "швидка ходьба або стрибки на місці"
     : "доріжка, велосипед або скакалка";
@@ -351,6 +356,7 @@ export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse): 
     `🔥 <b>Розминка</b> · <i>${esc(dayName)}</i>`,
     `<b>Кардіо, 5–7 хв:</b> ${cardio}. ${bpm}; дихання частішає, але можеш говорити реченнями.`,
     "<b>Суглоби, 2–3 хв:</b> кола плечима й тазом, 10 присідань без ваги, 10 ягідичних містків.",
+    ...(canShorten ? ["Мало часу чи сил? Зробимо головне."] : []),
   ].join("\n");
 }
 
@@ -381,6 +387,8 @@ export const restRemind2Set = (nameUk: string, n: number, k: number): string => 
 export const restRemind2Next = (nameUk: string, i: number, m: number): string => `⏰ Нагадую ще раз: чекає ${esc(nameUk)} (вправа ${i}/${m})`;
 
 export const swapTitle = (name: string): string => `🔁 Чим замінити <b>${esc(name)}</b>?`;
+/** Меню [⋯ Ще]. */
+export const moreTitle = (name: string): string => `⏳ <b>Тренажер зайнятий?</b>\n${esc(name)}: зроби її останньою або візьми схожу вправу.`;
 /** Запас повторів — зрозуміла мірка для оцінки: 5 тримає вагу ще на раз (phase-1.md, правило 5). */
 const EFFORT_HINT = "<i>1 — легко, 3 — лишалось 1–2 повтори в запасі, 5 — на межі.</i>";
 export const RATING_TEXT = `✅ <b>Готово!</b> Наскільки було важко?\n${EFFORT_HINT}`;
@@ -418,6 +426,8 @@ export interface SummaryTextModel {
   setsSkipped: number;
   volumeKg: number;
   effort: number;
+  /** Є скорочений слот («Коротше»). */
+  shortened?: boolean;
   /** Готові рядки рекордів (`recordReps` / `recordWeight`). */
   records: string[];
   nextDayName: string;
@@ -435,6 +445,7 @@ export function summaryText(m: SummaryTextModel): string {
       : `Підходів: <b>${m.setsDone} з ${m.setsTotal}</b>`,
     `Обсяг: <b>${fmtInt(m.volumeKg)} кг</b>`,
     `Складність: <b>${m.effort}/5</b>`,
+    ...(m.shortened ? ["⏱ Коротке тренування: робимо головне."] : []),
   ];
   if (m.records.length > 0) lines.push("", "🏆 <b>Рекорди</b>", ...m.records.map((r) => `• ${r}`));
   if (m.notes?.length) lines.push("", ...m.notes);

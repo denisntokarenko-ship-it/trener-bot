@@ -1,0 +1,197 @@
+# Мутанти 7.3d: docs/spec/phase-7-workout.md, розділ 6.
+test = "npx vitest run test/workout-control.test.ts --reporter=dot"
+timeout = 300
+
+[[mutant]]
+id = "M35"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.9.3"
+old = '''if (!slot || !isCurrent(day, sets, slot) || !canPostpone(day, sets, slot))'''
+new = '''if (!slot || !canPostpone(day, sets, slot))'''
+why = "відкладається не та вправа, що на екрані"
+match = "P7.9.3"
+
+[[mutant]]
+id = "M36"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.9.3"
+old = '''AND program_exercise_id = ?3 AND position = ?4'''
+new = '''AND program_exercise_id = ?3 AND ?4 > 0'''
+why = "друге натискання рухає слот ще раз"
+match = "P7.9.3"
+
+[[mutant]]
+id = "M37"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.9.3"
+old = '''
+               AND NOT EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = ?1 AND s.program_exercise_id = ?3)`,
+          )
+          .bind(workoutId, userId, slotId, position),'''
+new = '''`,
+          )
+          .bind(workoutId, userId, slotId, position),'''
+why = "почату вправу відкладено"
+match = "P7.9.3"
+
+[[mutant]]
+id = "M38"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.9.2"
+old = '''if (state.n !== v.rows.length + 1 || !isCurrent(day, sets, v.slot)) {'''
+new = '''if (state.n !== v.rows.length + 1) {'''
+why = "вага текстом іде в іншу вправу"
+match = "P7.9.2"
+
+[[mutant]]
+id = "M38b"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.9.2"
+old = '''          .bind(workoutId, userId, slotId, position),
+        d1.prepare(DROP_AWAIT).bind(workoutId, userId),'''
+new = '''          .bind(workoutId, userId, slotId, position),'''
+why = "очікування ваги лишилось від відкладеної вправи"
+match = "P7.9.2"
+
+[[mutant]]
+id = "M39"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.10.3"
+old = '''const kept = all.filter((x, i) => !x.session.cut || all[i - 1]?.session.cut).map((x) => x.session);'''
+new = '''const kept = all.map((x) => x.session);'''
+why = "скорочена сесія — крок прогресії"
+match = "P7.10.3"
+
+[[mutant]]
+id = "M40"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.10.4"
+old = '''return kept.length === 0 && only ?'''
+new = '''return kept.length > 99 && only ?'''
+why = "підібрана вага зникла: знову мінімальна"
+match = "P7.10.4"
+
+[[mutant]]
+id = "M41"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.10.5"
+old = '''AND program_exercise_id = ?3 AND NOT EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = ?1)`,'''
+new = '''AND program_exercise_id = ?3`,'''
+why = "скорочення посеред тренування"
+match = "P7.10.5"
+
+[[mutant]]
+id = "M42"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.10.6"
+old = '''if (input.recent.at(-1)?.shortened === false) {
+    const rated = input.recent.filter((w) => !w.shortened);'''
+new = '''if (input.recent.length > 0) {
+    const rated = input.recent;'''
+why = "п'ятірка за коротке тренування знімає підхід"
+match = "P7.10.6"
+
+[[mutant]]
+id = "M43"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.10.2"
+old = '''<= SHORT_WORKOUT_MIN) return true;'''
+new = '''<= SHORT_WORKOUT_MIN + 5) return true;'''
+why = "коротке тренування довше за обіцяні 25 хв"
+match = "P7.10.2"
+
+[[mutant]]
+id = "M64"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.10.8"
+old = '''const order = [...main].sort((a, b) => Number(wasCut.has(b.id)) - Number(wasCut.has(a.id)));'''
+new = '''const order = main;'''
+why = "повну сесію завжди має лише перша опора"
+match = "P7.10.8"
+
+[[mutant]]
+id = "M65"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.10.8"
+old = '''COALESCE(sl.plan_sets, pe.sets) AS plan_sets,
+               s.set_no, s.weight_kg'''
+new = '''COALESCE(sl.plan_sets, pe.sets) + EXISTS (SELECT 1 FROM workout_slots x WHERE x.workout_id = w.id AND x.sets < x.plan_sets) AS plan_sets,
+               s.set_no, s.weight_kg'''
+why = "повна опора короткого тренування теж випадає: людина стоїть на місці"
+match = "P7.10.8"
+
+[[mutant]]
+id = "M66"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.10.9"
+old = '''      const res = await d1.batch([
+        d1.prepare(SNAPSHOT_ACTIVE).bind(workoutId, userId),
+        ...[...sets]'''
+new = '''      const res = await d1.batch([
+        d1.prepare("SELECT 1"),
+        ...[...sets]'''
+why = "«Коротше» не діє на тренування без знімка"
+match = "P7.10.9"
+
+[[mutant]]
+id = "D1"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.9.5"
+old = '''      const res = await d1.batch([
+        d1.prepare(SNAPSHOT_ACTIVE).bind(workoutId, userId),
+        d1
+'''
+new = '''      const res = await d1.batch([
+        d1.prepare("SELECT 1"),
+        d1
+'''
+why = "«Зробити пізніше» не діє на тренування без знімка"
+match = "P7.9.5"
+
+[[mutant]]
+id = "D2"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t черга"
+old = '''
+            AND EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = p.id AND s.skipped = 0)
+          ORDER BY p.started_at'''
+new = '''
+          ORDER BY p.started_at'''
+why = "кинуте без підходів тренування збиває чергу опор"
+match = "черга повних"
+
+[[mutant]]
+id = "D3"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.3.7"
+old = '''if (!noveltyEnabled && (cb.a'''
+new = '''if (noveltyEnabled && false && (cb.a'''
+why = "вимкнено, а старі кнопки діють"
+match = "P7.3.7"
+
+[[mutant]]
+id = "D4"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.3.7"
+old = '''return noveltyEnabled && undone.length > 1'''
+new = '''return undone.length > 1'''
+why = "вимкнено, а кнопка [⋯ Ще] є"
+match = "P7.3.7"
+
+[[mutant]]
+id = "D5"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.10.10"
+old = '''SET sets = MIN(?4, plan_sets), fresh = 0,'''
+new = '''SET sets = MIN(?4, plan_sets),'''
+why = "новинка «була», хоч до неї не дійшли"
+match = "P7.10.10"
+
+[[mutant]]
+id = "D6"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t добираємо"
+old = '''for (const s of slots) if (!main.includes(s)) give(s, start(s));'''
+new = ''''''
+why = "лишився час, а вправ лише дві"
+match = "добираємо"

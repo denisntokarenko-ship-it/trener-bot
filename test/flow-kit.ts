@@ -118,3 +118,12 @@ export function createFlowBot(opts: { noveltyEnabled?: boolean } = {}) {
   };
   return bot;
 }
+
+/** Ті самі виклики без двох нових кнопок і рядка про них. */
+export function withoutControls<T>(played: T): T {
+  const isNew = (b: Button): boolean => b.text === "⋯ Ще" || b.text.startsWith("⏱ Коротше");
+  return JSON.parse(JSON.stringify(played), (key, v: unknown) => {
+    if (key === "inline_keyboard") return (v as Button[][]).map((r) => r.filter((b) => !isNew(b))).filter((r) => r.length > 0);
+    return key === "text" && typeof v === "string" ? v.replace("\nМало часу чи сил? Зробимо головне.", "") : v;
+  }) as T;
+}

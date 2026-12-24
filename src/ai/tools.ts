@@ -42,7 +42,7 @@ export const TOOL_DEFS: readonly ToolDef[] = [
   {
     name: "get_exercise_history",
     description:
-      "Історія вправи користувача (останні сесії) і наступне призначення від рушія прогресії (next_prescription) для слота програми. Вагу на наступне заняття називай лише звідси. weight_unit = kg_per_dumbbell — вага ОДНІЄЇ гантелі (не сума двох); reps_unit = per_side — повтори на кожну сторону.",
+      "Історія вправи користувача (останні сесії) і наступне призначення від рушія прогресії (next_prescription) для слота програми. Вагу на наступне заняття називай лише звідси. weight_unit = kg_per_dumbbell — вага ОДНІЄЇ гантелі (не сума двох); reps_unit = per_side — повтори на кожну сторону. shortened = людина обрала коротке тренування: підходів менше навмисно, це не спад.",
     input_schema: {
       type: "object",
       properties: {
@@ -187,6 +187,7 @@ async function exerciseHistory(c: ToolContext, input: unknown): Promise<ToolResu
     planned_sets: s.plannedSets,
     sets: s.sets.map((x) => (x.skipped ? { skipped: true } : { w: x.weightKg === null ? null : kg(x.weightKg), r: x.reps })),
     effort: s.effort,
+    ...(s.cut ? { shortened: true } : {}),
   }));
   let slot: { program_exercise_id: number; day: string } | null = null;
   let next: { weight_kg: number; reps: number; reason: string; eased_after_break_from?: { weight_kg: number; reps: number } } | null = null;
