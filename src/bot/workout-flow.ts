@@ -3,6 +3,7 @@
 import { GrammyError, type Context } from "grammy";
 import type { Exercise, ProgramDay, Repo, Slot, Workout, WorkoutSetRow } from "../db/repo";
 import { nextDayCode, type Prescription } from "../domain/progression";
+import { STALE_AFTER_MS } from "../config";
 import { MAX_WEIGHT_KG, parseCb, type Cb } from "./callbacks";
 import { prescribeSlot } from "./prescribe";
 import { buildProgress } from "../domain/records";
@@ -10,7 +11,7 @@ import { addDays, localDate } from "../domain/time";
 import { ageFromBirthYear, warmupPulse } from "../domain/warmup";
 import { unitsOf } from "../domain/units";
 import { PROGRESS_BACK_CB, PROGRESS_RECENT_CB, fullProgressText, programText, progressKeyboard, progressText, recentKeyboard, weightModel } from "./progress-view";
-import { PROGRESS_EMPTY, WEIGHT_STALE, recordReps, recordWeight, weightEcho, withRestHint } from "./texts";
+import { PROGRESS_EMPTY, WEIGHT_STALE, lateRatingText, recordReps, recordWeight, weightEcho, withRestHint } from "./texts";
 import { restDueAt, restHhmm, type RestTimerPort, type ScreenView } from "../domain/rest";
 import {
   ANSWER,
@@ -264,7 +265,8 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     const nextDay = program?.days.some((d) => d.code === nextCode) ? await repo.getProgramDay(userId, nextCode) : null;
     const model: SummaryModel = {
       dayName: dayName(day),
-      minutes: Math.floor(((w.finishedAt ?? now()) - w.startedAt) / 60000),
+      // Оцінка наступного дня: час між стартом і оцінкою — не тривалість тренування.
+      minutes: (w.finishedAt ?? now()) - w.startedAt > STALE_AFTER_MS ? null : Math.floor(((w.finishedAt ?? now()) - w.startedAt) / 60000),
       setsTotal: day.slots.reduce((a, s) => a + s.sets, 0),
       setsDone: worked.length,
       setsSkipped: sets.length - worked.length,
@@ -325,6 +327,15 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       if (cb.a === "f" && workout.status === "done") {
         await edit(ctx, { text: await summary(userId, workout, day, sets) });
         return ANSWER.ratedAlready;
+      }
+      // Забута оцінка: тренування пройдено до кінця, але закрито за часом (phase-1-flow.md).
+      if (cb.a === "f") {
+        const rated = await repo.finishWorkout(userId, workout.id, cb.q, now());
+        const done = await repo.getWorkout(userId, workout.id);
+        if (done?.status === "done") {
+          await edit(ctx, { text: await summary(userId, done, day, sets) });
+          return rated ? undefined : ANSWER.ratedAlready;
+        }
       }
       await dropKeyboard(ctx);
       return ANSWER.finished;
@@ -553,6 +564,14 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       let workout = await repo.getActiveWorkout(userId);
       let fresh = false;
       if (!workout) {
+        // Останнє пройдено до кінця, та оцінку забуто: спершу вона, інакше тренування випало б зі звіту.
+        const unrated = await repo.getUnratedWorkout(userId);
+        const unratedDay = unrated ? await repo.getProgramDay(userId, unrated.dayCode) : null;
+        if (unrated && unratedDay) {
+          const tz = (await repo.getUserTz(userId)) ?? "Europe/Kyiv";
+          await ctx.reply(lateRatingText(dayName(unratedDay), localDate(unrated.startedAt, tz)), { reply_markup: ratingKeyboard(unrated.id) });
+          return;
+        }
         const program = await repo.getActiveProgram(userId);
         if (!program || program.days.length === 0) {
           await ctx.reply(NO_PROGRAM);

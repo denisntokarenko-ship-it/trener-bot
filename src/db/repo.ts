@@ -1,7 +1,7 @@
 // Єдиний вхід у D1. Функції над даними користувача приймають userId (N8): чужий рядок для них не існує —
 // читання дає null / [], запис — false без змін (phase-1.md, «Ізоляція»). Винятки без userId:
 // processed_updates (службова, ключ — update_id), foods і food_aliases (спільний каталог, як exercises; оцінки гостя — з видимістю за viewerId), expirePendingMeals, expireProposals, abandonStale і getReminderUsers (крон по всіх користувачах), cron_state (один рядок) і countGuests/getGuestUntils (Фаза 6: лише для функції доступу src/access.ts).
-import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { CHAT_HISTORY_MAX_AGE_MS, CHAT_HISTORY_TURNS, CHAT_INFLIGHT_MS, CHAT_TURN_MAX_CHARS, FOOD_MAX_ITEMS, PROPOSAL_TTL_MS, PROPOSALS_PENDING_MAX, STALE_AFTER_MS } from "../config";
 import type { Db } from "./client";
 import type { Limit, Plan, PlanCatalogItem } from "../domain/plan";
@@ -146,6 +146,18 @@ const workoutColumns = {
   effort: workouts.effort,
   awaitInput: workouts.awaitInput,
 };
+
+/**
+ * Тренування `workouts` пройдено до кінця: кожен слот дня має всі рядки (записано або пропущено) і хоч один підхід
+ * справді зроблено. Стан «чекає лише оцінки» (phase-1-flow.md, «Забута оцінка»).
+ */
+const PLAYED_THROUGH = sql`(EXISTS (SELECT 1 FROM workout_sets ws WHERE ws.workout_id = workouts.id AND ws.skipped = 0)
+  AND NOT EXISTS (SELECT 1 FROM program_exercises pe WHERE pe.program_day_id = workouts.program_day_id
+    AND (SELECT COUNT(*) FROM workout_sets ws WHERE ws.workout_id = workouts.id AND ws.program_exercise_id = pe.id) < pe.sets))`;
+/** Закрите за часом без оцінки, яку ще можна поставити: пройдене до кінця, активна програма, новіших тренувань немає. */
+const UNRATED = sql`(workouts.status = 'abandoned' AND ${PLAYED_THROUGH}
+  AND EXISTS (SELECT 1 FROM program_days ud JOIN programs up ON up.id = ud.program_id WHERE ud.id = workouts.program_day_id AND up.active = 1)
+  AND NOT EXISTS (SELECT 1 FROM workouts nw WHERE nw.user_id = workouts.user_id AND (nw.started_at, nw.id) > (workouts.started_at, workouts.id)))`;
 
 export type ProfileRow = typeof userProfiles.$inferSelect;
 /** Поля профілю, які анкета пише по одному; ключ і час ставить repo. */
@@ -760,12 +772,12 @@ export function createRepo(db: Db) {
       return res.meta.changes === 1;
     },
 
-    /** active → done з оцінкою 1–5; await_input обнуляється. Повторна оцінка, чуже чи неактивне — false без змін. */
+    /** active (або `UNRATED` — забута оцінка) → done з оцінкою 1–5; await_input обнуляється. Повторна оцінка, чуже чи інше закрите — false без змін. */
     async finishWorkout(userId: number, workoutId: number, effort: number, now: number): Promise<boolean> {
       const res = await db
         .update(workouts)
         .set({ status: "done", effort, finishedAt: now, awaitInput: null })
-        .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId), eq(workouts.status, "active")))
+        .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId), or(eq(workouts.status, "active"), UNRATED)))
         .run();
       return res.meta.changes === 1;
     },
@@ -841,7 +853,18 @@ export function createRepo(db: Db) {
       return new Set(rows.map((r) => r.exercise_id));
     },
 
-    /** Останнє done-тренування користувача (за started_at) — для наступного дня; немає — null. */
+    /** Останнє тренування, якщо воно пройдене до кінця, але закрите без оцінки (`UNRATED`); інакше null. */
+    async getUnratedWorkout(userId: number): Promise<Workout | null> {
+      const row = await db
+        .select(workoutColumns)
+        .from(workouts)
+        .innerJoin(programDays, eq(programDays.id, workouts.programDayId))
+        .where(and(eq(workouts.userId, userId), UNRATED))
+        .get();
+      return row ?? null;
+    },
+
+    /** Останнє пройдене тренування користувача (done або до кінця, але без оцінки; за started_at) — для наступного дня; немає — null. */
     async getLastDoneWorkout(userId: number): Promise<Workout | null> {
       const row = await db
         .select(workoutColumns)
@@ -849,7 +872,7 @@ export function createRepo(db: Db) {
         .innerJoin(programDays, eq(programDays.id, workouts.programDayId))
         // Лише активна програма: після активації нового плану лічильник «наступного дня» починається з першого дня (P2.3.12).
         .innerJoin(programs, and(eq(programs.id, programDays.programId), eq(programs.active, 1)))
-        .where(and(eq(workouts.userId, userId), eq(workouts.status, "done")))
+        .where(and(eq(workouts.userId, userId), or(eq(workouts.status, "done"), and(eq(workouts.status, "abandoned"), PLAYED_THROUGH))))
         .orderBy(desc(workouts.startedAt), desc(workouts.id))
         .get();
       return row ?? null;
