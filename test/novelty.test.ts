@@ -51,10 +51,10 @@ function run(program: Program, profile: PlanProfile, level: Novelty, count: numb
 }
 
 describe("P7.4 свіжий слот", () => {
-  it("P7.4.1 приклад розділу 4: сім тренувань — слоти й вправи точно за таблицею (день свіжий через раз), повтор дає те саме", () => {
-    const table = run(AB, NOVICE, "some", 7).picks.map((p) => p.picked.map((x) => [x.slotId, x.exerciseId]));
-    expect(table).toEqual([[[3, 44]], [[8, 16]], [], [], [[4, 22]], [[9, 12]], []]);
-    expect(run(AB, NOVICE, "some", 7).picks.map((p) => p.picked.map((x) => [x.slotId, x.exerciseId]))).toEqual(table);
+  it("P7.4.1 приклад розділу 4: тринадцять тренувань — слоти й вправи точно за таблицею (день свіжий через раз), повтор дає те саме", () => {
+    const table = run(AB, NOVICE, "some", 13).picks.map((p) => p.picked.map((x) => [x.slotId, x.exerciseId]));
+    expect(table).toEqual([[[3, 44]], [[8, 16]], [], [], [[4, 22]], [[9, 12]], [], [], [[5, 54]], [[10, 55]], [], [], [[3, 45]]]);
+    expect(run(AB, NOVICE, "some", 13).picks.map((p) => p.picked.map((x) => [x.slotId, x.exerciseId]))).toEqual(table);
   });
 
   const PROFILES: PlanProfile[] = [
@@ -137,9 +137,6 @@ describe("P7.4 свіжий слот", () => {
     const onB = pickFresh({ level: "some", day: b, program, catalog, profile: NOVICE, history: [workout(a, T0, onA)] });
     expect(onA).toEqual([{ slotId: 3, exerciseId: 54 }]);
     expect(onB).toEqual([{ slotId: 13, exerciseId: 55 }]);
-    // Між ними тренування, кинуте на розминці: «попереднє» — те, де щось зроблено.
-    const empty: WorkoutRecord = { startedAt: T0 + DAY, slots: b.slots.map((s) => ({ slotId: s.id, fresh: null, rows: [] })) };
-    expect(pickFresh({ level: "some", day: b, program, catalog, profile: NOVICE, history: [workout(a, T0, onA), empty] })).toEqual([{ slotId: 13, exerciseId: 55 }]);
   });
 
   it("P7.4.8 єдиний кандидат щойно був у попередньому тренуванні — тренування без новинки", () => {
@@ -149,6 +146,9 @@ describe("P7.4 свіжий слот", () => {
     const onA = pickFresh({ level: "some", day: a, program: [a, b], catalog, profile, history: [] });
     expect(onA).toEqual([{ slotId: 3, exerciseId: 54 }]);
     expect(pickFresh({ level: "some", day: b, program: [a, b], catalog, profile, history: [workout(a, T0, onA)] })).toEqual([]);
+    // Між ними тренування, кинуте на розминці: «попереднє» — те, де щось зроблено.
+    const empty: WorkoutRecord = { startedAt: T0 + DAY, slots: b.slots.map((s) => ({ slotId: s.id, fresh: null, rows: [] })) };
+    expect(pickFresh({ level: "some", day: b, program: [a, b], catalog, profile, history: [workout(a, T0, onA), empty] })).toEqual([]);
   });
 
   it("P7.4.14 єдина тяга дня: обидві базові раніше за ізоляцію 46; свіжа, до якої не дійшли, не «була»", () => {

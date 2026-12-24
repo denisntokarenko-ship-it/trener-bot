@@ -94,6 +94,8 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 
 До й після міграції, перед деплоєм: `SELECT count(*) ex, max(id) max_id, sum(id = 1) has1, (SELECT count(*) FROM exercise_substitutes) subs FROM exercises`. До — `30, 30, 1, 60`, після — `56, 56, 1, 115` і `SELECT count(*) FROM exercises WHERE pool IS NULL` = 0. Інше — стоп: `WHERE EXISTS` і `ON CONFLICT DO NOTHING` пропускають вставки мовчки. Перед міграцією запиши bookmark Time Travel; частковий стан руками не лагодь.
 
+**Факт 2026-12-24:** бекап `prod-20261224-111107`, bookmark `00000d4a-00000000-0000514b-454bdf6676ae127194f7abe908a150e1`; до `30, 30, 1, 60`, після `56, 56, 1, 115`, `pool IS NULL` 0; вправи 1–30, `sets` (240), `program_exercises` (113), `workouts` (24) без змін. Прод `a0143951` (`82f901b`), ціль відкату коду `085a7a4e`.
+
 ## Відкат через Time Travel
 
 - Time Travel тримає історію **30 днів на Paid** (7 на Free). Акаунт `d156e789…` — Paid за словами людини (2026-11-22); API підписок токеном wrangler не читається (Authentication error), тариф у Billing не звірено агентом. Bookmark — точка в часі; restore повертає БД цілком у цей стан.
@@ -107,7 +109,7 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 Time Travel уже не дістає (на Paid — 30 днів) — лише файли з `backups/`. **Повний дамп `prod-<дата>.sql` у чисту БД не відновлюється** (R-2 В1): `wrangler d1 export` пише `INSERT INTO exercise_substitutes` до `CREATE TABLE exercises` → `no such table: main.exercises`. Відновлюємо схему міграціями, дані — з `prod-<дата>-data.sql` (`backup:prod` пише його поруч: `--no-schema`, без рядків `d1_migrations`, кількість рядків кожної таблиці звірена з `COUNT(*)`):
 
 1. Код — на коміті, міграції якого збігаються з `INSERT INTO "d1_migrations"` у повному дампі (новіші міграції, що перейменовують/видаляють, дамп даних не прийме).
-   ⚠️ **Дамп, знятий до `0016_exercise_pool`** (її немає в `d1_migrations` дампу): кроки 1–5 — на останньому коміті `main` без `migrations/0016_exercise_pool.sql`; потім `git switch main && npm run db:migrate:prod` — `0016` накотить `pool`, вправи 31–56 і заміни на вже наповнений каталог (повторний запуск нічого не робить), і лише тоді крок 6. Не накочуй `0016` на порожню БД **перед** імпортом: вона запишеться виконаною, а `import-data.mjs` старий дамп не прийме (звірка вмісту: колонка `pool`). Репетиція обох дампів — `scripts/test-restore.mjs`.
+   ⚠️ **Дамп, знятий до `0016_exercise_pool`** (її немає в `d1_migrations` дампу): кроки 1–5 — на останньому коміті `main` без `migrations/0016_exercise_pool.sql` (`108d103`); потім `git switch main && npm run db:migrate:prod` — `0016` накотить `pool`, вправи 31–56 і заміни на вже наповнений каталог (повторний запуск нічого не робить), і лише тоді крок 6. Не накочуй `0016` на порожню БД **перед** імпортом: вона запишеться виконаною, а `import-data.mjs` старий дамп не прийме (звірка вмісту: колонка `pool`). Репетиція обох дампів — `scripts/test-restore.mjs`.
 2. `npx wrangler d1 create trener-prod-restore` → у `wrangler.jsonc` `env.production.d1_databases[0].database_id` = id нової БД (поки не деплоїти).
 3. `npm run db:migrate:prod` — схема в новій БД.
 4. `node scripts/import-data.mjs backups/prod-<дата>-data.sql --env production` (не `d1 execute --file` сирого дампу: remote D1 відкидає його на FK — розділ «Перенос акаунта 2026-11-22»; скрипт сам звіряє лічильники й вміст).
