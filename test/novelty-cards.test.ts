@@ -32,7 +32,7 @@ async function workout(n: number, rows: Rows = steady, o: { effort?: number; tap
     for (let i = 1; i <= slot.sets; i++) {
       const r = rows(slot, n);
       expect(
-        await repo.upsertSet(OWNER, { workoutId: w.id, programExerciseId: slot.id, exerciseId: slot.exercise.id, setNo: i, weightKg: r?.weight ?? null, reps: r?.reps ?? null, prescribedWeightKg: 40, prescribedReps: 8, skipped: !r }),
+        await repo.upsertSet(OWNER, { workoutId: w.id, programExerciseId: slot.id, exerciseId: slot.exercise.id, setNo: i, weightKg: r?.weight ?? null, reps: r?.reps ?? null, prescribedWeightKg: r?.weight ?? 40, prescribedReps: 8, skipped: !r }),
       ).toBe(true);
     }
   // Скорочений слот: за програмою підходів було більше.

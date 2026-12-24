@@ -237,6 +237,11 @@ describe("P7.4 свіжий слот", () => {
     expect(hold(prev(27))).toBe("resume");
     expect(hold(prev(28, 55))).toBe("resume");
     expect(hold(prev(28, 60, [9, 9, 9]))).toBe("resume");
+    // Два тижні тому вправу робили в короткий день: до `sessions` він не ввійшов, але паузи не було.
+    const input = { level: "some", reference: false, sessions: [last], slot, at, tz: TZ } as const;
+    const p = { weightKg: 65, targetReps: 6, reason: "increase", easedFrom: null } as const;
+    expect(holdAfterLongPause(p, { ...input, latestAt: at - 14 * DAY }).reason).toBe("increase");
+    expect(holdAfterLongPause(p, { ...input, latestAt: last.startedAt }).reason).toBe("resume");
   });
 
   it("«Чому»: нова, руки, давно не робили — повні тижні", () => {

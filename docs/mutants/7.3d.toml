@@ -57,8 +57,8 @@ match = "P7.9.2"
 id = "M39"
 file = "src/db/repo.ts"
 test = "npx vitest run test/workout-control.test.ts --reporter=dot -t P7.10.3"
-old = '''const kept = all.filter((x, i) => !x.session.cut || all[i - 1]?.session.cut).map((x) => x.session);'''
-new = '''const kept = all.map((x) => x.session);'''
+old = '''if (!session.cut || all[i - 1]?.session.cut) return [session];'''
+new = '''if (session) return [session];'''
 why = "скорочена сесія — крок прогресії"
 match = "P7.10.3"
 
@@ -242,3 +242,121 @@ old = '''!bodyweight && m.weightKg === surveyedKg ?'''
 new = '''!bodyweight ?'''
 why = "«Вага - з анкети» про вагу, яку людина ввела сама"
 match = "анкети"
+
+[[mutant]]
+id = "F1"
+file = "src/bot/prescribe.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t бреше"
+old = '''const last = [...(latest?.sets ?? [])]'''
+new = '''const last = [...(sessions.at(-1)?.sets ?? [])]'''
+why = "«минулого разу» — не про минулий раз"
+match = "екран не бреше"
+
+[[mutant]]
+id = "F2"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t бреше"
+old = '''pres.short && pres.reason !== "return" ?'''
+new = '''pres.short && false ?'''
+why = "«вийшли всі повтори» після короткого дня"
+match = "екран не бреше"
+
+[[mutant]]
+id = "F3"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t більшу"
+old = '''return heavier ?'''
+new = '''return heavier && false ?'''
+why = "підібрана в короткий день вага зникла"
+match = "більшу вагу"
+
+[[mutant]]
+id = "F4"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t більшу"
+old = '''r.weight_kg > r.prescribed_weight_kg'''
+new = '''r.weight_kg !== r.prescribed_weight_kg'''
+why = "втома короткого дня знижує вагу"
+match = "більшу вагу"
+
+[[mutant]]
+id = "F5"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t половини"
+old = '''compound.find((s) => s.lower !== first!.lower) ?? compound[1]'''
+new = '''compound[1]'''
+why = "коротке тренування — лише ноги"
+match = "іншої половини"
+
+[[mutant]]
+id = "F6"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t половини"
+old = '''.sort((a, b) => a.planPosition - b.planPosition)'''
+new = ''''''
+why = "відкладання міняє вибір головних вправ"
+match = "іншої половини"
+
+[[mutant]]
+id = "F7"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t влазить"
+old = '''const canShorten = noveltyEnabled && day.slots.some((s) => plan.get(s.id)! < s.planSets);'''
+new = '''const canShorten = noveltyEnabled;'''
+why = "кнопка, яка нічого не робить"
+match = "день уже влазить"
+
+[[mutant]]
+id = "F8"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t тим"
+old = '''p.program_day_id = w.program_day_id AND p.user_id'''
+new = '''p.program_day_id > 0 AND p.user_id'''
+why = "черга повних підходів збивається чужим днем"
+match = "за тим самим днем"
+
+[[mutant]]
+id = "F9"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t закрите"
+old = '''WHERE w.id = ?1 AND w.user_id = ?2 AND w.status = 'active')";'''
+new = '''WHERE w.id = ?1 AND w.user_id = ?2)";'''
+why = "закрите тренування змінюється заднім числом"
+match = "закрите тренування"
+
+[[mutant]]
+id = "F10"
+file = "src/bot/workout-view.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t обіцяє"
+old = '''if (m.canSwap) keyboard.text(BTN.swap'''
+new = '''if (m) keyboard.text(BTN.swap'''
+why = "кнопка заміни, коли замін немає"
+match = "не обіцяє"
+
+[[mutant]]
+id = "F11"
+file = "src/ai/tools.ts"
+test = "npx vitest run test/ai-tools.test.ts --reporter=dot -t коротке"
+old = '''...(s.cut ? { shortened: true } : {}),'''
+new = ''''''
+why = "ШІ бачить спад там, де людина мала менше часу"
+match = "коротке тренування"
+
+[[mutant]]
+id = "F12"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty.test.ts --reporter=dot -t P7.4.15"
+old = '''Math.max(last.startedAt, latestAt)'''
+new = '''last.startedAt'''
+why = "коротку сесію прийнято за місяць паузи"
+match = "P7.4.15"
+
+[[mutant]]
+id = "F13"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/rest-timer.test.ts --reporter=dot -t P7.9.4"
+old = '''const moved = await repo.postponeSlot(userId, workout.id, slot.id, slot.position);
+        await track(null);'''
+new = '''const moved = await repo.postponeSlot(userId, workout.id, slot.id, slot.position);'''
+why = "таймер прибирає не те повідомлення, на якому відклали вправу"
+match = "P7.9.4"

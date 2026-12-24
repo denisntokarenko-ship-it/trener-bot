@@ -72,7 +72,7 @@ export function moreMenu(m: ScreenModel): { text: string; keyboard: InlineKeyboa
   const base = { w: m.workoutId, p: m.programExerciseId, e: m.exercise.id, n: m.setNo, r: m.reps, g: Math.round(m.weightKg * 10) };
   const keyboard = new InlineKeyboard().text(BTN.later, encodeCb("d", base)).row();
   if (m.canSwap) keyboard.text(BTN.swap, encodeCb("x", base)).row();
-  return { text: moreTitle(m.exercise.nameUk), keyboard: keyboard.text(BTN.backToSet, encodeCb("a", base)) };
+  return { text: moreTitle(m.exercise.nameUk, m.canSwap), keyboard: keyboard.text(BTN.backToSet, encodeCb("a", base)) };
 }
 
 export function swapMenu(m: ScreenModel, subs: readonly Exercise[]): { text: string; keyboard: InlineKeyboard } {
@@ -93,11 +93,11 @@ export function weightPrompt(e: Exercise, workoutId: number): { text: string; ke
   return { text: weightPromptText(e), keyboard: new InlineKeyboard().text(BTN.cancel, encodeCb("c", { w: workoutId })) };
 }
 
-/** Екран розминки перед першою вправою нового тренування: перші дві кнопки однаково ведуть до вправи, третя спершу скорочує день. */
-export function warmupScreen(dayName: string, home: boolean, workoutId: number, pulse: WarmupPulse, canShorten = false): { text: string; keyboard: InlineKeyboard } {
+/** Екран розминки перед першою вправою нового тренування: перші дві кнопки однаково ведуть до вправи, третя скорочує день; `today` — вправи вже скороченого. */
+export function warmupScreen(dayName: string, home: boolean, workoutId: number, pulse: WarmupPulse, canShorten = false, today: readonly string[] = []): { text: string; keyboard: InlineKeyboard } {
   const keyboard = new InlineKeyboard().text(BTN.warmupDone, encodeCb("u", { w: workoutId, t: 1 })).text(BTN.skip, encodeCb("u", { w: workoutId, t: 0 }));
-  if (canShorten) keyboard.row().text(BTN.shorter, encodeCb("b", { w: workoutId }));
-  return { text: warmupText(dayName, home, pulse, canShorten), keyboard };
+  if (canShorten && today.length === 0) keyboard.row().text(BTN.shorter, encodeCb("b", { w: workoutId }));
+  return { text: warmupText(dayName, home, pulse, canShorten, today), keyboard };
 }
 
 export const badWeight = (e: Exercise): string => badWeightText(e);

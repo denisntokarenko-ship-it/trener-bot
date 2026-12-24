@@ -187,6 +187,21 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     return noveltyEnabled && undone.length > 1 && !sets.some((r) => r.programExerciseId === slot.id);
   };
 
+  /** Підходи «Коротше» за програмою: порядок сьогоднішній («Зробити пізніше») опор не міняє. */
+  const shortened = (day: WorkoutDay, wasCut: ReadonlySet<number>): Map<number, number> =>
+    shortPlan(
+      [...day.slots].sort((a, b) => a.planPosition - b.planPosition).map((s) => ({ id: s.id, planSets: s.planSets, kind: s.base.kind, unilateral: s.base.unilateral, lower: s.base.muscleGroup === "legs" })),
+      wasCut,
+    );
+
+  /** Розминка нового тренування; «Коротше» — лише коли день справді стане коротшим. `today` — вправи вже скороченого. */
+  function warmup(workoutId: number, day: WorkoutDay, about: { profile: Awaited<ReturnType<Repo["getProfile"]>>; tz: string }, today: string[] = []): Rendered {
+    const age = ageFromBirthYear(about.profile?.birthYear, Number(localDate(now(), about.tz).slice(0, 4)));
+    const plan = shortened(day, new Set());
+    const canShorten = noveltyEnabled && day.slots.some((s) => plan.get(s.id)! < s.planSets);
+    return warmupScreen(dayName(day), about.profile?.place === "home", workoutId, warmupPulse(age), canShorten, today);
+  }
+
   async function model(userId: number, w: Workout, day: WorkoutDay, sets: readonly WorkoutSetRow[], o: ScreenOpts): Promise<ScreenModel | null> {
     const pos = position(day, sets);
     if (!pos) return null;
@@ -216,7 +231,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       easedFrom: pres.easedFrom,
       last: pres.last,
       // Людина поставила свою вагу — пояснення призначеної вже не про неї.
-      reason: weightKg === pres.weightKg ? { kind: pres.reason, reps: pres.targetReps } : null,
+      reason: weightKg === pres.weightKg ? { kind: pres.short && pres.reason !== "return" ? "short" : pres.reason, reps: pres.targetReps } : null,
       done: [...rows].sort((a, b) => a.setNo - b.setNo),
       canSwap: rows.length === 0 && (await swapsFor(userId, day, sets, slot, exercise.id)).length > 0,
       canPostpone: canPostpone(day, sets, slot),
@@ -453,9 +468,13 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       }
       case "b": {
         if (sets.length > 0) return current(ANSWER.started);
-        const plan = day.slots.map((s) => ({ id: s.id, planSets: s.planSets, kind: s.base.kind, unilateral: s.base.unilateral }));
-        const done = await repo.shortenWorkout(userId, workout.id, shortPlan(plan, await repo.getLastCutSlots(userId, workout.id)));
-        return fromDb(done ? undefined : ANSWER.started);
+        const plan = shortened(day, await repo.getLastCutSlots(userId, workout.id));
+        if (!(await repo.shortenWorkout(userId, workout.id, plan))) return fromDb(ANSWER.started);
+        // Розминка лишається: вона — третина короткого тренування.
+        const [profile, tz] = await Promise.all([repo.getProfile(userId), repo.getUserTz(userId)]);
+        const today = day.slots.filter((s) => plan.get(s.id)! > 0).map((s) => s.base.nameUk);
+        await edit(ctx, warmup(workout.id, day, { profile, tz: tz ?? "Europe/Kyiv" }, today));
+        return undefined;
       }
       case "y": {
         const v = await resolve(userId, day, sets, cb.p, cb.e);
@@ -689,9 +708,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         return;
       }
       if (fresh && about) {
-        const { profile, tz } = about;
-        const age = ageFromBirthYear(profile?.birthYear, Number(localDate(now(), tz).slice(0, 4)));
-        const w = warmupScreen(dayName(day), profile?.place === "home", workout.id, warmupPulse(age), noveltyEnabled);
+        const w = warmup(workout.id, day, about);
         await ctx.reply(w.text, { reply_markup: w.keyboard });
         return;
       }

@@ -1327,13 +1327,14 @@ describe("нагадування — новий екран вправи замі
     await press("⏭ Пропустити"); // розминка
     for (let i = 0; i < 3; i++) await press("✅"); // присідання зроблено, йде відпочинок між вправами
     await press("⋯ Ще");
-    await press("⏳");
+    await tap(button("⏳").callback_data, OWNER, 9); // відклали на іншому повідомленні — його таймер і замінить
     expect(view().text).toContain("Тяга верхнього блока");
     await runInDurableObject(stub(OWNER), (i) => void ((i as unknown as { noveltyEnabled: boolean }).noveltyEnabled = true));
     await alarm();
     await runInDurableObject(stub(OWNER), (i) => void ((i as unknown as { noveltyEnabled: boolean }).noveltyEnabled = false)); // об'єкт спільний для тестів
     expect(sent[0]!.text.split("\n")[0]).toContain("Тяга верхнього блока");
     expect(sent[0]!.text).toContain("вправа 2/5");
+    expect(deletedIds()).toEqual([9]);
     await tap(buttonsOf(sent[0]!).find((b) => b.text.startsWith("✅"))!.callback_data, OWNER, 1);
     expect((await env.DB.prepare("SELECT program_exercise_id AS p, set_no AS n FROM workout_sets ORDER BY id DESC").first())).toEqual({ p: 3, n: 1 });
   });
