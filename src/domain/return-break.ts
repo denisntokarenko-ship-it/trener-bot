@@ -128,13 +128,13 @@ function resolve(history: readonly DatedSession[], ex: ProgressionExercise, slot
   const levels = after.map((s) => analyzeSession(s, slot)).filter((a) => a !== null);
   const end = levels.findIndex((a) => a.failure || (byReps ? !below({ weightKg: a.weightKg, targetReps: a.maxReps }, top) : a.weightKg >= top.weightKg));
   if (end >= 0) return usual([...before, ...after.slice(end)]);
-  // Три сесії поспіль на тій самій нижчій вазі — це новий рівень людини, не підштовхуємо.
+  // Три сесії поспіль на нижчій вазі без росту — це новий рівень людини, не підштовхуємо.
   const [x, y, z] = levels.slice(-3);
-  if (x && y && z && !byReps && y.weightKg <= x.weightKg && z.weightKg <= y.weightKg) return usual(after);
+  if (x && y && z && z.weightKg < top.weightKg && y.weightKg <= x.weightKg && z.weightKg <= y.weightKg) return usual(after);
 
-  // Сходинка — не частіше за раз на день: обірване й почате того ж дня тренування лишається на тій самій.
+  // Обірване й почате того ж дня тренування лишається на тій самій сходинці; завершене — вже рахується (/prohrama, ШІ).
   const today = dayNo(ctx.at, ctx.tz);
-  const past = after.filter((s) => dayNo(s.startedAt, ctx.tz) !== today);
+  const past = after.filter((s) => s.effort !== null || dayNo(s.startedAt, ctx.tz) !== today);
   if (past.length === 0) {
     const since = ctx.starts.filter((t) => t >= b.returnAt && t < ctx.at && dayNo(t, ctx.tz) !== today).length;
     const l = ladder[Math.min(ladder.length - 1, Math.floor(since / WORKOUTS_PER_STEP))]!;

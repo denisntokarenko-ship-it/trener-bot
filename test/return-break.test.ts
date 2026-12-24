@@ -171,9 +171,12 @@ describe("дрібні випадки", () => {
     expect(follow([session(0, 60, 8), session(14, 30, 8)], [17, 20, 23, 26])).toEqual([[40, 6], [50, 6], [60, 8], [60, 9]]);
   });
   it("обірване й почате того ж дня тренування — та сама сходинка", () => {
-    const h = [session(0, 60, 8), session(14, 50, [6])];
+    const h = [session(0, 60, 8), { ...session(14, 50, [6]), effort: null }];
     expect(pick(at(h, 14.1))).toEqual([50, 6]);
     expect(pick(at(h, 15))).toEqual([60, 8]);
+  });
+  it("завершене сьогодні тренування — сходинку зроблено: показуємо наступну", () => {
+    expect(pick(at([session(0, 60, 8), session(14, 50, 6)], 14.1))).toEqual([60, 8]);
   });
   it("повна вага з меншими повторами — далі звичайна прогресія, а не стрибок повторів", () => {
     expect(pick(at([session(0, 60, 10), session(14, 60, 7)], 17))).toEqual([60, 8]);
@@ -185,6 +188,17 @@ describe("великий крок ваги відносно самої ваги"
     expect(at([session(0, 10, 10)], 12, { ex: { weightStepKg: 5, minWeightKg: 5 } })).toMatchObject({ weightKg: 10, targetReps: 9 });
     expect(at([session(0, 4, 10)], 12, { ex: { weightStepKg: 2, minWeightKg: 2 } })).toMatchObject({ weightKg: 4, targetReps: 9 });
     expect(at([session(0, 18, 10)], 12, { ex: { weightStepKg: 2, minWeightKg: 2 } })).toMatchObject({ weightKg: 16, targetReps: 6 });
+  });
+});
+
+describe("мала вага: людина лишилась на легшій", () => {
+  it.each([
+    [10, 5],
+    [4, 2],
+  ])("%d кг, крок %d: після трьох сесій на кроці — це новий рівень, а не вдвічі більше за взяте", (top, step) => {
+    const o = { ex: { weightStepKg: step, minWeightKg: step } };
+    const h = [session(0, top, 10), session(12, step, 10), session(15, step, 10), session(18, step, 10)];
+    expect(at(h, 21, o)).toMatchObject({ weightKg: top, targetReps: 6, reason: "increase", easedFrom: null });
   });
 });
 

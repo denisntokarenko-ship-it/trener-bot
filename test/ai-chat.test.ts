@@ -25,6 +25,7 @@ import {
   CHAT_REFUSAL,
   CHAT_TIMEOUT,
   CHAT_TOO_LONG,
+  CHAT_FUNDS,
   CHAT_UNAVAILABLE,
   NOT_UNDERSTOOD,
   PROPOSAL_ALREADY_APPLIED,
@@ -494,6 +495,31 @@ describe("P4.2.5 збої, облік, тексти", () => {
     expect(sentTexts()).toEqual([CHAT_BUSY]);
     expect(await usage()).toHaveLength(0);
     expect(ai.requests).toHaveLength(1); // maxRetries = 0
+  });
+
+  it("скінчились кошти (402, 400 ліміт, 429 стеля тарифу) → «повторювати не треба», резервування знято", async () => {
+    const funds = (status: number, error: Record<string, unknown>): AiStep => ({ status, body: { type: "error", error } });
+    for (const step of [
+      funds(402, { type: "billing_error", message: "x" }),
+      funds(400, { type: "invalid_request_error", message: "You have reached your specified API usage limits." }),
+      funds(429, { type: "rate_limit_error", message: "x", details: { error_code: "enforced_spend_limit_reached" } }),
+    ]) {
+      ai = fakeAi(step);
+      await say("а");
+      expect(sentTexts().at(-1)).toBe(CHAT_FUNDS);
+      expect(await usage()).toHaveLength(0);
+    }
+  });
+
+  it("кошти скінчились на другому запиті ходу → оплачений перший лишається в обліку, пропозицію погашено", async () => {
+    ai = fakeAi(msg([await proposeSwap()]), { status: 402, body: { type: "error", error: { type: "billing_error", message: "x" } } });
+    await say("заміни");
+    expect(sentTexts()).toEqual([CHAT_FUNDS]);
+    const u = await usage();
+    expect(u).toHaveLength(1);
+    expect(u[0]!.i).toBeGreaterThan(0);
+    expect(u[0]!.c).toBe(chatRequestCost({ input_tokens: u[0]!.i, output_tokens: u[0]!.o }));
+    expect((await proposals()).map((p) => p.status)).toEqual(["expired"]);
   });
 
   it("401 → «тимчасово недоступний»; 400 → «Не вдалося отримати відповідь»; обрив мережі — оцінка лишається", async () => {

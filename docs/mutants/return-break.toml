@@ -117,7 +117,7 @@ match = "не дотягнула"
 [[mutant]]
 id = "B6"
 file = "src/domain/return-break.ts"
-old = '''if (x && y && z && !byReps && y.weightKg <= x.weightKg && z.weightKg <= y.weightKg) return usual(after);'''
+old = '''if (x && y && z && z.weightKg < top.weightKg && y.weightKg <= x.weightKg && z.weightKg <= y.weightKg) return usual(after);'''
 new = ''''''
 why = "вічне підштовхування вгору"
 match = "новий рівень"
@@ -157,7 +157,7 @@ match = "справді взято"
 [[mutant]]
 id = "B20"
 file = "src/domain/return-break.ts"
-old = '''after.filter((s) => dayNo(s.startedAt, ctx.tz) !== today)'''
+old = '''after.filter((s) => s.effort !== null || dayNo(s.startedAt, ctx.tz) !== today)'''
 new = '''after'''
 why = "дві сходинки за один день"
 match = "того ж дня"
@@ -177,3 +177,19 @@ old = '''PRESCRIPTION_SESSIONS = 12'''
 new = '''PRESCRIPTION_SESSIONS = 2'''
 why = "легкі сесії витісняють рівень до перерви"
 match = "не витісняють"
+
+[[mutant]]
+id = "B23"
+file = "src/domain/return-break.ts"
+old = '''z && z.weightKg < top.weightKg &&'''
+new = '''z && !byReps &&'''
+why = "мала вага: вічно вдвічі більше за взяте"
+match = "мала вага"
+
+[[mutant]]
+id = "B24"
+file = "src/domain/return-break.ts"
+old = '''s.effort !== null || dayNo'''
+new = '''dayNo'''
+why = "після завершеного тренування показує вже зроблену сходинку"
+match = "завершене сьогодні"

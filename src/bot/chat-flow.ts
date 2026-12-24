@@ -36,6 +36,7 @@ import {
   CHAT_REFUSAL,
   CHAT_TIMEOUT,
   CHAT_TOO_LONG,
+  CHAT_FUNDS,
   CHAT_UNAVAILABLE,
   PROPOSAL_ALREADY_APPLIED,
   PROPOSAL_ALREADY_REJECTED,
@@ -68,7 +69,7 @@ export const proposalCb = (action: "y" | "n", id: number): string => `i:${action
 /** Голе число: у чат не йде (лишається підказка /vaga). */
 const BARE_NUMBER = /^\d+([.,]\d+)?$/;
 
-const FAIL_TEXT: Record<AiFailure, string> = { busy: CHAT_BUSY, unavailable: CHAT_UNAVAILABLE, invalid: CHAT_INVALID };
+const FAIL_TEXT: Record<AiFailure, string> = { busy: CHAT_BUSY, unavailable: CHAT_UNAVAILABLE, invalid: CHAT_INVALID, funds: CHAT_FUNDS };
 
 const OUTCOME_TOAST: Partial<Record<ApplyOutcome, string>> = {
   already: PROPOSAL_ALREADY_APPLIED,
@@ -211,7 +212,7 @@ export function createChatFlow(repo: Repo, now: () => number, deps: ChatDeps) {
       await dropCreated();
       if (deadline) return say(CHAT_TIMEOUT);
       if (!f) throw e;
-      console.error(f.kind === "unavailable" ? "anthropic unavailable" : "anthropic call failed", { status: f.status, error: errorName(e) });
+      console.error(f.kind === "funds" ? "anthropic funds exhausted" : f.kind === "unavailable" ? "anthropic unavailable" : "anthropic call failed", { status: f.status, error: errorName(e) });
       return say(FAIL_TEXT[f.kind]);
     }
 
