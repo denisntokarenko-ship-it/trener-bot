@@ -124,12 +124,12 @@ async function nextProgramDay(repo: Repo, userId: number, program: ActiveProgram
 }
 
 /** Текст нагадування про тренування; null — немає чого показати (програма зникла між перевіркою й побудовою). */
-async function buildTrain(repo: Repo, userId: number, program: ActiveProgram | null): Promise<string | null> {
+async function buildTrain(repo: Repo, userId: number, program: ActiveProgram | null, now: number): Promise<string | null> {
   const day = await nextProgramDay(repo, userId, program);
   if (!day) return null;
   const lines: TrainReminderLine[] = await Promise.all(
     day.slots.map(async (slot) => {
-      const p = await prescribeSlot(repo, userId, slot.exercise, slot);
+      const p = await prescribeSlot(repo, userId, slot.exercise, slot, now);
       return { nameUk: slot.exercise.nameUk, bodyweight: slot.exercise.equipment === "bodyweight", units: unitsOf(slot.exercise), weightKg: p.weightKg, targetReps: p.targetReps, calibration: p.reason === "calibration" };
     }),
   );
@@ -222,7 +222,7 @@ async function processPair(c: PairCtx, user: UserRow, kind: ReminderKind, date: 
       kind === "weigh"
         ? WEIGH_REMINDER
         : kind === "train"
-          ? await buildTrain(c.repo, user.id, program)
+          ? await buildTrain(c.repo, user.id, program, c.now)
           : kind === "trend"
             ? trendText({ from: formatKg(trend!.proposal.avg1Dg), to: formatKg(trend!.proposal.avg0Dg), pace: formatPace(trend!.proposal.paceCenti), delta: trend!.proposal.delta, oldKcal: trend!.oldKcal, newKcal: trend!.proposal.newKcal, carbsDeltaG: trend!.proposal.carbsDeltaG })
             : weeklyReportText(report!);
