@@ -1,7 +1,7 @@
 // Персональний рядок розбору вправи (docs/spec/exercise-guide.md, розділ 4): роль вправи в дні людини й у її цілі.
 // Лише факти з програми й профілю; чиста функція без I/O і без ШІ. Повертає текст без розмітки — екранує рендер.
 import { GOAL_LABELS, type ExerciseKind, type Goal } from "./plan";
-import { NO_UNITS, repsTail, type ExerciseUnits } from "./units";
+import { NO_UNITS, quoted, repsTail, type ExerciseUnits } from "./units";
 
 export interface RoleSlot {
   exerciseId: number;
@@ -50,9 +50,6 @@ export interface RoleInput {
 /** Межа назви дня: рядок має лишатись коротким за будь-яких даних. */
 export const ROLE_NAME_MAX = 40;
 const short = (s: string): string => ([...s].length <= ROLE_NAME_MAX ? s : `${[...s].slice(0, ROLE_NAME_MAX - 1).join("")}…`);
-
-/** Назва в лапках; «Мертвий жук» у каталозі вже в них. */
-export const quoted = (name: string): string => (name.startsWith("«") ? name : `«${name}»`);
 
 /** Групи мʼязів у знахідному відмінку: «вправа на спину». */
 const GROUP_ACC: Record<string, string> = { legs: "ноги", chest: "груди", back: "спину", shoulders: "плечі", core: "кор" };

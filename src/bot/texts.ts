@@ -8,13 +8,12 @@
 import type { Exercise, ProfileRow, ProgramDay, StartWeight } from "../db/repo";
 // `.ts` — бо scripts/set-webhook.ts і set-bot-profile.ts запускає голий node (зняття типів не дописує розширень): значення з src — лише з розширенням.
 import { GUESTS_MAX, INVITES_PER_DAY } from "../config.ts";
-import { quoted } from "../domain/guide-role";
 import type { Novelty, Why } from "../domain/novelty.ts";
 import { GOAL_LABELS, type Goal, type Plan } from "../domain/plan.ts";
 import type { PrescriptionReason } from "../domain/progression.ts";
 import type { WarmupPulse } from "../domain/warmup.ts";
 import { videoSourceFor, type VideoSource } from "../domain/video-source.ts";
-import { NO_UNITS, kgUnit, repsTail, unitsNote, unitsOf, type ExerciseUnits } from "../domain/units.ts";
+import { NO_UNITS, kgUnit, quoted, repsTail, unitsNote, unitsOf, type ExerciseUnits } from "../domain/units.ts";
 
 /** Пояснення одиниць із великої літери: «Вага — однієї гантелі · повтори — на кожну ногу»; null — звичайна вправа. */
 function unitsHint(u: ExerciseUnits): string | null {
