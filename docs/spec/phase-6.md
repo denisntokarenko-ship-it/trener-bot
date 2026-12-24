@@ -8,7 +8,7 @@
 
 **Оновлено:** 2026-11-30 · **Зріз:** 6.0 + рев'ю 6.0 (`docs/reviews/6.0.md`); розділ 16 і P6.3.9 — рішення людини на В2 рев'ю 6.1.
 **Наступне:** рев'ю 6.0 → 6.1 (реалізація) → 6.2 (прод).
-**Заблоковано:** немає. Рішення людини (👤): межа дати (чернетка 2026-12-31 включно, Київ), `GUESTS_MAX` (чернетка 20), ліміт Anthropic Console (`phase-6-ops.md`) — до 6.2.
+**Заблоковано:** немає. Рішення людини (👤): межа дати (вирішено 2026-12-24: 2027-01-31 включно, Київ), `GUESTS_MAX` (чернетка 20), ліміт Anthropic Console (`phase-6-ops.md`) — до 6.2.
 
 ## Задача
 
@@ -54,7 +54,7 @@ CREATE TABLE guest_access (
 
 | Константа | Значення | Сенс |
 |---|---|---|
-| `GUEST_ACCESS_UNTIL_MS` | `Date.UTC(2026, 11, 31, 22, 0, 0)` = `1798754400000` | перший момент **без** доступу: 2027-01-01 00:00 Київ (UTC+2). Останній день гостя — 31.12.2026. Коментар поруч — київська дата; людина змінює лише цей рядок |
+| `GUEST_ACCESS_UNTIL_MS` | `Date.UTC(2027, 0, 31, 22, 0, 0)` = `1801432800000` | перший момент **без** доступу: 2027-02-01 00:00 Київ (UTC+2). Останній день гостя — 31.01.2027. Коментар поруч — київська дата; продовжуючи, онови й `guest_access.until_ms` (RUNBOOK, «Гості: змінити дату») |
 | `INVITE_TTL_MS` | `72 * 60 * 60 * 1000` | посилання діє 72 год від створення, але не довше за `GUEST_ACCESS_UNTIL_MS` |
 | `INVITES_PER_DAY` | `5` | запрошень на учасника за ковзні 24 год (використані й ні) |
 | `GUESTS_MAX` | `20` | максимум рядків `guest_access` за весь час: межа грошей (`phase-6-ops.md`), 👤 |
@@ -198,13 +198,13 @@ INSERT INTO guest_access (user_id, invite_id, granted_at, until_ms)
 3. **Given** 5 запрошень учасника за останні 24 год (частину використано), **When** 6-те, **Then** `INVITE_LIMIT`, рядків 5; **Given** найстаріше створене 24 год + 1 мс тому, **When** команда, **Then** нове створено.
 4. **Given** 4 запрошення, **When** 2 команди паралельно (`Promise.all`), **Then** рядків рівно 5 і одна відповідь `INVITE_LIMIT` (Г2).
 5. **Given** активний гість `333`, **When** `/zaproshennia`, **Then** відповідь байт у байт як на `/xyz`, рядків `invites` 0.
-6. **Given** `now ≥ GUEST_ACCESS_UNTIL_MS`, **When** учасник шле команду, **Then** `INVITE_CLOSED` з датою `31.12.2026`, 0 рядків.
+6. **Given** `now ≥ GUEST_ACCESS_UNTIL_MS`, **When** учасник шле команду, **Then** `INVITE_CLOSED` з датою `31.01.2027`, 0 рядків.
 7. **Given** `GUESTS_MAX` рядків `guest_access`, **When** команда, **Then** `INVITE_FULL`, 0 рядків.
 8. **Given** 1000 згенерованих кодів, **Then** усі різні й усі 22 символи з алфавіту base64url (генератор — 16 байт).
 
 ### P6.2 — Вхід за посиланням
 
-1. **Given** валідний код, **When** `/start <код>` від `333`, **Then** 200; `invites.used_by = 333`, `used_at = now`; 1 рядок `guest_access` (`until_ms = GUEST_ACCESS_UNTIL_MS`, `invite_id` того запрошення); відповіді: `GUEST_WELCOME` з `31.12.2026`, далі екран анкети; рядок `users` для `333`.
+1. **Given** валідний код, **When** `/start <код>` від `333`, **Then** 200; `invites.used_by = 333`, `used_at = now`; 1 рядок `guest_access` (`until_ms = GUEST_ACCESS_UNTIL_MS`, `invite_id` того запрошення); відповіді: `GUEST_WELCOME` з `31.01.2027`, далі екран анкети; рядок `users` для `333`.
 2. **Given** гість `333` увійшов, **When** будь-яке наступне повідомлення чи кнопка, **Then** обробляється як від учасника (напр. анкета йде далі).
 3. **Given** використаний код / `expires_at ≤ now` / невідомий код 22 символи / параметр іншої довжини (`abc`, 23 символи) / `now ≥ GUEST_ACCESS_UNTIL_MS` (запрошення створене командою) / `GUESTS_MAX` досягнуто, **When** `/start <параметр>` від `444`, **Then** у кожному випадку рівно одна відповідь, текст байт у байт `INVITE_INVALID`; 0 рядків `users`, `guest_access`; `invites` без змін; 1 рядок `processed_updates`.
 4. **Given** голий `/start`, текст `привіт`, `callback_query`, `/start@bot код`, `/start код зайве` від `444`, **Then** 200, 0 викликів Telegram, 0 рядків у будь-якій таблиці (P1.2 Фази 0 без змін).
@@ -222,7 +222,7 @@ INSERT INTO guest_access (user_id, invite_id, granted_at, until_ms)
 ### P6.3 — Одна функція доступу й межа дати
 
 1. **`canAccess` (чиста), таблицею:** учасник → `true` за будь-якого `now`; `members` порожній → `false` навіть з `guestUntil` у майбутньому; гість `guestUntil = GUEST_ACCESS_UNTIL_MS`: `now = GUEST_ACCESS_UNTIL_MS − 1` → `true`, `now = GUEST_ACCESS_UNTIL_MS` → `false`; `guestUntil = GUEST_ACCESS_UNTIL_MS + 1 доба`, `now = GUEST_ACCESS_UNTIL_MS` → `false` (константа сильніша); `guestUntil = T`, `now = T` → `false`; `guestUntil = null` → `false`.
-2. `GUEST_ACCESS_UNTIL_MS − 1` у `Europe/Kyiv` — `2026-12-31 23:59:59.999`; `GUEST_ACCESS_UNTIL_MS` — `2027-01-01 00:00`.
+2. `GUEST_ACCESS_UNTIL_MS − 1` у `Europe/Kyiv` — `2027-01-31 23:59:59.999`; `GUEST_ACCESS_UNTIL_MS` — `2027-02-01 00:00`.
 3. **Given** гість після межі (`now ≥ GUEST_ACCESS_UNTIL_MS`), **When** текст, кнопка, фото, `/trening`, **Then** 200, 0 викликів Telegram і Anthropic, 0 нових рядків, рядка дедупу немає.
 4. **Given** активний гість із налаштованими нагадуваннями в належний момент, **When** `runCron`, **Then** нагадування надіслано; **Given** той самий гість після межі (`until_ms < now`), **Then** 0 `sendMessage` йому, а учаснику в тому ж тіку — надіслано.
 5. **Given** гість після межі з історією тренувань у неділю о 19:00, **When** `runCron`, **Then** недільного звіту й виклику Anthropic (коментар) немає.

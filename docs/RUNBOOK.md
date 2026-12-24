@@ -110,6 +110,10 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 
 Порядок той самий: бекап → bookmark → міграція → деплой. Міграція створює порожню таблицю; після неї `novelty_offers` = 0, решта лічильників ті самі. Поки `NOVELTY_ENABLED = false`, новий код таблиці не читає й працює і без неї, але порядок не міняй.
 
+## Гості: змінити дату
+
+Діє менша з двох дат: `GUEST_ACCESS_UNTIL_MS` (`src/config.ts`) і `guest_access.until_ms`, знята при вході гостя. **Скоротити всім** - досить константи й деплою. **Продовжити** - константа, деплой, а тоді, після `npm run backup:prod`, рядки зі старою спільною датою: `UPDATE guest_access SET until_ms = <нова> WHERE until_ms = <стара>`. Гостя, якого відкликали окремо (інша `until_ms`), умова не чіпає.
+
 ## Відкат через Time Travel
 
 - Time Travel тримає історію **30 днів на Paid** (7 на Free). Акаунт `d156e789…` — Paid за словами людини (2026-11-22); API підписок токеном wrangler не читається (Authentication error), тариф у Billing не звірено агентом. Bookmark — точка в часі; restore повертає БД цілком у цей стан.

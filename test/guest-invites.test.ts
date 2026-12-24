@@ -32,7 +32,7 @@ const MEMBER2 = 222;
 const G1 = 333;
 const G2 = 444;
 const KEY = "sk-ant-test-0000000000";
-const DATE = "31.12.2026";
+const DATE = "31.01.2027";
 
 let tg = fakeTelegram();
 let updateId = 1;
@@ -256,10 +256,10 @@ describe("P6.1 запрошення (команда /zaproshennia)", () => {
   it.each([
     ["= межа", U],
     ["межа + доба", U + DAY],
-  ])("P6.1.6: now %s → INVITE_CLOSED з датою 31.12.2026, 0 рядків", async (_n, t) => {
+  ])("P6.1.6: now %s → INVITE_CLOSED з датою 31.01.2027, 0 рядків", async (_n, t) => {
     await say(MEMBER, "/zaproshennia", { t });
     expect(textsTo(MEMBER)).toEqual([INVITE_CLOSED(DATE)]);
-    expect(INVITE_CLOSED(DATE)).toContain("31.12.2026");
+    expect(INVITE_CLOSED(DATE)).toContain("31.01.2027");
     expect(await count("invites")).toBe(0);
   });
 
@@ -293,7 +293,7 @@ describe("P6.2 вхід за посиланням", () => {
     expect(await guestRows()).toEqual([{ user_id: G1, invite_id: inv.id, granted_at: t, until_ms: U }]);
     const texts = textsTo(G1);
     expect(texts[0]).toBe(GUEST_WELCOME(DATE));
-    expect(texts[0]).toContain("31.12.2026");
+    expect(texts[0]).toContain("31.01.2027");
     expect(texts.length).toBeGreaterThanOrEqual(2);
     expect(texts.slice(1).join("\n")).not.toContain(INVITE_INVALID);
     expect(await hasUser(G1)).toBe(true);
@@ -565,13 +565,13 @@ describe("P6.3 одна функція доступу й межа дати", () 
     expect(canAccess(id, m, until, now)).toBe(want);
   });
 
-  it("P6.3.2: межа − 1 у Києві — 2026-12-31 23:59:59.999; межа — 2027-01-01 00:00; дата в текстах — з константи", () => {
-    expect(U).toBe(1_798_754_400_000);
-    expect(localDate(U - 1, "Europe/Kyiv")).toBe("2026-12-31");
+  it("P6.3.2: межа − 1 у Києві — 2027-01-31 23:59:59.999; межа — 2027-02-01 00:00; дата в текстах — з константи", () => {
+    expect(U).toBe(1_801_432_800_000);
+    expect(localDate(U - 1, "Europe/Kyiv")).toBe("2027-01-31");
     expect(localParts(U - 1, "Europe/Kyiv").minutes).toBe(23 * 60 + 59);
-    expect(localDate(U, "Europe/Kyiv")).toBe("2027-01-01");
+    expect(localDate(U, "Europe/Kyiv")).toBe("2027-02-01");
     expect(localParts(U, "Europe/Kyiv").minutes).toBe(0);
-    expect(guestLastDay()).toBe("31.12.2026");
+    expect(guestLastDay()).toBe("31.01.2027");
   });
 
   it("P6.3.3: гість після межі — текст, кнопка, фото, /trening → 200, 0 викликів Telegram і Anthropic, 0 нових рядків, рядка дедупу немає", async () => {

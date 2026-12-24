@@ -376,11 +376,11 @@ check('6.0-М', 'мутанти 6.1 є й посилаються на наявн
   for (const x of r) assert(known6.has(x), `критерію ${x} немає`);
 });
 
-check('6.0-Д', 'межа дати = 2027-01-01 00:00 Київ; таблиця грошей для 10, 20, 50 гостей', () => {
-  const ms = Date.UTC(2026, 11, 31, 22, 0, 0);
+check('6.0-Д', 'межа дати = 2027-02-01 00:00 Київ; таблиця грошей для 10, 20, 50 гостей', () => {
+  const ms = Date.UTC(2027, 0, 31, 22, 0, 0);
   assert(phase6.includes(String(ms)), `немає ${ms}`);
   const kyiv = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
-  assert(kyiv === '2027-01-01, 00:00', `межа в Києві — ${kyiv}`);
+  assert(kyiv === '2027-02-01, 00:00', `межа в Києві — ${kyiv}`);
   // Гроші — у зрізі phase-6-ops.md (рев'ю 6.0: phase-6.md переріс 40 КБ).
   const money = tableRows(section(read('docs/spec/phase-6-ops.md'), '## 1. Гроші')).map((r) => r[0]);
   for (const n of ['10', '20', '50']) assert(money.includes(n), `немає рядка ${n} гостей`);
