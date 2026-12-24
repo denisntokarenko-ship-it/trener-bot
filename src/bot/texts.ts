@@ -7,7 +7,7 @@
 //         🎥 відео · ⚖️ вага · 🔁 заміна · ⏭ пропуск · 🏆 рекорд · 🍽 їжа · 😴 сон.
 import type { Exercise, ProfileRow, ProgramDay, StartWeight } from "../db/repo";
 // `.ts` — бо scripts/set-webhook.ts і set-bot-profile.ts запускає голий node (зняття типів не дописує розширень): значення з src — лише з розширенням.
-import { GUESTS_MAX, INVITES_PER_DAY } from "../config.ts";
+import { GUESTS_MAX, INVITES_PER_DAY, SHORT_WORKOUT_MIN } from "../config.ts";
 import type { Challenge, Novelty, Why } from "../domain/novelty.ts";
 import { GOAL_LABELS, type Goal, type Plan } from "../domain/plan.ts";
 import type { PrescriptionReason } from "../domain/progression.ts";
@@ -176,7 +176,7 @@ export const BTN = {
   warmupDone: "✅ Розминку зроблено",
   more: "⋯ Ще",
   later: "⏳ Зробити пізніше",
-  shorter: "⏱ Коротше, до 25 хв",
+  shorter: `⏱ Коротше, до ${SHORT_WORKOUT_MIN} хв`,
 } as const;
 
 // --- Тренування: екран вправи ---
@@ -195,7 +195,7 @@ export interface ScreenTextModel {
   /** Зроблені підходи минулої сесії цієї вправи; порожньо — історії немає. */
   last: ReadonlyArray<{ weightKg: number; reps: number }>;
   /** Чому саме така вага; `reps` — призначені повтори ([−1]/[+1] їх не міняють); null — вагу обрала людина. */
-  reason: { kind: PrescriptionReason; reps: number } | null;
+  reason: { kind: PrescriptionReason | "short"; reps: number } | null;
   done: ReadonlyArray<{ setNo: number; weightKg: number | null; reps: number | null; skipped: boolean }>;
   showCues: boolean;
   /** Свіжа вправа замість звичної `base`; `why` — чому саме зараз; `surveyedKg` — вагу людина вже назвала в анкеті. */
@@ -250,6 +250,8 @@ export function reasonLine(m: Pick<ScreenTextModel, "last" | "reason" | "weightK
       return target > Math.min(...atWeight) ? weight + cap(`тягнемо всі підходи до ${target}`) : null;
     case "hold":
       return same ? weight + cap("минулого разу було на межі") : null;
+    case "short":
+      return "Минулого разу було коротко, тож ціль та сама";
     case "deload":
       // Вага вже мінімальна або власна: легше нікуди, тож слова «легше» немає.
       if (m.weightKg < prev.weightKg) return "Трохи легше, щоб рушити далі";
@@ -346,7 +348,7 @@ export const GUIDE_STOP =
 
 // --- Тренування: екран розминки (перед першою вправою нового тренування) ---
 
-export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse, canShorten = false): string {
+export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse, canShorten = false, today: readonly string[] = []): string {
   const cardio = home
     ? "швидка ходьба або стрибки на місці"
     : "доріжка, велосипед або скакалка";
@@ -355,7 +357,7 @@ export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse, c
     `🔥 <b>Розминка</b> · <i>${esc(dayName)}</i>`,
     `<b>Кардіо, 5–7 хв:</b> ${cardio}. ${bpm}; дихання частішає, але можеш говорити реченнями.`,
     "<b>Суглоби, 2–3 хв:</b> кола плечима й тазом, 10 присідань без ваги, 10 ягідичних містків.",
-    ...(canShorten ? ["Мало часу чи сил? Зробимо головне."] : []),
+    ...(today.length > 0 ? [`⏱ Сьогодні коротко, до ${SHORT_WORKOUT_MIN} хв: <b>${today.map(esc).join(", ")}</b>`] : canShorten ? ["Мало часу чи сил? Зробимо головне."] : []),
   ].join("\n");
 }
 
@@ -387,7 +389,8 @@ export const restRemind2Next = (nameUk: string, i: number, m: number): string =>
 
 export const swapTitle = (name: string): string => `🔁 Чим замінити <b>${esc(name)}</b>?`;
 /** Меню [⋯ Ще]. */
-export const moreTitle = (name: string): string => `⏳ <b>Тренажер зайнятий?</b>\n${esc(name)}: зроби її останньою або візьми схожу вправу.`;
+export const moreTitle = (name: string, canSwap: boolean): string =>
+  `⏳ <b>Зайнято чи незручно зараз?</b>\n${esc(name)}: зроби цю вправу останньою${canSwap ? " або візьми схожу" : ""}.`;
 /** Запас повторів — зрозуміла мірка для оцінки: 5 тримає вагу ще на раз (phase-1.md, правило 5). */
 const EFFORT_HINT = "<i>1 — легко, 3 — лишалось 1–2 повтори в запасі, 5 — на межі.</i>";
 export const RATING_TEXT = `✅ <b>Готово!</b> Наскільки було важко?\n${EFFORT_HINT}`;

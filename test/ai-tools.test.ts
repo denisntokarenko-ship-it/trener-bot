@@ -160,6 +160,16 @@ describe("читальні інструменти (P4.1.1)", () => {
     expect(await unit("barbell-squat")).toEqual(["kg", "total"]);
   });
 
+  it("get_exercise_history: коротке тренування позначено — менше підходів не спад", async () => {
+    const slot = dayA.slots[0]!;
+    const { workout } = (await repo.startWorkout(A, dayA.id, NOW - 86_400_000))!;
+    await repo.shortenWorkout(A, workout.id, new Map([[slot.id, 2]]));
+    for (const n of [1, 2]) await repo.upsertSet(A, { workoutId: workout.id, programExerciseId: slot.id, exerciseId: slot.exercise.id, setNo: n, weightKg: 60, reps: 8, prescribedWeightKg: 60, prescribedReps: 8, skipped: false });
+    await repo.finishWorkout(A, workout.id, 3, NOW);
+    const r = json(await call("get_exercise_history", { exercise_id: slot.exercise.id })) as { sessions: { planned_sets: number; shortened?: boolean }[] };
+    expect(r.sessions.at(-1)).toMatchObject({ planned_sets: 2, shortened: true });
+  });
+
   it("get_exercise_history: next_prescription збігається з prescribeSlot; нема в програмі — null; чужої історії немає (P4.1.3)", async () => {
     await seedWorkout(A, dayA, NOW - 3 * 86_400_000, 60);
     const slot = dayA.slots[0]!;

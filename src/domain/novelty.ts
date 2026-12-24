@@ -255,6 +255,8 @@ export interface HoldInput {
   /** Вправа — опора хоч в одному дні програми (`referenceExercises`): опори ростуть точно як без новизни. */
   reference: boolean;
   sessions: readonly DatedSession[];
+  /** Коли вправу робили справді востаннє: скорочена сесія до `sessions` могла не ввійти. */
+  latestAt?: number;
   slot: ProgressionSlot;
   at: number;
   tz: string;
@@ -265,10 +267,10 @@ export interface HoldInput {
  * сама вага й повтори, що востаннє. Не двічі поспіль за тієї самої ваги (як правило 5 у progression.ts): інакше вправа,
  * що трапляється раз на місяць, не росла б ніколи. Перерва в тренуваннях головніша: тоді причина вже `return`.
  */
-export function holdAfterLongPause(p: ReturnPrescription, { level, reference, sessions, slot, at, tz }: HoldInput): ReturnPrescription {
+export function holdAfterLongPause(p: ReturnPrescription, { level, reference, sessions, latestAt = 0, slot, at, tz }: HoldInput): ReturnPrescription {
   if (level === "off" || reference || p.reason !== "increase") return p;
   const [prev, last] = [counted(sessions).at(-2), counted(sessions).at(-1)];
-  if (!last || daysBetween(last.startedAt, at, tz) < RESUME_AFTER_DAYS) return p;
+  if (!last || daysBetween(Math.max(last.startedAt, latestAt), at, tz) < RESUME_AFTER_DAYS) return p;
   const a = analyzeSession(last, slot)!;
   const before = prev && analyzeSession(prev, slot)!;
   // Попередній раз теж був успіх на цій вазі після такої самої паузи — тоді вже й утримали.
@@ -562,11 +564,14 @@ export interface ShortSlot {
   planSets: number;
   kind?: ExerciseKind | null;
   unilateral?: boolean;
+  /** Низ тіла: другу вправу беремо з іншої половини. */
+  lower?: boolean;
 }
 
 /**
  * Скільки підходів лишити кожному слоту дня (за порядком), щоб уміститись у `SHORT_WORKOUT_MIN`; 0 — сьогодні без нього.
- * Спершу дві опори по два підходи, далі їм же — до повних, починаючи з тієї, яку минулого разу скоротили
+ * Спершу дві головні по два підходи — перша базова дня й перша базова іншої половини тіла (немає такої — друга базова):
+ * хто завжди тренується коротко, інакше не робив би, скажімо, спини ніколи; далі їм же — до повних, починаючи з тієї, яку минулого разу скоротили
  * (`wasCut`): так обидві по черзі мають повну сесію. Лишився час — решта слотів, які вміщаються.
  */
 export function shortPlan(slots: readonly ShortSlot[], wasCut: ReadonlySet<number>): Map<number, number> {
@@ -579,8 +584,11 @@ export function shortPlan(slots: readonly ShortSlot[], wasCut: ReadonlySet<numbe
     sets.set(s.id, before);
     return false;
   };
-  const compound = slots.filter((s) => s.kind === "compound").slice(0, 2);
-  const main = [...compound, ...slots.filter((s) => !compound.includes(s))].slice(0, 2);
+  const compound = slots.filter((s) => s.kind === "compound");
+  const [first] = compound;
+  const second = compound.find((s) => s.lower !== first!.lower) ?? compound[1];
+  const pair = [first, second].filter((s) => s !== undefined);
+  const main = [...pair, ...slots.filter((s) => !pair.includes(s))].slice(0, 2);
   const start = (s: ShortSlot): number => Math.min(s.planSets, MIN_SETS);
   for (const s of main) sets.set(s.id, start(s));
   const order = [...main].sort((a, b) => Number(wasCut.has(b.id)) - Number(wasCut.has(a.id)));

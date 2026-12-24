@@ -64,7 +64,7 @@ describe("P7.9 зайнятий тренажер", () => {
     await bot.press("+1");
     const screen = bot.view().text;
     await bot.press("⋯ Ще");
-    expect(bot.view().text).toBe("⏳ <b>Тренажер зайнятий?</b>\nПрисідання зі штангою: зроби її останньою або візьми схожу вправу.");
+    expect(bot.view().text).toBe("⏳ <b>Зайнято чи незручно зараз?</b>\nПрисідання зі штангою: зроби цю вправу останньою або візьми схожу.");
     expect(rowsOf().map((r) => r.map((b) => b.text))).toEqual([["⏳ Зробити пізніше"], ["🔁 Замінити"], ["↩️ Назад"]]);
     await bot.press("↩️ Назад");
     expect(bot.view().text).toBe(screen); // вибір +1 не загубився
@@ -182,8 +182,13 @@ describe("P7.10 коротке тренування", () => {
     await bot.say("/trening");
     expect(rowsOf().map((r) => r.map((b) => b.text))).toEqual([["✅ Розминку зроблено", "⏭ Пропустити"], ["⏱ Коротше, до 25 хв"]]);
     expect(bot.view().text.endsWith("\nМало часу чи сил? Зробимо головне.")).toBe(true);
+    const warmup = bot.view().text;
     await bot.press("⏱");
     expect(await plan()).toEqual([[1, 3, 3], [2, 2, 3], [3, 0, 3], [4, 0, 2], [5, 0, 3]]);
+    // Розминка лишається на екрані, лише третьої кнопки вже немає.
+    expect(bot.view().text).toBe(warmup.replace("Мало часу чи сил? Зробимо головне.", "⏱ Сьогодні коротко, до 25 хв: <b>Присідання зі штангою, Жим лежачи</b>"));
+    expect(rowsOf().map((r) => r.map((b) => b.text))).toEqual([["✅ Розминку зроблено", "⏭ Пропустити"]]);
+    await bot.press("✅ Розминку");
     expect(bot.view().text).toContain("вправа 1/2");
     for (let i = 0; i < 5; i++) await bot.press("✅");
     expect(bot.view().text).toContain("Готово!");
@@ -270,6 +275,7 @@ describe("P7.10 коротке тренування", () => {
     expect(cut.map((x) => x[1])).toEqual([3, 2, 0, 0, 0]);
     await bot.tap(short);
     expect(await plan()).toEqual(cut);
+    await bot.press("Пропустити");
     await bot.press("✅");
     await bot.tap(short);
     expect(bot.answer()).toBe("Тренування вже йде");
@@ -362,6 +368,96 @@ describe("P7.10 коротке тренування", () => {
     expect((await plan()).map((x) => x[1])).toEqual([2, 3, 0, 0, 0]);
   });
 
+  it("день B: друга вправа — з іншої половини тіла, а не другий день ніг; відкладені вправи вибору не міняють", async () => {
+    const b = async () => (await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, "B"))!.id, bot.now))!.workout;
+    const w = await b();
+    expect(await repo.postponeSlot(OWNER, w.id, 6, 1)).toBe(true);
+    await bot.tap(`b:${w.id}`);
+    expect(bot.view().text).toContain("<b>Тяга горизонтального блока, Румунська тяга зі штангою</b>");
+    expect((await plan()).filter((x) => x[1]! > 0)).toEqual([[8, 2, 3], [6, 3, 3]]);
+    const lower = (id: number, l: boolean): ShortSlot => ({ id, planSets: 3, kind: "compound", lower: l });
+    const kept = (slots: ShortSlot[]) => [...shortPlan(slots, new Set())].filter(([, n]) => n > 0).map(([id]) => id);
+    expect(kept([lower(1, true), lower(2, true), lower(3, false)])).toEqual([1, 3]);
+    expect(kept([lower(1, false), lower(2, false), lower(3, true)])).toEqual([1, 3]);
+    expect(kept([lower(1, true), lower(2, true), lower(3, true)])).toEqual([1, 2]);
+  });
+
+  it("черга повних підходів — за тим самим днем: скорочене в дні A не чіпає дня B; забута оцінка й наступний день — як завжди", async () => {
+    const short = async (): Promise<number[]> => {
+      await bot.say("/trening");
+      await bot.press("⏱");
+      const sets = (await plan()).map((x) => x[1]!).filter((n) => n > 0);
+      await bot.press("Пропустити");
+      await bot.finish();
+      await bot.tap(bot.view().buttons[2]!.callback_data!);
+      bot.now += 3 * DAY;
+      return sets;
+    };
+    // A, B, A, B: у кожному дні перша й друга вправи по черзі мають три підходи.
+    expect([await short(), await short(), await short(), await short()]).toEqual([[3, 2], [3, 2], [2, 3], [2, 3]]);
+  });
+
+  it("день уже влазить у 25 хв — «Коротше» не пропонуємо", async () => {
+    await run("UPDATE program_exercises SET sets = 2 WHERE id = 1");
+    await run("UPDATE program_exercises SET sets = 1 WHERE id IN (2, 3, 4)");
+    await run("DELETE FROM program_exercises WHERE id IN (4, 5)");
+    await bot.say("/trening");
+    expect(rowsOf()).toHaveLength(1);
+    expect(bot.view().text).not.toContain("Мало часу");
+  });
+
+  it("після короткого дня екран не бреше: показано справді останні підходи й чесну причину", async () => {
+    await repo.setStartWeight(OWNER, 2, 40, 10, T0);
+    await dayA({ reps: (id, t) => (id === 2 ? 10 : t) });
+    await dayA({ short: true, reps: (id, t) => (id === 1 ? 6 : t) }); // жим 45 × 6, 6
+    const screen = async () => {
+      await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, "A"))!.id, bot.now);
+      await bot.say("/trening");
+      await bot.press("⏭");
+      return bot.view().text;
+    };
+    expect(await screen()).toContain("ціль <b>45 кг × 6</b>\n<i>Минулого разу: 45 × 6, 6</i>\n<i>Минулого разу було коротко, тож ціль та сама</i>");
+  });
+
+  it("у короткий день людина сама взяла більшу вагу — вона лишається; меншу — ні", async () => {
+    const after = async (weight: number): Promise<[number, number]> => {
+      await bot.fresh();
+      await repo.setStartWeight(OWNER, 2, 40, 10, T0);
+      await dayA({ reps: (id, t) => (id === 2 ? 10 : t) });
+      const { workout: w } = (await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, "A"))!.id, bot.now))!;
+      await bot.tap(`b:${w.id}`);
+      for (const n of [1, 2]) await repo.upsertSet(OWNER, { workoutId: w.id, programExerciseId: 2, exerciseId: 2, setNo: n, weightKg: weight, reps: 8, prescribedWeightKg: 45, prescribedReps: 6, skipped: false });
+      await repo.finishWorkout(OWNER, w.id, 3, bot.now);
+      bot.now += 3 * DAY;
+      const state = (await repo.setNovelty(OWNER, "some", T0), await repo.getNoveltyState(OWNER))!.sessions.get(2)!;
+      expect(state).toHaveLength(weight > 45 ? 2 : 1);
+      return next(2);
+    };
+    expect(await after(55)).toEqual([55, 9]);
+    expect(await after(40)).toEqual([45, 6]);
+  });
+
+  it("закрите тренування не відкладається й не скорочується; «Коротше» знімає очікування ваги", async () => {
+    await bot.start();
+    const w = await active();
+    await bot.press("⚖️ Вага");
+    await bot.tap(`b:${w.id}`);
+    expect((await active()).awaitInput).toBe(null);
+    await run("UPDATE workouts SET status = 'abandoned', finished_at = 1");
+    const before = await all("SELECT * FROM workout_slots ORDER BY position");
+    expect(await repo.postponeSlot(OWNER, w.id, 1, 1)).toBe(false);
+    expect(await repo.shortenWorkout(OWNER, w.id, new Map([[1, 1], [2, 1]]))).toBe(false);
+    expect(await all("SELECT * FROM workout_slots ORDER BY position")).toEqual(before);
+  });
+
+  it("замін немає — меню [⋯ Ще] їх і не обіцяє", async () => {
+    await run("DELETE FROM exercise_substitutes");
+    await bot.start();
+    await bot.press("⋯ Ще");
+    expect(bot.view().text).toBe("⏳ <b>Зайнято чи незручно зараз?</b>\nПрисідання зі штангою: зроби цю вправу останньою.");
+    expect(labels()).toEqual(["⏳ Зробити пізніше", "↩️ Назад"]);
+  });
+
   it("P7.10.9 тренування без знімка — «Коротше» дописує його для всіх слотів", async () => {
     await bot.say("/trening");
     await run("DELETE FROM workout_slots");
@@ -379,6 +475,7 @@ describe("P7.10 коротке тренування", () => {
     await bot.press("⏱");
     expect(await all("SELECT COUNT(*) AS n FROM workout_slots WHERE fresh = 1")).toEqual([{ n: 0 }]);
     expect((await activeDay()).slots.every((s) => s.exercise.id === s.base.id)).toBe(true);
+    await bot.press("Пропустити");
     await bot.finish();
     await bot.tap(bot.view().buttons[2]!.callback_data!);
     bot.now += 3 * DAY;
