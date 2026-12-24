@@ -97,6 +97,7 @@ function screen(slug: string, o: { showCues?: boolean; videoUrl?: string | null 
   const e = CATALOG.find((x) => x.slug === slug)!;
   const model: ScreenTextModel = {
     dayName: "Ноги",
+    easedFrom: null,
     slotIndex: 0,
     slotCount: 1,
     exercise: {
