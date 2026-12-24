@@ -1,7 +1,7 @@
 test = "npx vitest run test/exercise-guide.test.ts --reporter=dot"
 timeout = 120
 
-# Мутанти розбору «Чому ця вправа?» (docs/spec/exercise-guide.md, розділ 6).
+# Мутанти розбору «Чому ця вправа?» (docs/spec/exercise-guide.md, розділ 6). G32–G35 і G37 — мутанти рев'юера, що вижили на 26965c9.
 
 [[mutant]]
 id = "G1"
@@ -50,8 +50,8 @@ match = "lat-pulldown: названі вправи існують"
 [[mutant]]
 id = "G6"
 file = "src/domain/exercise-guide.ts"
-old = '''Опускай плиту 4 секунди або затримуй руківʼя біля грудей на 2.'''
-new = '''Опускай плиту 4 секунди. Зупиняй гриф на грудях на секунду в кожному повторі.'''
+old = '''Опускай плитку 4 секунди або затримуй руківʼя біля грудей на 2.'''
+new = '''Опускай плитку 4 секунди. Зупиняй гриф на грудях на секунду в кожному повторі.'''
 why = "речення з іншої вправи"
 match = "жодне речення не повторюється"
 
@@ -66,8 +66,8 @@ match = "немає російських літер"
 [[mutant]]
 id = "G8"
 file = "src/domain/guide-role.ts"
-old = '''days.find((d) => d.code === x.activeDayCode) ?? days[0]'''
-new = '''days[0]'''
+old = '''const today = days.find((d) => d.code === x.activeDayCode);'''
+new = '''const today = days.find((d) => d.code === "");'''
 why = "день активного тренування ігнорується"
 match = "день активного тренування важливіший"
 
@@ -114,7 +114,7 @@ match = "одностороння"
 [[mutant]]
 id = "G14"
 file = "src/domain/guide-role.ts"
-old = '''GOAL_ROLE[x.goal][x.kind ?? "accessory"]'''
+old = '''GOAL_ROLE[x.goal][kind]'''
 new = '''GOAL_ROLE[x.goal].compound'''
 why = "пояснення цілі не залежить від виду вправи"
 match = "ціль: своє пояснення"
@@ -122,10 +122,10 @@ match = "ціль: своє пояснення"
 [[mutant]]
 id = "G15"
 file = "src/domain/guide-role.ts"
-old = '''} else if (x.replaces) {'''
-new = '''} else if (x.replaces === "") {'''
-why = "заміну не названо"
-match = "не в плані: заміна"
+old = '''} else if (x.swap) {'''
+new = '''} else if (x.swap && x.goal) {'''
+why = "заміну без цілі не названо"
+match = "порядок: вправа активного дня"
 
 [[mutant]]
 id = "G16"
@@ -138,8 +138,8 @@ match = "межа назви діє"
 [[mutant]]
 id = "G17"
 file = "src/bot/guide-view.ts"
-old = '''    fold([L.benefits, esc(g.benefits)]),'''
-new = '''    fold([L.benefits, esc(g.benefits)]),
+old = '''    fold([L.caution, esc(g.caution), GUIDE_STOP]),'''
+new = '''    fold([L.caution, esc(g.caution), GUIDE_STOP]),
     fold([L.benefits, esc(g.benefits.repeat(4))]),'''
 why = "екран довший за межу"
 match = "з найдовшим рядком людини"
@@ -147,8 +147,9 @@ match = "з найдовшим рядком людини"
 [[mutant]]
 id = "G18"
 file = "src/bot/guide-view.ts"
-old = '''fold([L.scale, `${L.easier} ${esc(g.easier)}`, `${L.harder} ${esc(g.harder)}`])'''
-new = '''fold([L.scale, `${L.easier} ${esc(g.easier)}`])'''
+old = '''      `${L.harder} ${esc(g.harder)}`,
+'''
+new = ''''''
 why = "поле harder не показано"
 match = "зверху коротка відповідь"
 
@@ -197,8 +198,8 @@ match = "одне нове повідомлення"
 [[mutant]]
 id = "G24"
 file = "src/bot/why-flow.ts"
-old = '''answer = undefined;'''
-new = '''answer = { text: short };'''
+old = '''        answer = undefined; //'''
+new = '''        answer = { text: short }; //'''
 why = "поверх розбору ще й тост"
 match = "одне нове повідомлення"
 
@@ -213,10 +214,10 @@ match = "кожна вправа каталогу"
 [[mutant]]
 id = "G26"
 file = "src/bot/why-flow.ts"
-old = '''replaces = today.slots[i]?.exercise.nameUk ?? null;'''
-new = '''replaces = null;'''
-why = "заміна не шукається"
-match = "заміна сьогоднішнього слота"
+old = '''if (!pos || pos.rows.length > 0) return null;'''
+new = '''return null;'''
+why = "можлива заміна не шукається"
+match = "h:7 у дні A до першого підходу"
 
 [[mutant]]
 id = "G27"
@@ -261,3 +262,143 @@ old = '''d === GUIDE_CLOSE_CB || '''
 new = ''''''
 why = "«Назад» пішло в потік тренування"
 match = "видаляє розбір"
+
+[[mutant]]
+id = "G32"
+file = "src/bot/guide-view.ts"
+old = '''`${L.easier} ${esc(g.easier)}`,
+      `${L.harder} ${esc(g.harder)}`'''
+new = '''`${L.harder} ${esc(g.easier)}`,
+      `${L.easier} ${esc(g.harder)}`'''
+why = "рев'ю: підписи «Легше» й «Важче» поміняно місцями"
+match = "еталон: повний рендер"
+
+[[mutant]]
+id = "G33"
+file = "src/bot/why-flow.ts"
+old = '''activeDayCode: today?.code ?? null'''
+new = '''activeDayCode: null'''
+why = "рев'ю: активний день не доходить до рядка"
+match = "коли присідання вже почато"
+
+[[mutant]]
+id = "G34"
+file = "src/bot/why-flow.ts"
+old = '''units: unitsOf(e)'''
+new = '''units: undefined'''
+why = "рев'ю: одиниці сторони не доходять до рядка"
+match = "одиниці й вага тіла"
+
+[[mutant]]
+id = "G35"
+file = "src/bot/why-flow.ts"
+old = '''if (!(err instanceof GrammyError)) throw err;'''
+new = '''if (!(err instanceof GrammyError)) return;'''
+why = "рев'ю: не-Telegram помилку видалення проковтнуто"
+match = "не-Telegram помилку не проковтнуто"
+
+[[mutant]]
+id = "G36"
+file = "src/bot/why-flow.ts"
+old = '''if (!(e instanceof GrammyError)) throw e;'''
+new = ''''''
+why = "не-Telegram помилку зняття кнопки проковтнуто"
+match = "не-Telegram помилку не проковтнуто"
+
+[[mutant]]
+id = "G37"
+file = "src/bot/guide-view.ts"
+old = '''      esc(g.pick),
+'''
+new = '''      esc(g.benefits),
+'''
+why = "рев'ю: користь під заголовком «Чому саме вона»"
+match = "еталон: повний рендер"
+
+[[mutant]]
+id = "G38"
+file = "src/bot/guide-view.ts"
+old = '''esc(g.caution), GUIDE_STOP'''
+new = '''GUIDE_STOP, esc(g.caution)'''
+why = "спільне правило витісняє застереження зі згорнутих рядків"
+match = "застереження саме цієї вправи"
+
+[[mutant]]
+id = "G39"
+file = "src/bot/why-flow.ts"
+old = '''if (made >= 0) return facts(made, true);'''
+new = ''''''
+why = "зроблену заміну не названо"
+match = "після зробленої заміни"
+
+[[mutant]]
+id = "G40"
+file = "src/bot/why-flow.ts"
+old = '''facts(made, true)'''
+new = '''facts(made, false)'''
+why = "після зробленої заміни «може замінити»"
+match = "після зробленої заміни"
+
+[[mutant]]
+id = "G41"
+file = "src/bot/why-flow.ts"
+old = '''if (!pos || pos.rows.length > 0) return null;'''
+new = '''if (!pos) return null;'''
+why = "заміну обіцяно після першого підходу"
+match = "коли присідання вже почато"
+
+[[mutant]]
+id = "G42"
+file = "src/bot/why-flow.ts"
+old = '''const pos = position(today, sets);'''
+new = '''const pos = position(today, []);'''
+why = "перший підхожий слот замість поточного"
+match = "слот — той, на якому людина"
+
+[[mutant]]
+id = "G43"
+file = "src/domain/guide-role.ts"
+old = '''?? (x.swap ? undefined : days[0])'''
+new = '''?? days[0]'''
+why = "інший день важливіший за заміну в сьогоднішньому"
+match = "порядок: вправа активного дня"
+
+[[mutant]]
+id = "G44"
+file = "src/domain/guide-role.ts"
+old = '''x.activeDayCode !== null && !today ? "в іншому дні плану: " : ""'''
+new = '''""'''
+why = "інший день не названо іншим"
+match = "порядок: вправа активного дня"
+
+[[mutant]]
+id = "G45"
+file = "src/domain/guide-role.ts"
+old = '''other ? "того" : "цього"'''
+new = '''other ? "цього" : "цього"'''
+why = "«цього дня» про інший день"
+match = "порядок: вправа активного дня"
+
+[[mutant]]
+id = "G46"
+file = "src/domain/guide-role.ts"
+old = ''' && x.bodyweight ? STRENGTH'''
+new = ''' && !x.bodyweight ? STRENGTH'''
+why = "«сила» з вагою тіла обіцяє робочу вагу"
+match = "сила для вправи з вагою тіла"
+
+[[mutant]]
+id = "G47"
+file = "src/bot/why-flow.ts"
+old = '''bodyweight: e.equipment === "bodyweight"'''
+new = '''bodyweight: false'''
+why = "вага тіла не доходить до рядка"
+match = "одиниці й вага тіла"
+
+[[mutant]]
+id = "G48"
+file = "src/bot/why-flow.ts"
+old = '''        answer = undefined; //'''
+new = '''        //'''
+why = "збій відправки названо «Кнопка застаріла»"
+match = "збій відправки розбору"

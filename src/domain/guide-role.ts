@@ -20,15 +20,30 @@ export interface RoleDay {
   slots: readonly RoleSlot[];
 }
 
+/** Вправа слота сьогоднішнього дня, на місці якої стоїть або може стати ця. */
+export interface RoleSwap {
+  nameUk: string;
+  /** Номер слота в дні, від 1. */
+  position: number;
+  slotCount: number;
+  sets: number;
+  repMin: number;
+  repMax: number;
+  /** true — заміну вже зроблено (є записані підходи); false — її лише пропонує поточний слот. */
+  done: boolean;
+}
+
 export interface RoleInput {
   exerciseId: number;
   kind: ExerciseKind | null;
+  /** Вправа з вагою тіла: сила росте повторами, а не кілограмами. */
+  bodyweight?: boolean;
   units?: ExerciseUnits;
   days: readonly RoleDay[];
-  /** День активного тренування: його роль важливіша за інші дні. */
+  /** День активного тренування. Порядок: вправа цього дня → заміна в ньому → інший день плану. */
   activeDayCode: string | null;
-  /** Вправа плану, яку ця може замінити сьогодні; має сенс, лише коли самої вправи в плані немає. */
-  replaces: string | null;
+  /** Заміна в активному дні; null — ні зробленої, ні можливої. */
+  swap: RoleSwap | null;
   goal: Goal | null;
 }
 
@@ -63,29 +78,38 @@ const GOAL_ROLE: Record<Exclude<Goal, "other">, Record<ExerciseKind, string>> = 
   },
 };
 
+/** «Сила» для великих вправ із вагою тіла: робочої ваги, що росте, у них немає. */
+const STRENGTH_BODYWEIGHT = "вага тіла майже стала, тож силу видно з нових повторів";
+
 /** null — сказати про людину нічого (немає програми й цілі). */
 export function roleLine(x: RoleInput): string | null {
   const parts: string[] = [];
+  const tail = repsTail(x.units ?? NO_UNITS);
   const days = x.days.filter((d) => d.slots.some((s) => s.exerciseId === x.exerciseId));
-  const day = days.find((d) => d.code === x.activeDayCode) ?? days[0];
+  const today = days.find((d) => d.code === x.activeDayCode);
+  const day = today ?? (x.swap ? undefined : days[0]);
   if (day) {
     const i = day.slots.findIndex((s) => s.exerciseId === x.exerciseId);
     const slot = day.slots[i]!;
-    const reps = `${slot.sets} × ${slot.repMin}–${slot.repMax}${repsTail(x.units ?? NO_UNITS)}`;
-    parts.push(`«${short(day.name)}», вправа ${i + 1} з ${day.slots.length}, ${reps}.`);
+    const reps = `${slot.sets} × ${slot.repMin}–${slot.repMax}${tail}`;
+    const other = x.activeDayCode !== null && !today ? "в іншому дні плану: " : "";
+    parts.push(`${other}«${short(day.name)}», вправа ${i + 1} з ${day.slots.length}, ${reps}.`);
     if (slot.kind === "compound") {
       const group = GROUP_ACC[slot.muscleGroup];
       const same = day.slots.filter((s) => s.kind === "compound" && s.muscleGroup === slot.muscleGroup).length;
       if (i === 0) parts.push("Стоїть першою, поки сил найбільше.");
-      else if (group && same === 1) parts.push(`Єдина велика вправа на ${group} цього дня.`);
+      else if (group && same === 1) parts.push(`Єдина велика вправа на ${group} ${other ? "того" : "цього"} дня.`);
     }
-  } else if (x.replaces) {
-    parts.push(`у твоєму плані її немає, сьогодні вона може замінити «${short(x.replaces)}».`);
+  } else if (x.swap) {
+    const s = x.swap;
+    const place = `вправа ${s.position} з ${s.slotCount}, ${s.sets} × ${s.repMin}–${s.repMax}${tail}.`;
+    parts.push(s.done ? `сьогодні вона стоїть замість «${short(s.nameUk)}»: ${place}` : `сьогодні вона може замінити «${short(s.nameUk)}»: ${place}`);
   } else if (x.days.length > 0) {
     parts.push("зараз її немає у твоєму плані.");
   }
   if (x.goal && x.goal !== "other") {
-    const why = GOAL_ROLE[x.goal][x.kind ?? "accessory"];
+    const kind = x.kind ?? "accessory";
+    const why = x.goal === "strength" && kind === "compound" && x.bodyweight ? STRENGTH_BODYWEIGHT : GOAL_ROLE[x.goal][kind];
     parts.push(`${parts.length > 0 ? "Ціль" : "ціль"} «${GOAL_LABELS[x.goal]}»: ${why}.`);
   }
   return parts.length > 0 ? parts.join(" ") : null;

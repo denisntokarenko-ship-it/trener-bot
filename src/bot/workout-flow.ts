@@ -4,6 +4,7 @@ import { GrammyError, type Context } from "grammy";
 import type { Exercise, ProgramDay, Repo, Slot, Workout, WorkoutSetRow } from "../db/repo";
 import { nextDayCode, type Prescription } from "../domain/progression";
 import { MAX_WEIGHT_KG, parseCb, type Cb } from "./callbacks";
+import { position } from "./position";
 import { prescribeSlot } from "./prescribe";
 import { buildProgress } from "../domain/records";
 import { addDays, localDate } from "../domain/time";
@@ -63,15 +64,6 @@ interface AwaitState {
   r: number;
   /** message_id екрана, що став підказкою. */
   m: number;
-}
-
-/** Поточна позиція з БД: перший слот, де рядків менше за sets (phase-1-flow.md, «Поточна позиція»). */
-function position(day: ProgramDay, sets: readonly WorkoutSetRow[]): { index: number; slot: Slot; rows: WorkoutSetRow[] } | null {
-  for (const [index, slot] of day.slots.entries()) {
-    const rows = sets.filter((s) => s.programExerciseId === slot.id);
-    if (rows.length < slot.sets) return { index, slot, rows };
-  }
-  return null;
 }
 
 function isNotModified(err: unknown): boolean {

@@ -1,12 +1,13 @@
 // «Чому ця вправа?» (docs/spec/phase-5-why.md; розбір — docs/spec/exercise-guide.md): довідка окремим повідомленням під екраном вправи.
 // Екран вправи не редагується, у БД нічого не пишеться, стан тренування не перевіряється; «↩️ Назад» прибирає довідку.
 import { GrammyError, type Context } from "grammy";
-import type { Exercise, ProgramDay, Repo } from "../db/repo";
+import type { Exercise, ProgramDay, Repo, WorkoutSetRow } from "../db/repo";
 import { guideFor } from "../domain/exercise-guide";
 import { whyFor } from "../domain/exercise-why";
-import { roleLine, type RoleDay } from "../domain/guide-role";
+import { roleLine, type RoleDay, type RoleSwap } from "../domain/guide-role";
 import { unitsOf } from "../domain/units";
 import { GUIDE_CLOSE_CB, guideKeyboard, guideText } from "./guide-view";
+import { position } from "./position";
 import { ANSWER, dayName } from "./texts";
 
 /** `h:<exercise_id>` або `h:x` («Назад»); окремий маршрут, не в FIELDS callbacks.ts (інакше dispatch зняв би клавіатуру). */
@@ -28,6 +29,23 @@ const toRoleDay = (d: ProgramDay): RoleDay => ({
 });
 
 export function createWhyFlow(repo: Repo) {
+  /**
+   * Заміна в сьогоднішньому дні: спершу вже зроблена (записані підходи іншої вправи слота), далі — можлива на слоті,
+   * де людина зараз. Після першого підходу слот закріплено, тож «може замінити» вже неправда (phase-1-flow.md, «Заміна»).
+   */
+  async function swapToday(e: Exercise, today: ProgramDay, sets: readonly WorkoutSetRow[]): Promise<RoleSwap | null> {
+    const facts = (index: number, done: boolean): RoleSwap => {
+      const s = today.slots[index]!;
+      return { nameUk: s.exercise.nameUk, position: index + 1, slotCount: today.slots.length, sets: s.sets, repMin: s.repMin, repMax: s.repMax, done };
+    };
+    const row = sets.find((s) => s.exerciseId === e.id);
+    const made = row ? today.slots.findIndex((s) => s.id === row.programExerciseId) : -1;
+    if (made >= 0) return facts(made, true);
+    const pos = position(today, sets);
+    if (!pos || pos.rows.length > 0) return null;
+    return (await repo.getSubstitutes(pos.slot.exercise.id)).some((x) => x.id === e.id) ? facts(pos.index, false) : null;
+  }
+
   /** Рядок «Для тебе» з програми й профілю. Збій читання не забирає сам розбір: рядка просто немає. */
   async function personal(userId: number, e: Exercise): Promise<string | null> {
     try {
@@ -35,19 +53,16 @@ export function createWhyFlow(repo: Repo) {
       const loaded = await Promise.all((program?.days ?? []).map((d) => repo.getProgramDay(userId, d.code)));
       const days = loaded.filter((d): d is ProgramDay => d !== null);
       const today = days.find((d) => d.code === active?.dayCode);
-      let replaces: string | null = null;
-      if (today && !days.some((d) => d.slots.some((s) => s.exercise.id === e.id))) {
-        const subs = await Promise.all(today.slots.map((s) => repo.getSubstitutes(s.exercise.id)));
-        const i = subs.findIndex((list) => list.some((x) => x.id === e.id));
-        replaces = today.slots[i]?.exercise.nameUk ?? null;
-      }
+      const planned = today?.slots.some((s) => s.exercise.id === e.id) ?? false;
+      const swap = active && today && !planned ? await swapToday(e, today, await repo.getWorkoutSets(userId, active.id)) : null;
       return roleLine({
         exerciseId: e.id,
         kind: e.kind ?? null,
+        bodyweight: e.equipment === "bodyweight",
         units: unitsOf(e),
         days: days.map(toRoleDay),
         activeDayCode: today?.code ?? null,
-        replaces,
+        swap,
         goal: profile?.goal ?? null,
       });
     } catch (err) {
@@ -85,8 +100,8 @@ export function createWhyFlow(repo: Repo) {
         const short = exercise && whyFor(exercise.slug);
         const guide = exercise && guideFor(exercise.slug);
         if (!exercise || !short || !guide) return;
+        answer = undefined; // збій відправки — не «Кнопка застаріла»: про нього скаже replyFailure
         await ctx.reply(guideText(exercise.nameUk, short, guide, await personal(ctx.from!.id, exercise)), { reply_markup: guideKeyboard() });
-        answer = undefined;
       } finally {
         await ctx.answerCallbackQuery(answer);
       }

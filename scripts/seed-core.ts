@@ -65,7 +65,7 @@ const ACCESSORY_IDS = new Set([5, 10, 18]);
 
 const BASE: BaseEntry[] = [
   { id: 1, slug: "barbell-squat", nameUk: "Присідання зі штангою", equipment: "barbell", stepKg: 5, minKg: 20, group: "legs",
-    cues: ["Спина рівна, корпус напружений, погляд уперед", "Коліна йдуть за носками, не зводь їх усередину", "Опускайся до паралелі, вставай через пʼяти"],
+    cues: ["Спина рівна, корпус напружений, погляд уперед", "Коліна йдуть за носками, не зводь їх усередину", "Опускайся до паралелі, тисни в підлогу всією стопою"],
     substitutes: ["leg-press", "goblet-squat"] },
   { id: 2, slug: "barbell-bench-press", nameUk: "Жим лежачи", equipment: "barbell", stepKg: 5, minKg: 20, group: "chest",
     cues: ["Лопатки зведені, стопи впираються в підлогу", "Опускай гриф до низу грудей під контролем", "Лікті під кутом близько 45°, тисни без ривка"],
@@ -95,7 +95,7 @@ const BASE: BaseEntry[] = [
     cues: ["Не розгойдуйся, плечі активні, лопатки вниз", "Піднімай ноги силою преса, без ривка", "Опускай ноги повільно, під контролем"],
     substitutes: ["hanging-knee-raise", "cable-crunch"] },
   { id: 11, slug: "goblet-squat", nameUk: "Гоблет-присідання", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "legs",
-    cues: ["Гантель біля грудей, спина рівна", "Коліна за носками, лікті між колінами внизу", "Вставай через пʼяти, корпус вертикальний"],
+    cues: ["Гантель біля грудей, спина рівна", "Коліна за носками, лікті між колінами внизу", "Вставай, тиснучи всією стопою, корпус вертикальний"],
     substitutes: ["leg-press", "dumbbell-lunge", "glute-bridge"] },
   { id: 12, slug: "dumbbell-bench-press", nameUk: "Жим гантелей лежачи", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "chest",
     cues: ["Лопатки зведені, стопи на підлозі", "Опускай гантелі до рівня грудей під контролем", "Тисни вгору, лікті під кутом близько 45°"],
@@ -128,7 +128,7 @@ const NEW: Omit<CatalogEntry, "videoUrl" | "unilateral">[] = [
   { id: 20, slug: "dumbbell-lunge", nameUk: "Випади з гантелями", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "legs", pattern: "squat", kind: "accessory", place: "both", minLevel: 1, stress: ["knee"],
     cues: ["Корпус прямо, гантелі опущені вздовж тіла", "Коліно передньої ноги не виходить за носок далеко", "Опускайся контрольовано, відштовхуйся передньою ногою"],
     substitutes: ["goblet-squat", "leg-press"] },
-  { id: 21, slug: "glute-bridge", nameUk: "Ягодичний місток", equipment: "bodyweight", stepKg: 0, minKg: 0, group: "legs", pattern: "hinge", kind: "accessory", place: "both", minLevel: 1, stress: [],
+  { id: 21, slug: "glute-bridge", nameUk: "Сідничний місток", equipment: "bodyweight", stepKg: 0, minKg: 0, group: "legs", pattern: "hinge", kind: "accessory", place: "both", minLevel: 1, stress: [],
     cues: ["Поперек не прогинай, прес напружений", "Стопи близько до сідниць, спирайся на пʼяти", "Вгорі стисни сідниці, опускайся повільно"],
     substitutes: ["dumbbell-romanian-deadlift", "barbell-romanian-deadlift"] },
   { id: 22, slug: "dumbbell-overhead-press", nameUk: "Жим гантелей стоячи", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "shoulders", pattern: "vpush", kind: "compound", place: "both", minLevel: 1, stress: ["shoulder"],
