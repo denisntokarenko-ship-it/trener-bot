@@ -1,0 +1,59 @@
+# Мутанти «Минулого разу» (phase-1-flow.md, «Екран вправи»).
+test = "npx vitest run --reporter=dot test/last-time.test.ts"
+timeout = 180
+
+[[mutant]]
+id = "L1"
+file = "src/bot/texts.ts"
+old = '''m.setNo === 1 ? reasonLine(m, bodyweight) : null'''
+new = '''reasonLine(m, bodyweight)'''
+why = "причина висить на кожному підході"
+match = "підхід 1"
+
+[[mutant]]
+id = "L2"
+file = "src/bot/texts.ts"
+old = '''if (g && (bodyweight || g.weightKg === s.weightKg))'''
+new = '''if (g)'''
+why = "інша вага зливається в одну"
+match = "Минулого разу"
+
+[[mutant]]
+id = "L3"
+file = "src/bot/workout-flow.ts"
+old = '''weightKg === pres.weightKg ? { kind'''
+new = '''true ? { kind'''
+why = "пояснює вагу, яку обрала людина"
+match = "свою вагу"
+
+[[mutant]]
+id = "L4"
+file = "src/bot/prescribe.ts"
+old = '''s.skipped || s.weightKg === null'''
+new = '''s.weightKg === undefined'''
+why = "пропуск показано як підхід"
+match = "пропущений"
+
+[[mutant]]
+id = "L5"
+file = "src/bot/texts.ts"
+old = '''return same ? weight + cap(m.reason.reps > best'''
+new = '''return true ? weight + cap(m.reason.reps > best'''
+why = "«вага та сама», хоча вона інша"
+match = "не та сама"
+
+[[mutant]]
+id = "L6"
+file = "src/bot/workout-flow.ts"
+old = '''reps: pres.targetReps } : null'''
+new = '''reps: o.r ?? pres.targetReps } : null'''
+why = "[−1] міняє причину"
+match = "−1"
+
+[[mutant]]
+id = "L7"
+file = "src/bot/prescribe.ts"
+old = '''sessions.at(-1)?.sets'''
+new = '''sessions.at(0)?.sets'''
+why = "показано найдавнішу сесію"
+match = "остання"
