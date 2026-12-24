@@ -69,7 +69,7 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
     await next();
   });
 
-  const flow = createWorkoutFlow(repo, now, opts.restTimer, noveltyEnabled);
+  const flow = createWorkoutFlow(repo, now, opts.restTimer, noveltyEnabled, opts.waitUntil);
   const why = createWhyFlow(repo);
   const onboarding = createOnboardingFlow(repo, now);
   const weight = createWeightFlow(repo, now);

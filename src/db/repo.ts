@@ -701,6 +701,11 @@ export function createRepo(db: Db) {
       return res.meta.changes;
     },
 
+    /** Чи цей апдейт уже записано (нічого не пише). */
+    async isUpdateProcessed(updateId: number): Promise<boolean> {
+      return (await db.select({ id: processedUpdates.updateId }).from(processedUpdates).where(eq(processedUpdates.updateId, updateId)).limit(1)).length > 0;
+    },
+
     /** true — апдейт новий і щойно записаний; false — уже оброблявся. */
     async markUpdateProcessed(updateId: number, now: number = Date.now()): Promise<boolean> {
       const res = await db

@@ -4,9 +4,10 @@ import type { Context } from "grammy";
 import type { Exercise, Repo, Workout, WorkoutDay, WorkoutDaySlot, WorkoutSetRow } from "../db/repo";
 import { isSofter, lighterKg, type PainEvent } from "../domain/pain";
 import type { Cb } from "./callbacks";
-import { deliver, limited } from "./pain-send";
+import { deliver, limited, within, type Signal } from "./pain-send";
 import { painAsk, painMild, painStop, painWhich, isPainStopCb, parsePainCb, type PainCb } from "./pain-view";
 import { position } from "./position";
+import { PAIN_DEDUP_MS, PAIN_WAIT_MS } from "../config";
 import { ANSWER, PAIN_ANSWER, painDoneText, withPainNote } from "./texts";
 import type { ScreenModel } from "./workout-view";
 import type { InlineKeyboard } from "grammy";
@@ -43,9 +44,10 @@ export interface PainKit {
   model(userId: number, w: Workout, day: FlowDay, sets: Sets, o: Choice): Promise<ScreenModel | null>;
   screen(userId: number, w: Workout, day: FlowDay, sets: Sets, o?: Choice): Promise<Rendered>;
   skip(ctx: Context, userId: number, cb: Cb, w: Workout, day: FlowDay, sets: Sets, current: (text: string) => Promise<string>, after: FlowDay): Promise<string | undefined>;
-  edit(ctx: Context, r: Rendered): Promise<void>;
+  edit(ctx: Context, r: Rendered, signal?: Signal): Promise<void>;
   dropKeyboard(ctx: Context): Promise<void>;
   cancelRest(userId: number): Promise<void>;
+  waitUntil(p: Promise<unknown>): void;
 }
 
 const MAX_SOFTER = 2;
@@ -107,16 +109,24 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
       await repo.recordPain(userId, w.id, event("sharp", await whereSharp(userId, cb, day, sets), sets), now());
       return true;
     });
-    try {
-      const { sent, alerted } = await text;
+    const shown = text.then(async ({ sent, alerted }) => {
       await Promise.all([
         alerted ? undefined : step("answer", () => limited((signal) => ctx.answerCallbackQuery(undefined, signal))),
         step("keyboard", () => limited(() => kit.dropKeyboard(ctx))),
       ]);
-      // Зупиняти нічого: текст лишається, а його кнопки були б порожні.
-      if (cb && sent && (await record) === false) await step("strip", () => limited((signal) => ctx.api.editMessageReplyMarkup(sent.chat.id, sent.message_id, {}, signal)));
+      return sent;
+    });
+    // Зупиняти нічого: текст лишається, а його кнопки були б порожні.
+    const strip = Promise.all([shown.catch(() => null), record]).then(async ([sent, open]) => {
+      if (cb && sent && open === false) await step("strip", () => limited((signal) => ctx.api.editMessageReplyMarkup(sent.chat.id, sent.message_id, {}, signal)));
+    });
+    // Таймер і позначку чекаємо недовго: інакше завислий виклик тримає вебхук, і Telegram повторить 🛑 - другий Е2.
+    const tail = Promise.all([rest, strip]);
+    kit.waitUntil(tail);
+    try {
+      await shown;
     } finally {
-      await Promise.all([rest, record]);
+      await within(tail, PAIN_WAIT_MS);
     }
   }
 
@@ -128,7 +138,13 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
       await ctx.answerCallbackQuery({ text: ANSWER.stale });
       return;
     }
-    const text = deliver(ctx, () => kit.edit(ctx, painAsk(cb)));
+    // Повтор доставки: Е1 уже показано. Не малюємо його поверх нового екрана, не гасимо відпочинку й очікування ваги.
+    // База мовчить - вважаємо натискання новим: Е1 зі 103 важливіший за повтор.
+    if (await within(step("seen", () => repo.isUpdateProcessed(ctx.update.update_id)), PAIN_DEDUP_MS)) {
+      await step("answer", () => limited((signal) => ctx.answerCallbackQuery(undefined, signal)));
+      return;
+    }
+    const text = deliver(ctx, (signal) => kit.edit(ctx, painAsk(cb), signal));
     const rest = kit.cancelRest(userId);
     const state = step("open", async () => {
       const w = await repo.getWorkout(userId, cb.w);
@@ -137,10 +153,18 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
       if (w.awaitInput) await repo.setAwaitInput(userId, w.id, null);
       return { w, day, sets: await repo.getWorkoutSets(userId, w.id) };
     });
+    // Позначаємо лише показане: не дійшло нічого - 500, і повтор доставки має намалювати Е1.
+    const mark = text.then(() => step("mark", () => repo.markUpdateProcessed(ctx.update.update_id, now())), () => undefined);
+    const tail = Promise.all([rest, state, mark]);
+    kit.waitUntil(tail);
+    // Один строк на все після тексту: відлік - від першого очікування.
+    let waited: Promise<unknown> | undefined;
+    const wait = (): Promise<unknown> => (waited ??= within(tail, PAIN_WAIT_MS));
     try {
       const { alerted } = await text;
       if (!alerted) await step("answer", () => limited((signal) => ctx.answerCallbackQuery(undefined, signal)));
-      const s = await state;
+      // База спізнилась - екран не переписуємо: людина вже могла піти далі.
+      const s = await Promise.race([state, wait().then(() => undefined)]);
       if (!s) return;
       await step("refresh", async () => {
         if (isStopped(s.day)) {
@@ -152,7 +176,7 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
         }
       });
     } finally {
-      await Promise.all([rest, state]);
+      await wait();
     }
   }
 

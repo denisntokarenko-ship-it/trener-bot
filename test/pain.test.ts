@@ -269,12 +269,12 @@ describe("P8.2.1–P8.2.7 зупинитись", () => {
 describe("P8.2.4 Е2 приходить завжди", () => {
   let tg = fakeTelegram();
   let id = 9000;
-  const red = async (data: string, o: { env?: Env; from?: number; rest?: RestTimerPort; fetch?: typeof fetch; id?: number; cold?: boolean } = {}): Promise<Response> => {
+  const red = async (data: string, o: { env?: Env; from?: number; rest?: RestTimerPort; fetch?: typeof fetch; id?: number; cold?: boolean; bg?: Promise<unknown>[] } = {}): Promise<Response> => {
     const from = o.from ?? OWNER;
     const e = o.env ?? env;
     const update = { update_id: o.id ?? id++, callback_query: { id: "cb", from: { id: from, is_bot: false, first_name: "Денис" }, chat_instance: "ci", data, message: { message_id: 7, date: 0, chat: { id: from, type: "private", first_name: "Денис" }, text: "екран" } } } as Update;
     const f = o.fetch ?? tg.fetch;
-    return handleRequest(webhookRequest(update), e, telegramHandler(e, { fetch: f, botInfo: o.cold ? undefined : botInfo, now: () => bot.now, noveltyEnabled: true, restTimer: o.rest }), undefined, { fetch: f });
+    return handleRequest(webhookRequest(update), e, telegramHandler(e, { fetch: f, botInfo: o.cold ? undefined : botInfo, now: () => bot.now, noveltyEnabled: true, restTimer: o.rest, waitUntil: o.bg ? (p) => void o.bg!.push(p) : undefined }), undefined, { fetch: f });
   };
   /** База, що відмовляє на запитах, які підпадають під `bad`. */
   const broken = (bad: (q: string) => boolean): Env => ({
@@ -553,6 +553,113 @@ describe("P8.2.4 Е2 приходить завжди", () => {
   it.each([["уся", () => true], ["після дедупу", (q: string) => !/processed_updates/.test(q)]] as [string, (q: string) => boolean][])("п.7 Е1 приходить, коли база лежить: %s", async (_n, bad) => {
     expect((await red(data.replace("e:r:", "e:o:"), { env: broken(bad) })).status).toBe(200);
     expect(tg.calls.filter((c) => c.method === "editMessageText").map((c) => c.payload.text)).toEqual([E1]);
+  });
+
+  /** Запит, що підпадає під `match`, і таймер висять, доки не відпустять. */
+  const hung = (match: (q: string) => boolean, batch = false) => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const rest: RestTimerPort = { arm: async () => undefined, cancel: () => gate, screen: async () => undefined };
+    const wrap = (s: D1PreparedStatement): D1PreparedStatement =>
+      new Proxy(s, {
+        get(a, b) {
+          const x = Reflect.get(a, b) as (...z: unknown[]) => unknown;
+          if (b === "bind") return (...z: unknown[]) => wrap(a.bind(...z));
+          return typeof x === "function" ? async (...z: unknown[]) => (await gate, x.apply(a, z)) : x;
+        },
+      });
+    const db = new Proxy(env.DB, {
+      get(t, k) {
+        const v = Reflect.get(t, k) as unknown;
+        if (k === "prepare") return (q: string) => (match(q) ? wrap(t.prepare(q)) : t.prepare(q));
+        // Позначка пишеться пакетом, повз окремі виклики запиту.
+        if (k === "batch" && batch) return async (s: D1PreparedStatement[]) => (await gate, t.batch(s));
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+      },
+    });
+    return { env: { ...env, DB: db } as Env, rest, release };
+  };
+
+  it.each([["e:r:", "sendMessage", E2, /(?!)/, true], ["e:o:", "editMessageText", E1, /from "workouts"/i, false]] as const)("а: %s - таймер і база висять: вебхук відповідає за кілька секунд, решта доробляється у waitUntil", async (a, m, text, match, batch) => {
+    const h = hung((q) => match.test(q), batch);
+    const bg: Promise<unknown>[] = [];
+    let done: Response | undefined;
+    const p = red(data.replace("e:r:", a), { env: h.env, rest: h.rest, bg }).then((r) => (done = r));
+    await vi.waitFor(() => expect(done?.status).toBe(200), { timeout: 6000 });
+    expect(tg.calls.filter((c) => c.method === m && c.payload.text === text)).toHaveLength(1);
+    expect(await events()).toEqual([]);
+    h.release();
+    await p;
+    await Promise.all(bg);
+    expect(await events()).toEqual(a === "e:r:" ? SHARP : []);
+  }, 20_000);
+
+  it("б: повтор доставки [🩹 Болить] не гасить відпочинку й очікування ваги і не малює Е1 поверх", async () => {
+    const { calls, rest } = spyRest();
+    const o = data.replace("e:r:", "e:o:");
+    await red(o, { id: 555, rest });
+    expect(calls).toEqual(["cancel"]);
+    // Людина пішла далі: чекає вагу текстом.
+    await run("UPDATE workouts SET await_input = 'weight'");
+    tg = fakeTelegram();
+    expect((await red(o, { id: 555, rest })).status).toBe(200);
+    expect(calls).toEqual(["cancel"]);
+    expect(tg.calls.map((c) => c.method)).toEqual(["answerCallbackQuery"]);
+    expect((await workouts())[0]!.await_input).toBe("weight");
+  });
+
+  it("б: Е1 не дійшов зовсім - 500, і повтор доставки таки малює його", async () => {
+    const o = data.replace("e:r:", "e:o:");
+    expect((await red(o, { id: 556, fetch: failing(99, 99) })).status).toBe(500);
+    tg = fakeTelegram();
+    expect((await red(o, { id: 556 })).status).toBe(200);
+    expect(tg.calls.filter((c) => c.method === "editMessageText").map((c) => c.payload.text)).toEqual([E1]);
+  });
+
+  it("в: 429 двічі - вікно зі 103 одразу після другої відмови, а пауза після вікна", async () => {
+    const log: [string, number][] = [];
+    const f = failing(99, 0, status(429, 1));
+    await red(data, { fetch: (async (i: RequestInfo | URL, init?: RequestInit) => { log.push([method(i), Date.now()]); return f(i, init); }) as typeof fetch });
+    const sends = log.filter((x) => x[0] === "sendMessage").map((x) => x[1]);
+    const alertAt = log.find((x) => x[0] === "answerCallbackQuery")![1];
+    expect(alertAt - sends[1]!).toBeLessThan(500);
+    expect(sends[2]! - alertAt).toBeGreaterThanOrEqual(900);
+  }, 15_000);
+
+  it("г: завислу спробу Е1 обривають сигналом", async () => {
+    let signal: AbortSignal | undefined;
+    let first = true;
+    await red(data.replace("e:r:", "e:o:"), {
+      fetch: (async (i: RequestInfo | URL, init?: RequestInit) => {
+        if (method(i) === "editMessageText" && first) {
+          first = false;
+          signal = init!.signal!;
+          return new Promise<Response>(() => undefined);
+        }
+        return tg.fetch(i, init);
+      }) as typeof fetch,
+    });
+    expect(signal?.aborted).toBe(true);
+    expect(tg.calls.filter((c) => c.method === "editMessageText").map((c) => c.payload.text)).toEqual([E1]);
+  }, 15_000);
+
+  it("д: бот без getMe не лягає в кеш - наступна кнопка питає getMe", async () => {
+    vi.resetModules();
+    const app = await import("../src/app");
+    let asked = 0;
+    const f = (async (i: RequestInfo | URL, init?: RequestInit) => {
+      if (method(i) !== "getMe") return tg.fetch(i, init);
+      asked++;
+      return new Response(JSON.stringify({ ok: true, result: botInfo }), { headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const send = (d: string) => {
+      const update = { update_id: id++, callback_query: { id: "cb", from: { id: OWNER, is_bot: false, first_name: "Денис" }, chat_instance: "ci", data: d, message: { message_id: 7, date: 0, chat: { id: OWNER, type: "private", first_name: "Денис" }, text: "екран" } } } as Update;
+      return app.handleRequest(webhookRequest(update), env, app.telegramHandler(env, { fetch: f }), undefined, { fetch: f });
+    };
+    await send(data);
+    expect(asked).toBe(0);
+    await send(data.replace("e:r:", "e:m:"));
+    expect(asked).toBe(1);
   });
 
   it("у журналі немає ні рівня, ні вправи, ні слова про біль у людини", async () => {

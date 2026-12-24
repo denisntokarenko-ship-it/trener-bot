@@ -9,6 +9,7 @@ import { MAX_WEIGHT_KG, parseCb, type Cb } from "./callbacks";
 import { sharedStress } from "../domain/pain";
 import { chooseFresh, createNoveltyFlow } from "./novelty-flow";
 import { createPainFlow, isStopped, mildPain, type FlowDay } from "./pain-flow";
+import type { Signal } from "./pain-send";
 import { position } from "./position";
 import { prescribeSlot, type SlotPrescription } from "./prescribe";
 import { buildProgress } from "../domain/records";
@@ -91,7 +92,7 @@ function parseAwait(raw: string | null): AwaitState | null {
   }
 }
 
-export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTimerPort, noveltyEnabled: boolean = NOVELTY_ENABLED) {
+export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTimerPort, noveltyEnabled: boolean = NOVELTY_ENABLED, waitUntil: (p: Promise<unknown>) => void = (p) => void p) {
   const novelty = createNoveltyFlow(repo, now, noveltyEnabled);
 
   /**
@@ -284,14 +285,14 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
   const render = (m: ScreenModel): Rendered => ({ text: screenText(m), keyboard: screenKeyboard(m) });
 
   /** `view` — вибір на екрані `r`: потрібен таймеру, якщо екран піде новим повідомленням. */
-  async function edit(ctx: Context, r: Rendered, view: ScreenView | null = null): Promise<void> {
+  async function edit(ctx: Context, r: Rendered, view: ScreenView | null = null, signal?: Signal): Promise<void> {
     try {
-      await ctx.editMessageText(r.text, { reply_markup: r.keyboard });
+      await ctx.editMessageText(r.text, { reply_markup: r.keyboard }, signal);
     } catch (err) {
       if (isNotModified(err)) return;
       if (!isGone(err)) throw err;
       // Нагадування таймера видалило це повідомлення в момент натискання: той самий екран — новим повідомленням (рев'ю RS, В1).
-      const sent = await ctx.reply(r.text, { reply_markup: r.keyboard });
+      const sent = await ctx.reply(r.text, { reply_markup: r.keyboard }, signal);
       const workoutId = parseCb(ctx.callbackQuery?.data ?? "")?.w;
       if (r.keyboard && workoutId !== undefined) await trackScreen(ctx.from!.id, workoutId, sent.message_id, view);
     }
@@ -652,7 +653,8 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
   }
 
   const pain = createPainFlow(repo, now, {
-    loadDay, resolve, isCurrent, available, model, screen, edit, dropKeyboard, cancelRest,
+    loadDay, resolve, isCurrent, available, model, screen, dropKeyboard, cancelRest, waitUntil,
+    edit: (ctx, r, signal) => edit(ctx, r, null, signal),
     skip: (ctx, userId, cb, w, day, sets, current, after) => skip(ctx, userId, cb, w, day, sets, current, undefined, after),
   });
 
