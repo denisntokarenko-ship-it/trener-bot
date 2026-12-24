@@ -27,12 +27,18 @@ const MIN = 60_000;
 const H = 60 * MIN;
 const DAY = 24 * H;
 const NOW = U - 10 * DAY;
+/** Найближчий до межі день тижня (0 — неділя) до неї (`dir` −1) чи після, о `hour` за Києвом: дату гостей ще продовжуватимуть. */
+function nearLimit(weekday: number, dir: 1 | -1, hour: number): number {
+  let midnight = dir < 0 ? U - DAY : U;
+  while (new Date(midnight + 12 * H).getUTCDay() !== weekday) midnight += dir * DAY;
+  return midnight + hour * H;
+}
 const MEMBER = 111;
 const MEMBER2 = 222;
 const G1 = 333;
 const G2 = 444;
 const KEY = "sk-ant-test-0000000000";
-const DATE = "31.12.2026";
+const DATE = "31.01.2027";
 
 let tg = fakeTelegram();
 let updateId = 1;
@@ -256,10 +262,10 @@ describe("P6.1 запрошення (команда /zaproshennia)", () => {
   it.each([
     ["= межа", U],
     ["межа + доба", U + DAY],
-  ])("P6.1.6: now %s → INVITE_CLOSED з датою 31.12.2026, 0 рядків", async (_n, t) => {
+  ])("P6.1.6: now %s → INVITE_CLOSED з датою 31.01.2027, 0 рядків", async (_n, t) => {
     await say(MEMBER, "/zaproshennia", { t });
     expect(textsTo(MEMBER)).toEqual([INVITE_CLOSED(DATE)]);
-    expect(INVITE_CLOSED(DATE)).toContain("31.12.2026");
+    expect(INVITE_CLOSED(DATE)).toContain("31.01.2027");
     expect(await count("invites")).toBe(0);
   });
 
@@ -293,7 +299,7 @@ describe("P6.2 вхід за посиланням", () => {
     expect(await guestRows()).toEqual([{ user_id: G1, invite_id: inv.id, granted_at: t, until_ms: U }]);
     const texts = textsTo(G1);
     expect(texts[0]).toBe(GUEST_WELCOME(DATE));
-    expect(texts[0]).toContain("31.12.2026");
+    expect(texts[0]).toContain("31.01.2027");
     expect(texts.length).toBeGreaterThanOrEqual(2);
     expect(texts.slice(1).join("\n")).not.toContain(INVITE_INVALID);
     expect(await hasUser(G1)).toBe(true);
@@ -565,13 +571,13 @@ describe("P6.3 одна функція доступу й межа дати", () 
     expect(canAccess(id, m, until, now)).toBe(want);
   });
 
-  it("P6.3.2: межа − 1 у Києві — 2026-12-31 23:59:59.999; межа — 2027-01-01 00:00; дата в текстах — з константи", () => {
-    expect(U).toBe(1_798_754_400_000);
-    expect(localDate(U - 1, "Europe/Kyiv")).toBe("2026-12-31");
+  it("P6.3.2: межа − 1 у Києві — 2027-01-31 23:59:59.999; межа — 2027-02-01 00:00; дата в текстах — з константи", () => {
+    expect(U).toBe(1_801_432_800_000);
+    expect(localDate(U - 1, "Europe/Kyiv")).toBe("2027-01-31");
     expect(localParts(U - 1, "Europe/Kyiv").minutes).toBe(23 * 60 + 59);
-    expect(localDate(U, "Europe/Kyiv")).toBe("2027-01-01");
+    expect(localDate(U, "Europe/Kyiv")).toBe("2027-02-01");
     expect(localParts(U, "Europe/Kyiv").minutes).toBe(0);
-    expect(guestLastDay()).toBe("31.12.2026");
+    expect(guestLastDay()).toBe("31.01.2027");
   });
 
   it("P6.3.3: гість після межі — текст, кнопка, фото, /trening → 200, 0 викликів Telegram і Anthropic, 0 нових рядків, рядка дедупу немає", async () => {
@@ -595,9 +601,9 @@ describe("P6.3 одна функція доступу й межа дати", () 
   });
 
   describe("крон", () => {
-    // Пн 2026-12-28 08:00 Київ (UTC+2) — до межі; Пн 2027-01-04 08:00 — після.
-    const MON_BEFORE = Date.UTC(2026, 11, 28, 6, 0, 0);
-    const MON_AFTER = Date.UTC(2027, 0, 4, 6, 0, 0);
+    // Понеділок 08:00 за Києвом до межі й після неї.
+    const MON_BEFORE = nearLimit(1, -1, 8);
+    const MON_AFTER = nearLimit(1, 1, 8);
     let ctg = fakeTelegram();
     beforeEach(async () => {
       ctg = fakeTelegram();
@@ -654,8 +660,8 @@ describe("P6.3 одна функція доступу й межа дати", () 
         .bind(w.meta.last_row_id, slot.id, slot.exercise.id)
         .run();
     }
-    const SUN_BEFORE = Date.UTC(2026, 11, 27, 17, 0, 0); // Нд 2026-12-27 19:00 Київ
-    const SUN_AFTER = Date.UTC(2027, 0, 3, 17, 0, 0); // Нд 2027-01-03 19:00 Київ
+    const SUN_BEFORE = nearLimit(0, -1, 19);
+    const SUN_AFTER = nearLimit(0, 1, 19);
 
     it.each([
       ["до межі: звіт і виклик Anthropic є (позитивний контроль)", SUN_BEFORE, U, true],
