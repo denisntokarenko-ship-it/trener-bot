@@ -1,7 +1,7 @@
 // Рушій подвійної прогресії (docs/spec/phase-1.md, «Правила прогресії»).
 // Чисті функції: без I/O, без Date.now, без імпорту БД. Арифметика ваг — у цілих грамах.
 
-export type PrescriptionReason = "calibration" | "deload" | "hold" | "increase" | "reps" | "return";
+export type PrescriptionReason = "calibration" | "deload" | "hold" | "increase" | "reps" | "return" | "resume";
 
 export interface Prescription {
   weightKg: number;
@@ -47,6 +47,10 @@ interface Analyzed {
   success: boolean;
   failure: boolean;
   maxReps: number;
+  /** Повтори робочих підходів за `set_no`. */
+  reps: number[];
+  /** Скільки підходів справді зроблено (пропущені й відсутні не рахуються). */
+  performed: number;
   effort: number | null;
 }
 
@@ -68,14 +72,25 @@ function analyze(s: ProgressionSession, slot: ProgressionSlot): Analyzed | null 
     success: complete && working.every((x) => x.reps >= slot.repMax),
     failure: working.some((x) => x.reps < slot.repMin),
     maxReps: Math.max(...working.map((x) => x.reps)),
+    reps: working.map((x) => x.reps),
+    performed: done.length,
     effort: s.effort,
   };
 }
 
-/** Робоча вага (кг), невдача й найбільше повторів сесії — для правил поверх рушія (return-break.ts). */
-export function analyzeSession(s: ProgressionSession, slot: ProgressionSlot): { weightKg: number; failure: boolean; maxReps: number } | null {
+export interface SessionSummary {
+  weightKg: number;
+  success: boolean;
+  failure: boolean;
+  maxReps: number;
+  reps: readonly number[];
+  performed: number;
+}
+
+/** Робоча вага (кг), успіх, невдача й повтори сесії — для правил поверх рушія (return-break.ts, novelty.ts). */
+export function analyzeSession(s: ProgressionSession, slot: ProgressionSlot): SessionSummary | null {
   const a = analyze(s, slot);
-  return a && { weightKg: a.w / 1000, failure: a.failure, maxReps: a.maxReps };
+  return a && { weightKg: a.w / 1000, success: a.success, failure: a.failure, maxReps: a.maxReps, reps: a.reps, performed: a.performed };
 }
 
 export function nextPrescription(

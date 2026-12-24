@@ -149,24 +149,41 @@ function baseSets(level: Level, kind: ExerciseKind): number {
   return level === "adv" ? 4 : 3;
 }
 
+/** Скільки підходів план дає слоту: те саме для `buildPlan` і межі +1 підхід (phase-7.md, §8). Ціль не задана — як `other`. */
+export function planSets(goal: Goal | null, level: Level, kind: ExerciseKind): number {
+  const params = GOAL_PARAMS[goal ?? "other"];
+  let sets = baseSets(level, kind);
+  if (kind === "compound" && params.extraCompoundSet && level !== "novice") sets += 1;
+  return params.fewerSets ? Math.max(2, sets - 1) : sets;
+}
+
+export type FitItem = Pick<PlanCatalogItem, "place" | "minLevel" | "stress" | "equipment">;
+
+/**
+ * Кому яка вправа підходить — одне правило для плану й новизни (phase-7.md, §3): місце, рівень, обмеження, а для цілі `health`
+ * без штанги. Порожні поля профілю — дефолти (phase-1b.md).
+ */
+export function fitsProfile(item: FitItem, profile: PlanProfile): boolean {
+  if ((profile.place ?? DEFAULTS.place) === "home" && item.place !== "both") return false;
+  if (item.minLevel > LEVEL_NUM[profile.level ?? DEFAULTS.level]) return false;
+  const limits = profile.limits ?? [];
+  if (item.stress.some((s) => limits.includes(s))) return false;
+  return !(profile.goal && GOAL_PARAMS[profile.goal].noBarbell && item.equipment === "barbell");
+}
+
 export function buildPlan(profile: PlanProfile, catalog: readonly PlanCatalogItem[], variant: number): PlanResult {
   if (!profile.goal) return { ok: false, error: "NO_GOAL" };
   const goal = profile.goal;
   const params = GOAL_PARAMS[goal];
   const level = profile.level ?? DEFAULTS.level;
-  const place = profile.place ?? DEFAULTS.place;
   const minutes = profile.sessionMin ?? DEFAULTS.sessionMin;
-  const limits = new Set<Limit>(profile.limits ?? []);
   const maxSlots = SLOTS_BY_MINUTES[minutes] ?? SLOTS_BY_MINUTES[DEFAULTS.sessionMin]!;
   const v = ((variant % VARIANTS) + VARIANTS) % VARIANTS;
 
   // Кандидати за патерном: порядок — id зростаючи.
   const candidates = new Map<Pattern, PlanCatalogItem[]>();
   for (const item of [...catalog].sort((a, b) => a.id - b.id)) {
-    if (place === "home" && item.place !== "both") continue;
-    if (item.minLevel > LEVEL_NUM[level]) continue;
-    if (item.stress.some((s) => limits.has(s))) continue;
-    if (params.noBarbell && item.equipment === "barbell") continue;
+    if (!fitsProfile(item, profile)) continue;
     const list = candidates.get(item.pattern) ?? [];
     list.push(item);
     candidates.set(item.pattern, list);
@@ -189,10 +206,7 @@ export function buildPlan(profile: PlanProfile, catalog: readonly PlanCatalogIte
   const toSlot = (item: PlanCatalogItem): PlanSlot => {
     // Вправи з вагою тіла завжди беруть діапазон accessory.
     const range = item.kind === "compound" && item.equipment !== "bodyweight" ? params.compound : params.accessory;
-    let sets = baseSets(level, item.kind);
-    if (item.kind === "compound" && params.extraCompoundSet && level !== "novice") sets += 1;
-    if (params.fewerSets) sets = Math.max(2, sets - 1);
-    return { exerciseId: item.id, sets, repMin: range[0], repMax: range[1] };
+    return { exerciseId: item.id, sets: planSets(goal, level, item.kind), repMin: range[0], repMax: range[1] };
   };
 
   const codes = splitFor(profile.daysPerWeek ?? DEFAULTS.daysPerWeek, level);

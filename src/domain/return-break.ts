@@ -10,7 +10,7 @@ import {
   type ProgressionSlot,
   type StartWeight,
 } from "./progression";
-import { localDate } from "./time";
+import { localDayNo as dayNo } from "./time";
 
 /** Перерва — від стількох календарних днів між тренуваннями людини. */
 export const BREAK_MIN_DAYS = 10;
@@ -57,7 +57,6 @@ export type ReturnPrescription = Prescription & {
 };
 
 const DAY_MS = 86_400_000;
-const dayNo = (utcMs: number, tz: string): number => Date.parse(`${localDate(utcMs, tz)}T00:00:00Z`) / DAY_MS;
 
 export interface Break {
   /** Початок першого тренування після перерви. */

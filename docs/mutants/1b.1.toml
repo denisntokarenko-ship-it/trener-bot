@@ -14,8 +14,8 @@ match = "4 дн\\.|4 дні"
 [[mutant]]
 id = "M2"
 file = "src/domain/plan.ts"
-old = '''    if (item.stress.some((s) => limits.has(s))) continue;'''
-new = '''    // (мутація) обмеження не враховуються'''
+old = '''  if (item.stress.some((s) => limits.includes(s))) return false;'''
+new = '''  // (мутація) обмеження не враховуються'''
 why = "виключення вправ за обмеженням прибрано"
 match = "knee"
 
@@ -56,7 +56,7 @@ match = "підходи"
 [[mutant]]
 id = "M7"
 file = "src/domain/plan.ts"
-old = '''if (item.minLevel > LEVEL_NUM[level]) continue;'''
+old = '''if (item.minLevel > LEVEL_NUM[profile.level ?? DEFAULTS.level]) return false;'''
 new = '''// (мутація) рівень не враховується'''
 why = "novice отримує вправи min_level 2"
 match = "min_level 2|новачок"

@@ -91,3 +91,6 @@ export function usableTz(tz: string | null | undefined): string | null {
     return null;
   }
 }
+
+/** Номер локального календарного дня: різниця двох номерів — скільки днів між датами в поясі `tz`. */
+export const localDayNo = (utcMs: number, tz: string): number => Date.parse(`${localDate(utcMs, tz)}T00:00:00Z`) / 86_400_000;
