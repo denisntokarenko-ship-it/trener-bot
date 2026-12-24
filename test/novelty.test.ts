@@ -51,9 +51,9 @@ function run(program: Program, profile: PlanProfile, level: Novelty, count: numb
 }
 
 describe("P7.4 свіжий слот", () => {
-  it("P7.4.1 приклад розділу 4: сім тренувань — слоти й вправи точно за таблицею, повтор дає те саме", () => {
+  it("P7.4.1 приклад розділу 4: сім тренувань — слоти й вправи точно за таблицею (день свіжий через раз), повтор дає те саме", () => {
     const table = run(AB, NOVICE, "some", 7).picks.map((p) => p.picked.map((x) => [x.slotId, x.exerciseId]));
-    expect(table).toEqual([[[3, 44]], [[8, 16]], [[4, 22]], [[9, 12]], [[5, 54]], [[10, 55]], [[3, 45]]]);
+    expect(table).toEqual([[[3, 44]], [[8, 16]], [], [], [[4, 22]], [[9, 12]], []]);
     expect(run(AB, NOVICE, "some", 7).picks.map((p) => p.picked.map((x) => [x.slotId, x.exerciseId]))).toEqual(table);
   });
 
@@ -96,18 +96,36 @@ describe("P7.4 свіжий слот", () => {
     expect(list.sort((a, b) => a - b)).toEqual([44, 45]);
   });
 
+  it("P7.4.1 more: кожне тренування дві новинки; some — свіжа, до якої не дійшли, через раз не рахується", () => {
+    expect(run(AB, NOVICE, "more", 4).picks.map((p) => p.picked.map((x) => [x.slotId, x.exerciseId]))).toEqual([
+      [[3, 44], [4, 22]],
+      [[8, 16], [9, 12]],
+      [[5, 54]],
+      [[10, 55]],
+    ]);
+    const d = AB[0]!;
+    const next = (w: WorkoutRecord) => pickFresh({ level: "some", day: d, program: AB, catalog, profile: NOVICE, history: [w] });
+    const first = workout(d, T0, [{ slotId: 3, exerciseId: 44 }]);
+    expect(next(first)).toEqual([]);
+    // Опори зроблено, до свіжої не дійшли: новинка наступного разу та сама.
+    expect(next({ ...first, slots: first.slots.map((s) => (s.slotId === 3 ? { ...s, rows: [] } : s)) })).toEqual([{ slotId: 3, exerciseId: 44 }]);
+    // Кинуте на розминці тренування не робить день «звичним минулого разу».
+    const empty: WorkoutRecord = { startedAt: T0 + DAY, slots: d.slots.map((s) => ({ slotId: s.id, fresh: null, rows: [] })) };
+    expect(pickFresh({ level: "some", day: d, program: AB, catalog, profile: NOVICE, history: [first, empty] })).toEqual([]);
+  });
+
   it("P7.4.8 пропущена свіжа «була»: наступного разу в слоті інша; вправа попереднього тренування не береться", () => {
     const d = day([[idOf("barbell-squat"), 3], [idOf("barbell-bench-press"), 3], [idOf("lat-pulldown"), 3], [idOf("cable-crunch"), 2]]);
     const program = [d];
-    const first = pickFresh({ level: "some", day: d, program, catalog, profile: NOVICE, history: [] });
+    const first = pickFresh({ level: "more", day: d, program, catalog, profile: NOVICE, history: [] });
     expect(first).toEqual([{ slotId: 3, exerciseId: 44 }]);
     const history = [workout(d, T0, first, [3])];
-    const second = pickFresh({ level: "some", day: d, program, catalog, profile: NOVICE, history });
+    const second = pickFresh({ level: "more", day: d, program, catalog, profile: NOVICE, history });
     expect(second[0]!.slotId).not.toBe(3);
     expect(second[0]!.exerciseId).not.toBe(44);
     history.push(workout(d, T0 + DAY, second));
     // Третє: слот 3 знову, але вже не 44 — її бачили, і є невидані.
-    const third = pickFresh({ level: "some", day: d, program, catalog, profile: NOVICE, history });
+    const third = pickFresh({ level: "more", day: d, program, catalog, profile: NOVICE, history });
     expect(third).toEqual([{ slotId: 3, exerciseId: 45 }]);
   });
 
@@ -119,6 +137,9 @@ describe("P7.4 свіжий слот", () => {
     const onB = pickFresh({ level: "some", day: b, program, catalog, profile: NOVICE, history: [workout(a, T0, onA)] });
     expect(onA).toEqual([{ slotId: 3, exerciseId: 54 }]);
     expect(onB).toEqual([{ slotId: 13, exerciseId: 55 }]);
+    // Між ними тренування, кинуте на розминці: «попереднє» — те, де щось зроблено.
+    const empty: WorkoutRecord = { startedAt: T0 + DAY, slots: b.slots.map((s) => ({ slotId: s.id, fresh: null, rows: [] })) };
+    expect(pickFresh({ level: "some", day: b, program, catalog, profile: NOVICE, history: [workout(a, T0, onA), empty] })).toEqual([{ slotId: 13, exerciseId: 55 }]);
   });
 
   it("P7.4.8 єдиний кандидат щойно був у попередньому тренуванні — тренування без новинки", () => {
@@ -171,7 +192,7 @@ describe("P7.4 свіжий слот", () => {
   const press = catalog.get(idOf("barbell-bench-press"))!;
   const prescribe = (at: number, level: Novelty, starts = [past[0]!.startedAt]) => {
     const p = prescribeWithReturn(past, press, slot, null, { starts, at, tz: TZ });
-    return holdAfterLongPause(level, p, past, slot, at, TZ);
+    return holdAfterLongPause(p, { level, reference: false, sessions: past, slot, at, tz: TZ });
   };
   /** Тренувались увесь час (кожні 3 дні), а цю вправу не робили. */
   const busy = (days: number): number[] => Array.from({ length: Math.floor(days / 3) + 1 }, (_, i) => past[0]!.startedAt + i * 3 * DAY);
@@ -185,6 +206,36 @@ describe("P7.4 свіжий слот", () => {
     const alone = prescribeWithReturn(past, press, slot, null, { starts: [past[0]!.startedAt], at: at(28), tz: TZ });
     expect(alone.reason).toBe("return");
     expect(prescribe(at(28), "some")).toEqual(alone);
+  });
+
+  it("P7.4.15 раз на місяць: опора росте, як без новизни; допоміжна — через раз, а не ніколи", () => {
+    /** Ваги десяти появ вправи з такою паузою; людина тренується кожні 3 дні й щоразу робить повну стелю. */
+    const weights = (level: Novelty, reference: boolean, gapDays: number): number[] => {
+      const sessions: DatedSession[] = [];
+      const starts = Array.from({ length: 200 }, (_, i) => T0 + i * 3 * DAY);
+      for (let n = 0; n < 7; n++) {
+        const at = T0 + n * gapDays * DAY;
+        const p = prescribeWithReturn(sessions, press, slot, null, { starts: starts.filter((s) => s <= at), at, tz: TZ });
+        const { weightKg } = holdAfterLongPause(p, { level, reference, sessions, slot, at, tz: TZ });
+        sessions.push({ ...session(0, weightKg, [10, 10, 10]), startedAt: at });
+      }
+      return sessions.map((s) => s.sets[0]!.weightKg!);
+    };
+    expect(weights("off", false, 30)).toEqual([20, 25, 30, 35, 40, 45, 50]);
+    expect(weights("some", true, 30)).toEqual([20, 25, 30, 35, 40, 45, 50]);
+    expect(weights("some", false, 30)).toEqual([20, 20, 25, 25, 30, 30, 35]);
+    expect(weights("some", false, 27)).toEqual([20, 25, 30, 35, 40, 45, 50]);
+  });
+
+  it("P7.4.15 утримання рахується лише після такої самої паузи й на тій самій вазі", () => {
+    const at = T0 + 100 * DAY;
+    const last = { ...session(0, 60, [10, 10, 10]), startedAt: at - 30 * DAY };
+    const hold = (prev: DatedSession) => holdAfterLongPause({ weightKg: 65, targetReps: 6, reason: "increase", easedFrom: null }, { level: "some", reference: false, sessions: [prev, last], slot, at, tz: TZ }).reason;
+    const prev = (days: number, weightKg = 60, reps = [10, 10, 10]) => ({ ...session(0, weightKg, reps), startedAt: last.startedAt - days * DAY });
+    expect(hold(prev(28))).toBe("increase");
+    expect(hold(prev(27))).toBe("resume");
+    expect(hold(prev(28, 55))).toBe("resume");
+    expect(hold(prev(28, 60, [9, 9, 9]))).toBe("resume");
   });
 
   it("«Чому»: нова, руки, давно не робили — повні тижні", () => {
@@ -232,6 +283,21 @@ describe("P7.5 оновлення блоку", () => {
     expect(a.map((s) => s.slotId)).toEqual([3, 4]);
     expect(new Set(a.map((s) => s.to)).size).toBe(2);
     for (const s of a) expect(catalog.get(s.to)!.pool).toBe("core");
+  });
+
+  it("P7.5.2 межа в чотири заміни не обходить останні дні: наступний блок починає з тих, кого не міняли", () => {
+    const profile: PlanProfile = { ...NOVICE, goal: "health", daysPerWeek: 5 };
+    let program = programOf(profile)!;
+    const history: WorkoutRecord[] = [];
+    const swapped: number[][] = [];
+    for (let block = 0; block < 2; block++) {
+      for (let n = 0; n < 20; n++) history.push(workout(program[n % 5]!, T0 + history.length * DAY));
+      const { a } = variants(program, "more", profile, history);
+      swapped.push(program.filter((d) => d.slots.some((s) => a.some((x) => x.slotId === s.id))).map((d) => d.id));
+      program = program.map((d) => ({ ...d, slots: d.slots.map((s) => ({ ...s, exerciseId: a.find((x) => x.slotId === s.id)?.to ?? s.exerciseId })) }));
+    }
+    expect(new Set(swapped.flat())).toEqual(new Set([1, 2, 3, 4, 5]));
+    expect(swapped[1]!.filter((d) => swapped[0]!.includes(d))).toEqual([]);
   });
 
   it("P7.5.2 на всій сітці планів вправа не стоїть у варіанті двічі, arms не пропонуються", () => {
@@ -332,6 +398,17 @@ describe("P7.6 застій, стеля, повернення", () => {
     expect(swapOffer({ ...input, offered: [{ kind: "harder", slotId: 1, from: 1 }] })).not.toBe(null);
     expect(swapOffer({ ...input, justDone: new Set([2]) })).toBe(null);
     expect(swapOffer({ ...input, level: "off" })).toBe(null);
+    // Заміну вже робили — спершу та, якої ще не було.
+    const seen: WorkoutRecord[] = [{ startedAt: T0, slots: [{ slotId: 9, fresh: null, rows: [{ exerciseId: 7, skipped: false }] }] }];
+    expect(swapOffer({ ...input, history: seen })!.to).toBe(idOf("goblet-squat"));
+  });
+
+  it("P7.6.1 опору не міняють на ізоляцію, навіть коли інших кандидатів немає", () => {
+    const pull = idOf("lat-pulldown");
+    const s = sessionsOf([[pull, sessionsFor([[40, [8, 8, 8]], [40, [8, 8, 8]], [40, [8, 8, 8]], [40, [8, 8, 8]]])]]);
+    const d = (...rest: number[]) => day([[idOf("barbell-squat"), 3], [pull, 3, 6, 10], ...rest.map((id): [number, number] => [id, 2])]);
+    expect(swapOffer(card(d(44), s))!.to).toBe(45);
+    expect(swapOffer(card(d(44, 45), s))).toBe(null);
   });
 
   const HANG = idOf("hanging-leg-raise");
@@ -364,10 +441,15 @@ describe("P7.6 застій, стеля, повернення", () => {
     expect(ladderOffer(card(d, s), [])!.to).toBe(idOf("lying-leg-raise"));
   });
 
-  it("драбина минає ланку, яку людина вже робить, і зупиняється на недозволеній після неї", () => {
+  it("P7.6.9 драбина минає ланку, яку людина вже робить, лише коли й вона на стелі, і зупиняється на недозволеній", () => {
     const BUG = idOf("dead-bug");
-    const d = day([[BUG, 3], [idOf("lying-leg-raise"), 3]]);
-    const s = sessionsOf([[BUG, twelve(2)]]);
+    const LYING = idOf("lying-leg-raise");
+    const d = day([[BUG, 3], [LYING, 3]]);
+    const s = sessionsOf([[BUG, twelve(2)], [LYING, twelve(2)]]);
+    const next = (lying: DatedSession[]) => ladderOffer(card(d, sessionsOf([[BUG, twelve(2)], [LYING, lying]]), NOVICE, { justDone: new Set([BUG]) }), []);
+    expect(next([])).toBe(null);
+    expect(next([session(0, 0, [6, 5, 5]), session(1, 0, [7, 6, 5])])).toBe(null);
+    expect(next([session(0, 0, [9, 9, 9]), session(1, 0, [12, 12, 12])])).toBe(null);
     expect(ladderOffer(card(d, s, NOVICE, { justDone: new Set([BUG]) }), [])!.to).toBe(idOf("hanging-knee-raise"));
     expect(ladderOffer(card(d, s, { ...NOVICE, limits: ["shoulder"] }, { justDone: new Set([BUG]) }), [])).toBe(null);
   });
@@ -394,7 +476,7 @@ describe("P7.6 застій, стеля, повернення", () => {
       const s = loaded(gap, [[50, [8, 8, 8]], [55, [8, 8, 8]], [60, [8, 8, 8]]]);
       expect(stallReason(s, squat, { repMin: 6, repMax: 10 }), `${gap}: застій`).toBe(null);
       const d = day([[1, 3, 6, 10]]);
-      expect(setsChange({ level: "some", day: d, catalog, profile: NOVICE, justDone: new Set([1]), sessions: s, recent: [{ effort: 3, shortened: false }] }), `${gap}: +1`).toBe(null);
+      expect(setsChange({ level: "some", day: d, catalog, profile: NOVICE, justDone: new Set([1]), program: [d], sessions: s, recent: [{ effort: 3, shortened: false }] }), `${gap}: +1`).toBe(null);
     }
   });
 
@@ -407,6 +489,9 @@ describe("P7.6 застій, стеля, повернення", () => {
     expect(offer(2)).toEqual({ kind: "easier", slotId: 1, from: T, to: HANG, why: { code: "easier", repMin: 8 } });
     expect(offer(1)).toBe(null);
     expect(offer(2, [])).toBe(null);
+    // Стара вправа стала забороненою (нове обмеження) — не повертаємо.
+    expect(allowed(catalog.get(HANG)!, { ...ADV, limits: ["shoulder"] })).toBe(false);
+    expect(offer(2, accepted, { profile: { ...ADV, limits: ["shoulder"] } })).toBe(null);
     // Невдачі до картки не рахуються.
     expect(offer(2, [{ ...accepted[0]!, decidedAt: T0 + DAY }])).toBe(null);
     expect(offer(2, accepted, { offered: [{ kind: "easier", slotId: 1, from: T }] })).toBe(null);
@@ -429,7 +514,7 @@ describe("P7.7 підходи", () => {
   const grown: DatedSession[] = [session(0, 60, [10, 10, 10]), session(1, 65, [6, 6, 6]), session(2, 65, [7, 7, 7], { effort: 2 })];
   const flat: DatedSession[] = [session(0, 60, [8, 8, 8]), session(1, 60, [8, 8, 8]), session(2, 60, [8, 8, 8])];
   const change = (sessions: DatedSession[], extra: Partial<Parameters<typeof setsChange>[0]> = {}, d = A) =>
-    setsChange({ level: "some", day: d, catalog, profile: NOVICE, justDone: new Set([1]), sessions: sessionsOf([[1, sessions]]), recent: [{ effort: 3, shortened: false }], ...extra });
+    setsChange({ level: "some", day: d, program: [d], catalog, profile: NOVICE, justDone: new Set([1]), sessions: sessionsOf([[1, sessions]]), recent: [{ effort: 3, shortened: false }], ...extra });
 
   it("P7.7.1 приклад розділу 8: +1; оцінка 4, пропуск, перехід без росту — ні", () => {
     expect(dayMinutes(A.slots, catalog)).toBe(49);
@@ -453,6 +538,32 @@ describe("P7.7 підходи", () => {
     expect(change([session(0, 60, [8, 8, 8, 8]), session(1, 60, [9, 9, 9, 9]), session(2, 60, [10, 10, 10, 10])], {}, A)).toBe(null);
   });
 
+  it("P7.7.1 дві опори готові — +1 тій, де підходів менше, хоч вона й нижче", () => {
+    const d = day([[1, 4, 6, 10], [2, 3, 6, 10]]);
+    const up = (sets: number) => [0, 1, 2].map((i) => session(i, 60, Array.from({ length: sets }, () => 7 + i)));
+    const both = { level: "some", day: d, program: [d], catalog, profile: ADV, justDone: new Set([1, 2]), sessions: sessionsOf([[1, up(4)], [2, up(3)]]), recent: [{ effort: 3, shortened: false }] } as const;
+    expect(setsChange(both)).toEqual({ slotId: 2, from: 3, to: 4 });
+  });
+
+  it("P7.7.2 опора у двох днях: рахуються лише сесії з підходами цього слота", () => {
+    const a = day([[1, 4, 6, 10], [2, 3]]);
+    const b: ProgramDayRef = { id: 2, slots: [{ id: 11, position: 1, exerciseId: 1, sets: 3, repMin: 6, repMax: 10 }] };
+    // Дні чергуються: 4 підходи в A, 3 у B; повтори ростуть щоразу.
+    const mixed = [3, 4, 3, 4, 3].map((n, i) => session(i, 60, Array.from({ length: n }, () => 6 + i)));
+    const on = (d: ProgramDayRef, sessions: DatedSession[], program: Program = [a, b]) => change(sessions, { program }, d);
+    expect(on(b, mixed)).toEqual({ slotId: 11, from: 3, to: 4 });
+    expect(on(b, mixed.slice(1))).toBe(null);
+    // Чотирьох підходів у програмі вже немає (бот зняв один): сесії до зняття не дають одразу повернути підхід.
+    expect(on(b, mixed, [b])).toBe(null);
+  });
+
+  it("P7.7.8 тривалість дня: одностороння вправа — 80 с на підхід, двостороння — 40", () => {
+    const [split, squatId] = [idOf("bulgarian-split-squat"), idOf("barbell-squat")];
+    expect(catalog.get(split)!.unilateral).toBe(true);
+    expect(dayMinutes([{ exerciseId: squatId, sets: 3 }], catalog)).toBe(19);
+    expect(dayMinutes([{ exerciseId: split, sets: 4 }], catalog)).toBe(22);
+  });
+
   it("P7.7.3 кожна друга «важко» поспіль — мінус підхід найбільшій опорі; не нижче двох", () => {
     const recent = (...efforts: number[]) => efforts.map((effort) => ({ effort, shortened: false }));
     const minus = (r: ReturnType<typeof recent>, d = A) => change([], { recent: r }, d);
@@ -474,7 +585,7 @@ describe("P7.7 підходи", () => {
     const up = (i: number): DatedSession => session(i, 60, [10 + i, 10 + i]);
     const up3 = (i: number): DatedSession => session(i, 60, [10 + i, 10 + i, 10 + i]);
     const run = (slots: typeof d, bySessions: Array<[number, DatedSession[]]>) =>
-      setsChange({ level: "some", day: slots, catalog, profile, justDone: new Set([1, 2]), sessions: sessionsOf(bySessions), recent: [{ effort: 3, shortened: false }] });
+      setsChange({ level: "some", day: slots, program: [slots], catalog, profile, justDone: new Set([1, 2]), sessions: sessionsOf(bySessions), recent: [{ effort: 3, shortened: false }] });
     expect(dayMinutes(d.slots, catalog)).toBe(43);
     expect(run(d, [[1, [up(0), up(1), up(2)]], [2, [up(0), up(1), up(2)]]])).toEqual({ slotId: 1, from: 2, to: 3 });
     const grown = { ...d, slots: d.slots.map((s) => (s.id === 1 ? { ...s, sets: 3 } : s)) };

@@ -8,6 +8,7 @@ import {
   holdAfterLongPause,
   ladderOffer,
   pickFresh,
+  referenceExercises,
   referenceSlots,
   setsChange,
   swapOffer,
@@ -67,6 +68,7 @@ function simulate(profile: PlanProfile, start: Program, level: Novelty, athlete:
     const at = T0 + n * gap;
     const day = program[n % program.length]!;
     const references = new Set(referenceSlots(day, catalog).map((s) => s.id));
+    const anchors = referenceExercises(program, catalog);
     const picks = pickFresh({ level, day, program, catalog, profile, history });
     const done = new Set<number>();
     const rows: WorkoutRecord["slots"][number][] = [];
@@ -87,7 +89,7 @@ function simulate(profile: PlanProfile, start: Program, level: Novelty, athlete:
       freshLast.set(slot.id, !!pick);
 
       const past = sessions.get(ex.id) ?? [];
-      const p = holdAfterLongPause(level, prescribeWithReturn(past, ex, slot, null, { starts, at, tz: TZ }), past, slot, at, TZ);
+      const p = holdAfterLongPause(prescribeWithReturn(past, ex, slot, null, { starts, at, tz: TZ }), { level, reference: anchors.has(ex.id), sessions: past, slot, at, tz: TZ });
       const reps = Math.min(slot.repMax, athlete === "grows" ? p.targetReps + 1 : p.targetReps);
       past.push({ startedAt: at, plannedSets: slot.sets, effort, sets: Array.from({ length: slot.sets }, (_, i) => ({ setNo: i + 1, weightKg: p.weightKg, reps, skipped: false })) });
       sessions.set(ex.id, past);
@@ -118,7 +120,7 @@ function simulate(profile: PlanProfile, start: Program, level: Novelty, athlete:
 
     if (level === "off") continue;
     const context = { byExercise: sessions, starts, at, tz: TZ };
-    const change = setsChange({ level, day, catalog, profile, justDone: done, sessions: context, recent });
+    const change = setsChange({ level, day, program, catalog, profile, justDone: done, sessions: context, recent });
     if (change) {
       program = program.map((d) => ({ ...d, slots: d.slots.map((s) => (s.id === change.slotId ? { ...s, sets: change.to } : s)) }));
       if (change.to > change.from) r.setsUp++;

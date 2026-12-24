@@ -116,7 +116,7 @@ function supportSlots(day: ProgramDayRef, catalog: Catalog): ProgramSlot[] {
  * Вправи, що є опорою хоч в одному дні. Та сама вправа в допоміжному слоті іншого дня не міняється: інакше вона
  * отримувала б менше сесій і опора росла б повільніше, ніж без новизни.
  */
-const referenceExercises = (program: Program, catalog: Catalog): Set<number> =>
+export const referenceExercises = (program: Program, catalog: Catalog): Set<number> =>
   new Set(program.flatMap((d) => referenceSlots(d, catalog).map((s) => s.exerciseId)));
 
 /**
@@ -197,6 +197,10 @@ export function pickFresh(input: PickFreshInput): { slotId: number; exerciseId: 
         freshAt.set(s.slotId, w.startedAt);
       }
     }
+  // «Трохи»: день програми свіжий через раз, тож звичні допоміжні встигають рости. Свіжа, до якої не дійшли, не рахується.
+  const ofDay = new Set(day.slots.map((s) => s.id));
+  const lastOfDay = ordered.filter((w) => w.slots.some((s) => ofDay.has(s.slotId) && s.rows.length > 0)).at(-1);
+  if (level === "some" && lastOfDay?.slots.some((s) => s.fresh !== null && s.rows.length > 0)) return [];
   // Те, що було в попередньому тренуванні, не йде двічі поспіль; кинуте на розминці не рахується.
   const previous = ordered.filter((w) => w.slots.some((s) => s.rows.length > 0)).at(-1);
   const taken = new Set(lastSeen(previous ? [previous] : []).keys());
@@ -239,22 +243,29 @@ export function whyNow(exercise: Pick<NoveltyExercise, "pool">, sessions: readon
   return { code: "back", weeks: Math.floor(daysBetween(last.startedAt, at, tz) / 7) };
 }
 
+export interface HoldInput {
+  level: Novelty;
+  /** Вправа — опора хоч в одному дні програми (`referenceExercises`): опори ростуть точно як без новизни. */
+  reference: boolean;
+  sessions: readonly DatedSession[];
+  slot: ProgressionSlot;
+  at: number;
+  tz: string;
+}
+
 /**
- * Поверх `prescribeWithReturn`: вправу не робили ≥ 28 днів (а тренувались увесь час) — замість підвищення та сама вага й
- * повтори, що востаннє. Перерва в тренуваннях головніша: тоді причина вже `return`.
+ * Поверх `prescribeWithReturn`: допоміжну вправу не робили ≥ 28 днів (а тренувались увесь час) — замість підвищення та
+ * сама вага й повтори, що востаннє. Не двічі поспіль за тієї самої ваги (як правило 5 у progression.ts): інакше вправа,
+ * що трапляється раз на місяць, не росла б ніколи. Перерва в тренуваннях головніша: тоді причина вже `return`.
  */
-export function holdAfterLongPause(
-  level: Novelty,
-  p: ReturnPrescription,
-  sessions: readonly DatedSession[],
-  slot: ProgressionSlot,
-  at: number,
-  tz: string,
-): ReturnPrescription {
-  if (level === "off" || p.reason !== "increase") return p;
-  const last = counted(sessions).at(-1);
+export function holdAfterLongPause(p: ReturnPrescription, { level, reference, sessions, slot, at, tz }: HoldInput): ReturnPrescription {
+  if (level === "off" || reference || p.reason !== "increase") return p;
+  const [prev, last] = [counted(sessions).at(-2), counted(sessions).at(-1)];
   if (!last || daysBetween(last.startedAt, at, tz) < RESUME_AFTER_DAYS) return p;
   const a = analyzeSession(last, slot)!;
+  const before = prev && analyzeSession(prev, slot)!;
+  // Попередній раз теж був успіх на цій вазі після такої самої паузи — тоді вже й утримали.
+  if (before?.success && before.weightKg === a.weightKg && daysBetween(prev!.startedAt, last.startedAt, tz) >= RESUME_AFTER_DAYS) return p;
   return { weightKg: a.weightKg, targetReps: Math.min(slot.repMax, Math.max(slot.repMin, a.maxReps)), reason: "resume", easedFrom: null };
 }
 
@@ -268,28 +279,36 @@ export function grew(prev: SessionSummary, cur: SessionSummary): boolean {
   return sum(cur.reps) > sum(prev.reps);
 }
 
+interface WindowSize {
+  /** Скільки останніх сесій. */
+  n: number;
+  /** Менше стількох — правило мовчить; типово `n`. */
+  min?: number;
+  /** Які сесії рахувати; типово всі. */
+  keep?: (s: DatedSession) => boolean;
+}
+
 /**
  * Останні `n` зарахованих сесій вправи (не менше `min`), придатні для правил росту; інакше null. Мовчимо, якщо у вікно
  * потрапила перерва чи легкий день повернення: повернення ваги — не застій і не ріст.
  */
-function window(all: Sessions, exercise: NoveltyExercise, slot: ProgressionSlot, n: number, min = n): { s: DatedSession; a: SessionSummary }[] | null {
+function window(all: Sessions, exercise: NoveltyExercise, slot: ProgressionSlot, { n, min = n, keep = () => true }: WindowSize): { s: DatedSession; a: SessionSummary }[] | null {
   const sessions = counted(all.byExercise.get(exercise.id));
-  const tail = sessions.slice(-n);
+  const tail = sessions.map((s, i) => ({ s, i })).filter(({ s }) => keep(s)).slice(-n);
   if (tail.length < min) return null;
   const pause = findBreak(all.starts, all.at, all.tz);
-  if (pause && pause.returnAt > tail[0]!.startedAt) return null;
-  const from = sessions.length - tail.length;
+  if (pause && pause.returnAt > tail[0]!.s.startedAt) return null;
   const easy = tail.some(
-    (s, i) => prescribeWithReturn(sessions.slice(0, from + i), exercise, slot, null, { ...all, at: s.startedAt }).reason === "return",
+    ({ s, i }) => prescribeWithReturn(sessions.slice(0, i), exercise, slot, null, { ...all, at: s.startedAt }).reason === "return",
   );
-  return easy ? null : tail.map((s) => ({ s, a: analyzeSession(s, slot)! }));
+  return easy ? null : tail.map(({ s }) => ({ s, a: analyzeSession(s, slot)! }));
 }
 
 /** Застій опори: три переходи поспіль без росту, або вага вдруге за 8 сесій відкотилась (коло великого кроку). */
 export function stallReason(all: Sessions, exercise: NoveltyExercise, slot: ProgressionSlot): "flat" | "circle" | null {
-  const four = window(all, exercise, slot, 4);
+  const four = window(all, exercise, slot, { n: 4 });
   if (four && four.every((x, i) => i === 0 || !grew(four[i - 1]!.a, x.a))) return "flat";
-  const eight = window(all, exercise, slot, 8, 3);
+  const eight = window(all, exercise, slot, { n: 8, min: 3 });
   const drops = eight?.filter((x, i) => i > 0 && x.a.weightKg < eight[i - 1]!.a.weightKg).length ?? 0;
   return drops >= 2 ? "circle" : null;
 }
@@ -333,14 +352,25 @@ const doneSlots = (input: CardInput, slots: readonly ProgramSlot[]): { slot: Pro
 const offeredBefore = (input: CardInput, kind: Offer["kind"], slot: ProgramSlot): boolean =>
   input.offered.some((o) => o.kind === kind && o.slotId === slot.id && o.from === slot.exerciseId);
 
-/** Наступна ланка драбини. Ланки, які людина вже робить, минаємо; недозволена зупиняє — далі не перестрибуємо. */
+/** Стеля: дві останні сесії успішні, і всі підходи слота зроблено. */
+const atCeiling = (input: CardInput, ex: NoveltyExercise, slot: ProgramSlot): boolean =>
+  window(input.sessions, ex, slot, { n: 2 })?.every((x) => x.a.success && x.s.plannedSets === slot.sets) ?? false;
+
+/**
+ * Наступна ланка драбини. Ланку, яку людина вже робить, минаємо, лише коли й вона на стелі: інакше картка вела б через
+ * вправу, що ще не виходить. Недозволена ланка зупиняє — далі не перестрибуємо.
+ */
 function harderThan(input: CardInput, ex: NoveltyExercise, slot: ProgressionSlot): NoveltyExercise | null {
   const bySlug = new Map([...input.catalog.values()].map((e) => [e.slug, e]));
-  const used = inProgram(input.program);
+  const slots = input.program.flatMap((d) => d.slots);
   for (let slug = HARDER[ex.slug]; slug; slug = HARDER[slug]) {
     const next = bySlug.get(slug);
     if (!next) return null;
-    if (used.has(next.id)) continue;
+    const own = slots.filter((s) => s.exerciseId === next.id);
+    if (own.length > 0) {
+      if (own.some((s) => atCeiling(input, next, s))) continue;
+      return null;
+    }
     return fitsProfile(next, input.profile) && repsAllow(next, slot) ? next : null;
   }
   return null;
@@ -359,11 +389,10 @@ export function ladderOffer(input: CardInput, accepted: readonly AcceptedHarder[
         return { kind: "easier", slotId: slot.id, from: ex.id, to: back.id, why: { code: "easier", repMin: slot.repMin } };
     }
     if (offeredBefore(input, "harder", slot)) continue;
+    if (!atCeiling(input, ex, slot)) continue;
     const next = harderThan(input, ex, slot);
     if (!next || !keepsReferences(input.day, input.catalog, slot.id, next.id)) continue;
-    const two = window(input.sessions, ex, slot, 2);
-    if (two?.every((x) => x.a.success && x.s.plannedSets === slot.sets))
-      return { kind: "harder", slotId: slot.id, from: ex.id, to: next.id, why: { code: "ceiling", sets: slot.sets, repMax: slot.repMax } };
+    return { kind: "harder", slotId: slot.id, from: ex.id, to: next.id, why: { code: "ceiling", sets: slot.sets, repMax: slot.repMax } };
   }
   return null;
 }
@@ -402,7 +431,8 @@ export interface BlockInput extends PickContext {
 }
 
 /**
- * Два варіанти заміни допоміжних: у кожному дні спершу ті, що найдовше без змін. «Б» не бере вправ з «А». Порожній `a` —
+ * Два варіанти заміни допоміжних: спершу дні, яких найдовше не міняли (межа в чотири заміни інакше завжди діставалась би
+ * першим дням), у кожному дні — вправи, що найдовше без змін. «Б» не бере вправ з «А». Порожній `a` —
  * пропонувати нічого; порожній `b` — показуємо лише «А».
  */
 export function blockVariants(input: BlockInput): { a: Swap[]; b: Swap[] } {
@@ -414,14 +444,21 @@ export function blockVariants(input: BlockInput): { a: Swap[]; b: Swap[] } {
     for (const id of new Set(w.slots.flatMap((s) => s.rows.filter((r) => !r.skipped).map((r) => r.exerciseId)))) times.set(id, (times.get(id) ?? 0) + 1);
 
   const anchored = referenceExercises(input.program, input.catalog);
+  const done = (s: ProgramSlot): number => times.get(s.exerciseId) ?? 0;
+  const days = input.program
+    .map((day) => {
+      const queue = supportSlots(day, input.catalog)
+        .filter((s) => !anchored.has(s.exerciseId))
+        .sort((a, b) => done(b) - done(a) || a.position - b.position);
+      // Щойно замінену вправу робили найменше: за нею видно, чи чіпали день у минулому блоці.
+      return { day, queue, untouched: queue.length ? done(queue.at(-1)!) : 0 };
+    })
+    .sort((a, b) => b.untouched - a.untouched);
   const pass = (excluded: Iterable<number>): Swap[] => {
     const taken = new Set(excluded);
     const out: Swap[] = [];
-    for (const day of input.program) {
+    for (const { day, queue } of days) {
       let inDay = 0;
-      const queue = supportSlots(day, input.catalog)
-        .filter((s) => !anchored.has(s.exerciseId))
-        .sort((a, b) => (times.get(b.exerciseId) ?? 0) - (times.get(a.exerciseId) ?? 0) || a.position - b.position);
       for (const slot of queue) {
         if (inDay === perDay || out.length === BLOCK_MAX_SWAPS) break;
         const usual = input.catalog.get(slot.exerciseId);
@@ -504,8 +541,11 @@ function fitsTime(input: Pick<CardInput, "day" | "catalog" | "profile">, slot: P
   return dayMinutes(day.slots.map((s) => (s.id === slot.id ? { ...s, sets: s.sets + 1 } : s)), catalog) <= limit;
 }
 
-export interface SetsInput extends Pick<CardInput, "level" | "day" | "catalog" | "profile" | "justDone" | "sessions"> {
-  /** `done`-тренування людини від старшого до новішого, останнє — щойно оцінене. */
+export interface SetsInput extends Pick<CardInput, "level" | "day" | "program" | "catalog" | "profile" | "justDone" | "sessions"> {
+  /**
+   * `done`-тренування людини від старшого до новішого, останнє — щойно оцінене. Потрібна вся серія п'ятірок: правило −1
+   * дивиться на її парність, і обрізаний список переплутав би другу з третьою.
+   */
   recent: readonly { effort: number | null; shortened: boolean }[];
 }
 
@@ -531,15 +571,24 @@ export function setsChange(input: SetsInput): SetsChange | null {
     }
   }
 
+  /**
+   * Сесії саме цього слота. Опора може стояти у двох днях із різною кількістю підходів: чужі сесії не рахуємо, інакше
+   * після +1 в одному дні трьох однакових поспіль не було б ніколи. Кількість, якої в програмі вже немає (до −1), обриває ряд.
+   */
+  const ofSlot = (slot: ProgramSlot): ((s: DatedSession) => boolean) => {
+    const own = new Set(input.program.flatMap((d) => d.slots).filter((s) => s.exerciseId === slot.exerciseId).map((s) => s.sets));
+    const cut = counted(input.sessions.byExercise.get(slot.exerciseId)).filter((s) => !own.has(s.plannedSets)).at(-1)?.startedAt ?? -Infinity;
+    return (s) => s.startedAt > cut && s.plannedSets === slot.sets;
+  };
   const max = MAX_SETS[input.profile.level ?? DEFAULTS.level];
   const ready = reference
     .filter((slot) => {
       const ex = input.catalog.get(slot.exerciseId);
       if (!ex || !input.justDone.has(ex.id) || slot.sets + 1 > max) return false;
-      const three = window(input.sessions, ex, slot, 3);
+      const three = window(input.sessions, ex, slot, { n: 3, keep: ofSlot(slot) });
       return (
         three !== null &&
-        three.every(({ s, a }) => s.plannedSets === slot.sets && a.performed === s.plannedSets && s.effort !== null && s.effort <= EASY_MAX) &&
+        three.every(({ s, a }) => a.performed === s.plannedSets && s.effort !== null && s.effort <= EASY_MAX) &&
         three.every((x, i) => i === 0 || grew(three[i - 1]!.a, x.a)) &&
         fitsTime(input, slot)
       );
