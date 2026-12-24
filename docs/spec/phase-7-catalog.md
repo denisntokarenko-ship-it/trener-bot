@@ -39,9 +39,9 @@
 | 49 | single-arm-press | Жим однією рукою стоячи | dumbbell | shoulders | vpush | comp | both | 1 | shoulder,back | так |
 | 50 | lying-leg-raise | Підйом ніг лежачи | bodyweight | core | core | acc | both | 1 | back | |
 | 51 | cable-woodchop | Дроворуб на блоці | cable | core | core | acc | gym | 1 | back | так |
-| 52 | toes-to-bar | Ноги до перекладини | bodyweight | core | core | acc | gym | 3 | shoulder | |
+| 52 | toes-to-bar | Ноги до перекладини | bodyweight | core | core | acc | gym | 3 | shoulder,back | |
 | 53 | dumbbell-calf-raise | Підйоми на носки | dumbbell | legs | legacc | acc | both | 1 | | |
-| 54 | dumbbell-curl | Біцепс з гантелями | dumbbell | shoulders | arms | acc | both | 1 | | |
+| 54 | dumbbell-curl | Біцепс з гантелями | dumbbell | shoulders | arms | acc | both | 1 | wrist | |
 | 55 | triceps-pushdown | Трицепс на блоці | cable | shoulders | arms | acc | gym | 1 | | |
 | 56 | overhead-triceps | Трицепс з-за голови | dumbbell | shoulders | arms | acc | both | 1 | shoulder | |
 
