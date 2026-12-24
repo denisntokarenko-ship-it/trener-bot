@@ -1,7 +1,7 @@
 // «Болить» (docs/spec/phase-8-pain.md): що мʼякше й наскільки легше. Чисті функції без I/O.
 import { PAIN_LIGHTER_PCT } from "../config";
+import { analyzeSession, nextPrescription, type ProgressionExercise, type ProgressionSession, type ProgressionSlot } from "./progression";
 import type { Limit } from "./plan";
-import type { ProgressionExercise } from "./progression";
 import { ease } from "./return-break";
 
 /** Позначка сьогоднішнього тренування; `setsDone` - скільки підходів вправи вже було записано. */
@@ -28,3 +28,72 @@ export function lighterKg(kg: number, ex: ProgressionExercise): number | null {
 
 /** Що ще навантажує вправа з того, що сьогодні вже боліло. */
 export const sharedStress = (current: Stress, hurt: readonly Stress[]): Limit[] => (current ?? []).filter((s) => hurt.some((h) => h?.includes(s)));
+
+type Level = { weightKg: number; targetReps: number };
+export type PainLevel = PainEvent["level"];
+
+/** Позначка на вже закінченому тренуванні: коли воно почалось і наскільки боліло. */
+export interface PainMark {
+  at: number;
+  level: PainLevel;
+}
+
+/** Що біль додає до сесії вправи в історії. */
+export interface PainHistory {
+  /** Перша спокійна сесія після болю: що їй призначили. */
+  afterPain?: Level;
+  /** Спокійної сесії ще не було: це перша з болем, тримаємо її вагу. */
+  painOnly?: true;
+}
+
+/** Незакрита подія (правило 1): біль, новіший за останню спокійну сесію. Різкий переважує; немає - null. */
+export function unclosedPain(marks: readonly PainMark[], lastCalmAt: number | null): PainLevel | null {
+  const open = marks.filter((m) => lastCalmAt === null || m.at > lastCalmAt);
+  if (open.length === 0) return null;
+  return open.some((m) => m.level === "sharp") ? "sharp" : "mild";
+}
+
+/**
+ * Історія без перевірних сесій (P8.2.16). Перевірна - перша спокійна після болю, де взято не менше за призначене й менше за те,
+ * що було б без болю: вона лише показала, що вже не болить, і до ваги повертаємось. Взято менше, як завжди або з провалом
+ * повторів - звичайна сесія.
+ */
+export function dropVerifying<S extends ProgressionSession & PainHistory>(sessions: readonly S[], ex: ProgressionExercise, slot: ProgressionSlot): S[] {
+  const kept: S[] = [];
+  for (const s of sessions) {
+    const asked = s.afterPain;
+    const took = asked && kept.length > 0 ? analyzeSession(s, slot) : null;
+    if (asked && took && !took.failure) {
+      const usual = nextPrescription(kept, ex, slot);
+      // Легшали вагою - порівнюємо вагу; вагою не вийшло (власна вага, найменша гантель) - повтори.
+      const verifying =
+        asked.weightKg < usual.weightKg
+          ? took.weightKg >= asked.weightKg && took.weightKg < usual.weightKg
+          : took.weightKg === usual.weightKg && took.maxReps >= asked.targetReps && took.maxReps < usual.targetReps;
+      if (verifying) continue;
+    }
+    kept.push(s);
+  }
+  return kept;
+}
+
+/** Легше за рівень `b`: менша вага або та сама вага й менше повторів. */
+export const isBelow = (a: Level, b: Level): boolean => a.weightKg < b.weightKg || (a.weightKg === b.weightKg && a.targetReps < b.targetReps);
+
+/**
+ * Вправи, що боліли вже у двох різних тренуваннях і болять досі: є позначка, новіша за `since` (початок попереднього готового
+ * тренування). Найсвіжіші перші; дві позначки одного тренування - один раз.
+ */
+export function repeatedlyHurt(marks: readonly { exerciseId: number; workoutId: number; at: number }[], since: number): number[] {
+  const byExercise = new Map<number, { workouts: Set<number>; last: number }>();
+  for (const m of marks) {
+    const x = byExercise.get(m.exerciseId) ?? { workouts: new Set<number>(), last: 0 };
+    x.workouts.add(m.workoutId);
+    x.last = Math.max(x.last, m.at);
+    byExercise.set(m.exerciseId, x);
+  }
+  return [...byExercise].filter(([, x]) => x.workouts.size >= 2 && x.last > since).sort((a, b) => b[1].last - a[1].last || a[0] - b[0]).map(([id]) => id);
+}
+
+/** 80 % від призначення «ніби болю не було». */
+export const easedByPain = (usual: Level, ex: ProgressionExercise, slot: ProgressionSlot): Level => ease({ weightKg: usual.weightKg, targetReps: usual.targetReps }, PAIN_LIGHTER_PCT, ex, slot);

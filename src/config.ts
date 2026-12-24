@@ -78,6 +78,10 @@ export const PAIN_TTL_MS = PAIN_KEEP_DAYS * 24 * 60 * 60 * 1000;
 export const PAIN_LIGHTER_PCT = 80;
 /** Telegram просить зачекати перед повтором Е2 (429) - чекаємо не довше за стільки секунд. */
 export const PAIN_RETRY_MAX_S = 5;
+/** Скільки обробник Е1 й Е2 чекає таймера й бази після тексту; далі - waitUntil, щоб Telegram не повторив доставку. */
+export const PAIN_WAIT_MS = 3000;
+/** Скільки Е1 чекає відповіді «чи це повтор доставки»; мовчить довше - вважаємо новим натисканням. */
+export const PAIN_DEDUP_MS = 200;
 
 // --- Фаза 4: ШІ-тренер (docs/spec/phase-4.md, розділи 1–2; ціни й ліміти виклику чату додає 4.2). ---
 

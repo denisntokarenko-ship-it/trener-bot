@@ -87,6 +87,16 @@ describe("P7.5 оновлення блоку", () => {
     expect(bot.view().text).toContain("Виросло: Присідання зі штангою 40 → 50 кг");
   });
 
+  it("P8.2.19 картка блоку не пропонує вправу з позначкою «боліло»", async () => {
+    await series(1);
+    const first = (await all<{ id: number }>("SELECT id FROM workouts"))[0]!.id;
+    const narrow = (await all<{ id: number }>("SELECT id FROM exercises WHERE name_uk = 'Верхній блок вузько'"))[0]!.id;
+    await run("INSERT INTO pain_events (user_id, workout_id, exercise_id, level, sets_done, created_at) VALUES (?, ?, ?, 'mild', 0, ?)", OWNER, first, narrow, bot.now);
+    await series(11, steady, { from: 1 });
+    expect(bot.view().text).toContain("<b>А:</b> Тяга верхнього блока → ");
+    expect(bot.view().text).not.toContain("Верхній блок вузько");
+  });
+
   it("P7.5.4 «Взяти А» — змінились лише вправи двох слотів; історія ціла", async () => {
     await series(12);
     const before = await all("SELECT id, position, sets, rep_min, rep_max FROM program_exercises ORDER BY id");

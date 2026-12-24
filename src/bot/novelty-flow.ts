@@ -23,7 +23,7 @@ export const isNoveltyCb = (data: string): boolean => data.startsWith("z:");
 export const noveltyLevelRows = (prefix: string): InlineKeyboard =>
   new InlineKeyboard().text(NOVELTY_BTN.some, `${prefix}some`).text(NOVELTY_BTN.more, `${prefix}more`).row().text(NOVELTY_BTN.off, `${prefix}off`);
 
-const planProfile = (p: ProfileRow | null): PlanProfile => ({
+export const planProfile = (p: ProfileRow | null): PlanProfile => ({
   goal: p?.goal ?? null,
   level: p?.level ?? null,
   daysPerWeek: p?.daysPerWeek ?? null,
@@ -36,9 +36,9 @@ const planProfile = (p: ProfileRow | null): PlanProfile => ({
 export async function chooseFresh(repo: Repo, userId: number, level: Novelty, dayId: number, profile: ProfileRow | null): Promise<{ slotId: number; exerciseId: number }[]> {
   if (level === "off") return [];
   try {
-    const { program, catalog, history } = await repo.getNoveltyContext(userId);
+    const { program, catalog, history, hurt } = await repo.getNoveltyContext(userId);
     const day = program.find((d) => d.id === dayId);
-    return day ? pickFresh({ level, day, program, catalog, profile: planProfile(profile), history }) : [];
+    return day ? pickFresh({ level, day, program, catalog, profile: planProfile(profile), history, hurt }) : [];
   } catch (e) {
     console.warn("novelty_failed", { error: e instanceof Error ? e.name : typeof e });
     return [];
@@ -189,7 +189,7 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     if (!state || !day) return NOTHING;
     const starts = state.history.filter((h) => h.slots.some((x) => x.rows.some((r) => !r.skipped))).map((h) => h.startedAt);
     const input: Omit<CardInput, "offered"> = {
-      level, day, program: state.program, catalog: state.catalog, profile: planProfile(row), history: state.history,
+      level, day, program: state.program, catalog: state.catalog, profile: planProfile(row), history: state.history, hurt: state.hurt,
       justDone: new Set(sets.filter((x) => !x.skipped).map((x) => x.exerciseId)),
       sessions: { byExercise: state.sessions, starts, at: w.startedAt, tz: saved.tz ?? "Europe/Kyiv" },
     };
@@ -223,7 +223,7 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
       const { catalog } = context;
       applied = swapNames(context, offer.payload[choice]);
       const plan = planProfile(profile);
-      if (!offer.payload[choice].every(([, , to]) => catalog.has(to) && fitsProfile(catalog.get(to)!, plan))) await repo.expireNoveltyOffer(userId, id, now());
+      if (!offer.payload[choice].every(([, , to]) => catalog.has(to) && !context.hurt.has(to) && fitsProfile(catalog.get(to)!, plan))) await repo.expireNoveltyOffer(userId, id, now());
     }
     const outcome = await repo.decideNoveltyOffer(userId, id, choice, now());
     switch (outcome) {
@@ -270,6 +270,16 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     },
 
     /** Кнопки `z:…`: рівно один answerCallbackQuery; вимкнено, чуже чи битий формат — «неактуально», без запису. */
+    /** Кнопки картки програми після болю: те саме рішення, що й у карток новизни, але й тоді, коли новизна вимкнена. */
+    async answerCard(ctx: Context, id: number, yes: boolean): Promise<void> {
+      let answer: string | undefined = NOVELTY_STALE;
+      try {
+        answer = await decide(ctx, ctx.from!.id, id, yes ? "a" : "n");
+      } finally {
+        await ctx.answerCallbackQuery(answer ? { text: answer } : undefined);
+      }
+    },
+
     async callback(ctx: Context): Promise<void> {
       let answer: string | undefined = NOVELTY_STALE;
       try {
