@@ -1,7 +1,9 @@
 // Виклик дня (7.3e): критерії P7.8 і гонка Г11 з docs/spec/phase-7-challenge.md. Правило вибору — novelty.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHALLENGE_TEXT, challengeText } from "../src/bot/texts";
 import { createDb } from "../src/db/client";
 import { createRepo } from "../src/db/repo";
+import { CHALLENGES } from "../src/domain/novelty";
 import { DAY, MIN, T0, createFlowBot } from "./flow-kit";
 import { OWNER, env, outgoingProblems } from "./helpers";
 
@@ -11,6 +13,10 @@ const all = async <T>(q: string, ...b: unknown[]): Promise<T[]> => (await env.DB
 const run = (q: string, ...b: unknown[]) => env.DB.prepare(q).bind(...b).run();
 const rows = () => all<{ code: string; status: string; value: number | null }>("SELECT code, status, value FROM challenges ORDER BY id");
 const buttons = () => bot.view().buttons.map((b) => b.text);
+const offered = async () => (await all<{ id: number }>("SELECT id FROM challenges WHERE status = 'offered' ORDER BY id")).map((r) => r.id);
+/** Виклик у БД напряму, повз чергу; тренування має існувати, другого виклику на нього немає. */
+const insert = (userId: number, workoutId: number, code: string, value: number) =>
+  run("INSERT INTO challenges (user_id, workout_id, code, status, value, created_at) VALUES (?, ?, ?, 'done', ?, ?)", userId, workoutId, code, value, bot.now);
 const messages = () => bot.tg.calls.filter((c) => c.method === "sendMessage").length;
 
 /** Готове тренування наступного дня: повтори «вгору-вниз», тож інших карток до кінця блоку немає; оцінка — кнопкою. */
@@ -46,7 +52,7 @@ describe("P7.8 виклик дня", () => {
       expect((await rows()).length, `після ${n + 1}-го`).toBe(Math.floor((n + 1) / 3));
     }
     expect((await rows()).map((r) => r.code)).toEqual(["pushup", "plank"]);
-    expect(bot.view().text).toBe("🎯 <b>Виклик дня</b>, за бажанням: Планка на ліктях\nЗроби й натисни, скільки вийшло (секунд).\n<i>Зупинись, щойно техніка псується або щось болить.</i>");
+    expect(bot.view().text).toBe("🎯 <b>Виклик дня</b>, за бажанням: Планка на ліктях\nЛікті під плечима, тіло рівною лінією, таз не провисає.\nЗроби й натисни, скільки вийшло (секунд).\nВийшло між числами - натисни менше.\n<i>Зупинись, щойно техніка псується або щось болить.</i>");
     expect(buttons()).toEqual(["20", "30", "45", "60", "90", "⏭ Пропустити"]);
   });
 
@@ -71,6 +77,7 @@ describe("P7.8 виклик дня", () => {
     await repo.upsertProfile(OWNER, { limits: "knee" }, T0);
     await series(0, 9);
     expect((await rows()).map((r) => r.code)).toEqual(["pushup", "plank", "bridge60"]);
+    expect(bot.view().text).toContain("за бажанням: Сідничний місток за 60 с\nЛяж на спину, ноги зігнуті: піднімай таз і опускай.");
   });
 
   it("результат, рекорд і наступна сітка довкола нього", async () => {
@@ -84,10 +91,83 @@ describe("P7.8 виклик дня", () => {
     await workout(3);
     for (const [i, code] of ["bridge60", "calf"].entries()) await run("INSERT INTO challenges (user_id, workout_id, code, status, created_at) VALUES (?, ?, ?, 'skipped', ?)", OWNER, i + 1, code, bot.now);
     await series(4, 6);
-    expect(bot.view().text).toContain("Віджимання поспіль\nТвій рекорд: <b>15 повт.</b>");
+    expect(bot.view().text).toContain("Віджимання поспіль\nТіло рівною лінією, груди майже до підлоги. Можна з колін.\nТвій рекорд: <b>15 повт.</b>");
     expect(buttons()).toEqual(["11", "13", "15", "17", "19", "⏭ Пропустити"]);
     await bot.press("15");
     expect(bot.view().text).toBe("🎯 Віджимання поспіль: <b>15 повт.</b>");
+  });
+
+  it("текст кожного завдання: як робити одним рядком і підказка про числа, без довгого тире", () => {
+    expect(CHALLENGES.map((c) => challengeText(c, null).split("\n")[1])).toEqual([
+      "Тіло рівною лінією, груди майже до підлоги. Можна з колін.",
+      "Лікті під плечима, тіло рівною лінією, таз не провисає.",
+      "Спина до стіни, коліна під прямим кутом.",
+      "Сідай, доки стегна не стануть паралельні підлозі, і вставай повністю.",
+      "Ляж на спину, ноги зігнуті: піднімай таз і опускай.",
+      "Піднімайся на носки якомога вище й повільно опускайся. Можна триматись за стіну.",
+    ]);
+    expect(CHALLENGE_TEXT.bridge60).toBe("Сідничний місток за 60 с");
+    for (const c of CHALLENGES) {
+      expect(challengeText(c, 30)).toContain("\nВийшло між числами - натисни менше.\n");
+      expect(challengeText(c, 30)).not.toMatch(/[—–]/);
+    }
+  });
+
+  it("два відкриті виклики одного виду: відповідь на старий не ламає кнопок нового, рекорд — від найкращого зараз", async () => {
+    await series(0, 3);
+    const [first] = await offered();
+    const second = (await repo.createChallenge(OWNER, 1, "pushup", null, bot.now))!;
+    await bot.tap(`z:c:${first}:25`);
+    await bot.tap(`z:c:${second}:10`); // 10 — з кнопок другого виклику, хоч рекорд тепер 25
+    expect(await rows()).toEqual([
+      { code: "pushup", status: "done", value: 25 },
+      { code: "pushup", status: "done", value: 10 },
+    ]);
+    expect(bot.view().text).toBe("🎯 Віджимання поспіль: <b>10 повт.</b>");
+    // Те саме, коли на момент показу рекорд уже був.
+    await run("DELETE FROM challenges");
+    await insert(OWNER, 1, "pushup", 12);
+    const a = (await repo.createChallenge(OWNER, 2, "pushup", 12, bot.now))!;
+    const b = (await repo.createChallenge(OWNER, 3, "pushup", 12, bot.now))!;
+    await bot.tap(`z:c:${a}:16`);
+    expect(bot.view().text).toBe("🎯 Віджимання поспіль: <b>16 повт.</b> 🏆 новий рекорд");
+    await bot.tap(`z:c:${b}:14`); // сітка від 12: 8 10 12 14 16; 14 < 16 — не рекорд
+    expect(bot.view().text).toBe("🎯 Віджимання поспіль: <b>14 повт.</b>");
+    await bot.tap(`z:c:${b}:18`);
+    expect(bot.answer()).toBe("Це вже неактуально");
+  });
+
+  it("рекорд лише свій і свого виду: чужі 500 і 500 іншого завдання не видно ні в кнопках, ні в тексті", async () => {
+    await repo.upsertProfile(OWNER, { limits: "knee,shoulder,back,wrist" }, T0); // лишаються місток і носки
+    await series(0, 3);
+    await bot.press("20");
+    expect(await rows()).toEqual([{ code: "bridge60", status: "done", value: 20 }]);
+    await repo.upsertUser(222, "Інший", 0);
+    await insert(222, 1, "bridge60", 500);
+    await insert(OWNER, 2, "calf", 500);
+    await series(3, 6);
+    expect(bot.view().text).toContain("Сідничний місток за 60 с");
+    expect(bot.view().text).toContain("Твій рекорд: <b>20 повт.</b>");
+    expect(buttons()).toEqual(["14", "17", "20", "23", "26", "⏭ Пропустити"]);
+    await bot.press("23"); // число лише з сітки довкола свого рекорду
+    expect(bot.view().text).toBe("🎯 Сідничний місток за 60 с: <b>23 повт.</b> 🏆 новий рекорд");
+  });
+
+  it("«Без змін» гасить відкритий виклик, як картки: стара кнопка нічого не пише; чужий і виконаний лишаються", async () => {
+    await series(0, 3);
+    const [id] = await offered();
+    await repo.upsertUser(222, "Інший", 0);
+    await run("INSERT INTO challenges (user_id, workout_id, code, status, created_at) VALUES (222, 1, 'calf', 'offered', ?)", bot.now);
+    await insert(OWNER, 2, "plank", 30);
+    await repo.setNovelty(OWNER, "off", bot.now);
+    expect(await rows()).toEqual([
+      { code: "pushup", status: "skipped", value: null },
+      { code: "calf", status: "offered", value: null },
+      { code: "plank", status: "done", value: 30 },
+    ]);
+    await bot.tap(`z:c:${id}:10`);
+    expect(bot.answer()).toBe("Вже вибрано");
+    expect((await rows())[0]).toEqual({ code: "pushup", status: "skipped", value: null });
   });
 
   it("P7.8.3 [⏭] — skipped; програма, наступний день і лічильник блоку ті самі", async () => {
@@ -149,10 +229,10 @@ describe("P7.8 виклик дня", () => {
     await workout(2);
     expect(await rows()).toEqual([]);
     expect(warn.mock.calls.map((c) => c[0])).toContain("novelty_card_failed");
-    expect(await repo.createChallenge(222, 3, "calf", T0)).toBe(null);
-    expect(await repo.createChallenge(OWNER, 3, "calf", T0)).not.toBe(null);
-    expect(await repo.createChallenge(OWNER, 3, "plank", T0)).toBe(null);
+    expect(await repo.createChallenge(222, 3, "calf", null, T0)).toBe(null);
+    expect(await repo.createChallenge(OWNER, 3, "calf", null, T0)).not.toBe(null);
+    expect(await repo.createChallenge(OWNER, 3, "plank", null, T0)).toBe(null);
     await repo.setNovelty(OWNER, "off", T0);
-    expect(await repo.createChallenge(OWNER, 2, "plank", T0)).toBe(null);
+    expect(await repo.createChallenge(OWNER, 2, "plank", null, T0)).toBe(null);
   });
 });

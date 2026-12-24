@@ -251,7 +251,7 @@ export function reasonLine(m: Pick<ScreenTextModel, "last" | "reason" | "weightK
     case "hold":
       return same ? weight + cap("минулого разу було на межі") : null;
     case "short":
-      return "Минулого разу було коротко, тож ціль та сама";
+      return "Було коротко, тож ціль та сама";
     case "deload":
       // Вага вже мінімальна або власна: легше нікуди, тож слова «легше» немає.
       if (m.weightKg < prev.weightKg) return "Трохи легше, щоб рушити далі";
@@ -1039,15 +1039,26 @@ export const CHALLENGE_TEXT: Record<Challenge["code"], string> = {
   plank: "Планка на ліктях",
   wallsit: "«Стілець» біля стіни",
   squat60: "Присідання без ваги за 60 с",
-  bridge60: "Ягодичний місток за 60 с",
+  bridge60: "Сідничний місток за 60 с",
   calf: "Підйоми на носки поспіль",
+};
+/** Як робити, одним рядком під назвою завдання. */
+const CHALLENGE_HOW: Record<Challenge["code"], string> = {
+  pushup: "Тіло рівною лінією, груди майже до підлоги. Можна з колін.",
+  plank: "Лікті під плечима, тіло рівною лінією, таз не провисає.",
+  wallsit: "Спина до стіни, коліна під прямим кутом.",
+  squat60: "Сідай, доки стегна не стануть паралельні підлозі, і вставай повністю.",
+  bridge60: "Ляж на спину, ноги зігнуті: піднімай таз і опускай.",
+  calf: "Піднімайся на носки якомога вище й повільно опускайся. Можна триматись за стіну.",
 };
 const challengeValue = (c: Challenge, v: number): string => `${v} ${c.unit === "sec" ? "с" : "повт."}`;
 export const challengeText = (c: Challenge, record: number | null): string =>
   [
     `🎯 <b>Виклик дня</b>, за бажанням: ${CHALLENGE_TEXT[c.code]}`,
+    CHALLENGE_HOW[c.code],
     ...(record === null ? [] : [`Твій рекорд: <b>${challengeValue(c, record)}</b>`]),
     `Зроби й натисни, скільки вийшло (${c.unit === "sec" ? "секунд" : "повторів"}).`,
+    "Вийшло між числами - натисни менше.",
     "<i>Зупинись, щойно техніка псується або щось болить.</i>",
   ].join("\n");
 export const challengeDoneText = (c: Challenge, v: number, record: number | null): string =>

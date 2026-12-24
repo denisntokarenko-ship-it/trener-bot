@@ -262,6 +262,8 @@ export const challenges = sqliteTable(
     userId: integer("user_id").notNull().references(() => users.id),
     workoutId: integer("workout_id").notNull().unique().references(() => workouts.id),
     code: text("code").notNull(),
+    /** Рекорд на момент показу: з нього кнопки; NULL — рекорду не було. */
+    record: integer("record"),
     status: text("status", { enum: ["offered", "done", "skipped"] }).notNull(),
     value: integer("value"),
     createdAt: integer("created_at").notNull(),
@@ -270,6 +272,7 @@ export const challenges = sqliteTable(
   (t) => [
     check("challenges_status", sql`${t.status} IN ('offered', 'done', 'skipped')`),
     check("challenges_value", sql`${t.value} IS NULL OR ${t.value} BETWEEN 1 AND 600`),
+    check("challenges_record", sql`${t.record} IS NULL OR ${t.record} BETWEEN 1 AND 600`),
     check("challenges_done", sql`(${t.status} = 'done') = (${t.value} IS NOT NULL)`),
   ],
 );

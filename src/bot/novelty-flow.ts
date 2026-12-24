@@ -127,13 +127,13 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
 
   /** Виклик дня — остання в черзі: лише коли іншої картки немає. Програми, прогресії й лічильників не чіпає. */
   async function sendChallenge(ctx: Context, userId: number, w: Workout, s: NoveltyState, input: Omit<CardInput, "offered">): Promise<void> {
-    if (!challengeDue({ level: input.level, doneNumber: s.doneStarts.length, effort: w.effort, hasCard: false, shortened: false })) return;
+    if (!challengeDue({ level: input.level, doneNumber: s.doneStarts.length, effort: w.effort })) return;
     const c = pickChallenge(input.profile.limits, s.challenges);
     if (!c) return;
-    const id = await repo.createChallenge(userId, w.id, c.code, now());
-    if (id === null) return;
     const values = s.challenges.flatMap((x) => (x.code === c.code && x.value !== null ? [x.value] : []));
     const record = values.length ? Math.max(...values) : null;
+    const id = await repo.createChallenge(userId, w.id, c.code, record, now());
+    if (id === null) return;
     const kb = new InlineKeyboard();
     for (const v of challengeOptions(c, record)) kb.text(String(v), `z:c:${id}:${v}`);
     try {
@@ -152,7 +152,7 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     const value = raw === "s" ? null : Number(raw);
     if (value !== null && !challengeOptions(c, row.record).includes(value)) return NOVELTY_STALE;
     if (!(await repo.decideChallenge(userId, id, value, now()))) return OFFER_MSG.already;
-    await quietEdit(() => ctx.editMessageText(value === null ? CHALLENGE_SKIPPED : challengeDoneText(c, value, row.record)));
+    await quietEdit(() => ctx.editMessageText(value === null ? CHALLENGE_SKIPPED : challengeDoneText(c, value, row.best)));
     return undefined;
   }
 

@@ -416,7 +416,7 @@ describe("P7.10 коротке тренування", () => {
       await bot.press("⏭");
       return bot.view().text;
     };
-    expect(await screen()).toContain("ціль <b>45 кг × 6</b>\n<i>Минулого разу: 45 × 6, 6</i>\n<i>Минулого разу було коротко, тож ціль та сама</i>");
+    expect(await screen()).toContain("ціль <b>45 кг × 6</b>\n<i>Минулого разу: 45 × 6, 6</i>\n<i>Було коротко, тож ціль та сама</i>");
   });
 
   it("у короткий день людина сама взяла більшу вагу — вона лишається; меншу — ні", async () => {
@@ -485,5 +485,107 @@ describe("P7.10 коротке тренування", () => {
     bot.now += 3 * DAY;
     await bot.say("/trening");
     expect(await all("SELECT program_exercise_id AS slot, exercise_id AS e FROM workout_slots WHERE fresh = 1 AND workout_id = (SELECT MAX(id) FROM workouts)")).toEqual(fresh);
+  });
+});
+
+describe("7.3d, рев'ю: причина після короткого дня, «важча» сесія", () => {
+  type Done = [weightKg: number, reps: number] | "skip";
+  const dayOfA = async () => (await repo.getProgramDay(OWNER, "A"))!;
+  const exerciseOf = async (slotId: number) => (await dayOfA()).slots.find((x) => x.id === slotId)!;
+  /** Тренування дня A лише зі слотом `slotId`: `done` — підходи, `prescribed` — що було на екрані; `cut` — скорочене до стількох підходів. */
+  async function session(slotId: number, done: readonly Done[], prescribed: [number, number], o: { cut?: boolean } = {}): Promise<void> {
+    const day = await dayOfA();
+    const exerciseId = (await exerciseOf(slotId)).exercise.id;
+    const { workout: w } = (await repo.startWorkout(OWNER, day.id, bot.now))!;
+    if (o.cut) expect(await repo.shortenWorkout(OWNER, w.id, new Map(day.slots.map((s) => [s.id, s.id === slotId ? done.length : 0])))).toBe(true);
+    for (const [i, set] of done.entries())
+      expect(await repo.upsertSet(OWNER, { workoutId: w.id, programExerciseId: slotId, exerciseId, setNo: i + 1, weightKg: set === "skip" ? null : set[0], reps: set === "skip" ? null : set[1], prescribedWeightKg: prescribed[0], prescribedReps: prescribed[1], skipped: set === "skip" })).toBe(true);
+    expect(await repo.finishWorkout(OWNER, w.id, 3, bot.now)).toBe(true);
+    bot.now += 3 * DAY;
+  }
+  /** Екран вправи на місці `place` у дні `code`: тренування відкрите напряму, тож /trening показує вправу без розминки. */
+  async function screenAt(code: string, place: number): Promise<string> {
+    await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, code))!.id, bot.now);
+    await bot.say("/trening");
+    for (let i = 1; i < place; i++) await bot.press("⏭");
+    return bot.view().text;
+  }
+  const prescription = async (slotId: number) => {
+    const slot = await exerciseOf(slotId);
+    return prescribeSlot(repo, OWNER, slot.exercise, slot, bot.now, true);
+  };
+  const full = (weight: number, reps: number): Done[] => [[weight, reps], [weight, reps], [weight, reps]];
+
+  it("Д7: після паузи утримували 40 × 12, скорочено — тепер 45 × 8, тож «тож ціль та сама» не кажемо; пауза рахується від скороченої сесії", async () => {
+    await repo.setNovelty(OWNER, "some", T0);
+    await session(3, full(40, 12), [40, 12]);
+    for (let i = 0; i < 9; i++) await session(1, full(60, 8), [60, 8]); // 30 днів без тяги, але не без тренувань
+    expect(await next(3)).toEqual([40, 12]);
+    await session(3, [[40, 12], [40, 12]], [40, 12], { cut: true });
+    expect(await next(3)).toEqual([45, 8]); // `latestAt`: вправу робили три дні тому, паузи вже немає
+    const text = await screenAt("A", 3);
+    expect(text).toContain("ціль <b>45 кг × 8</b>\n<i>Минулого разу: 40 × 12, 12</i>");
+    expect(text).not.toMatch(/<i>Минулого разу: [^<]*<\/i>\n<i>/);
+  }, 30_000);
+
+  it("Д7: вправа в двох днях з різними повторами — у дні з іншими повторами причини немає", async () => {
+    const lat = (await exerciseOf(3)).exercise.id;
+    await run("UPDATE program_exercises SET exercise_id = ?, rep_min = 12, rep_max = 15 WHERE id = 10", lat);
+    await session(3, full(40, 10), [40, 10]);
+    await session(3, [[40, 11], [40, 11]], [40, 11], { cut: true });
+    expect(await screenAt("A", 3)).toContain("<i>Було коротко, тож ціль та сама</i>");
+    await repo.abandonStale(OWNER, bot.now + DAY);
+    const text = await screenAt("B", 5);
+    expect(text).toContain("40 кг × 12</b>\n<i>Минулого разу: 40 × 11, 11</i>");
+    expect(text).not.toContain("коротко");
+  });
+
+  it.each([
+    [40, 11, true],
+    [35, 11, false],
+    [40, 12, false],
+  ])("Д7: на скороченій було %i × %i, тепер ціль 40 × 11 — причина є: %s", async (weight, reps, shown) => {
+    await session(3, full(40, 10), [40, 10]);
+    await session(3, [[weight, reps], [weight, reps]], [weight, reps], { cut: true });
+    expect(await next(3)).toEqual([40, 11]);
+    const text = await screenAt("A", 3);
+    expect(text).toContain(`<i>Минулого разу: ${weight} × ${reps}, ${reps}</i>`); // екран саме цієї вправи
+    expect(text.includes("<i>Було коротко, тож ціль та сама</i>")).toBe(shown);
+  });
+
+  it("Д9: після перерви причина — повернення, хоч на скороченій було те саме", async () => {
+    await session(2, full(40, 10), [40, 10]);
+    bot.now += 17 * DAY;
+    const eased = await next(2);
+    await session(2, [eased, eased], eased, { cut: true });
+    const p = await prescription(2);
+    expect([p.reason, p.short, p.weightKg, p.targetReps]).toEqual(["return", { weightKg: eased[0], reps: eased[1] }, ...eased]);
+    expect(await screenAt("A", 2)).not.toContain("коротко");
+  });
+
+  it("Д9: «давно не робив» рахуємо від справді останньої сесії, а не від останньої зарахованої", async () => {
+    await session(3, full(40, 10), [40, 10]);
+    bot.now += 32 * DAY;
+    await session(3, [[40, 11], [40, 11]], [40, 11], { cut: true });
+    expect((await prescription(3)).why).toEqual({ code: "back", weeks: 0 });
+  });
+
+  it("Д9: сесія з більшою вагою в короткий день лишається неповною — підходів стільки, як у програмі", async () => {
+    await session(2, full(40, 10), [40, 10]);
+    await session(2, [[55, 10], [55, 10]], [45, 6], { cut: true });
+    // Два підходи з двох по 10 дали б +5 кг; з двох із трьох — та сама вага.
+    expect(await next(2)).toEqual([55, 10]);
+  });
+
+  it.each([
+    ["80 × 2, потім 50 × 10: відступив — не важча", [[80, 2], [45, 10]], false],
+    ["45, потім 55: закінчив важче", [[45, 8], [55, 8]], true],
+    ["55, потім пропуск: пропуск не рахується", [[55, 8], "skip"], true],
+  ] as [string, Done[], boolean][])("Д8: %s", async (_name, done, heavier) => {
+    await repo.setNovelty(OWNER, "some", T0);
+    await session(2, full(40, 10), [40, 10]);
+    await session(2, done, [45, 6], { cut: true });
+    expect((await repo.getNoveltyState(OWNER))!.sessions.get(2)!).toHaveLength(heavier ? 2 : 1);
+    expect((await repo.getExerciseHistory(OWNER, (await exerciseOf(2)).exercise.id, 12, "skip"))).toHaveLength(heavier ? 2 : 1);
   });
 });

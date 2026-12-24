@@ -617,16 +617,14 @@ describe("P7.7 підходи", () => {
 });
 
 describe("P7.8 виклик дня", () => {
-  const due = (level: Novelty, doneNumber: number, extra = {}) => challengeDue({ level, doneNumber, effort: 3, hasCard: false, shortened: false, ...extra });
+  const due = (level: Novelty, doneNumber: number, extra = {}) => challengeDue({ level, doneNumber, effort: 3, ...extra });
 
-  it("P7.8.1 some — кожне 3-тє, more — кожне 2-ге; оцінка 5, картка чи скорочене — ні", () => {
+  it("P7.8.1 some — кожне 3-тє, more — кожне 2-ге; оцінка 5 — ні", () => {
     expect([1, 2, 3, 4, 5, 6].map((n) => due("some", n))).toEqual([false, false, true, false, false, true]);
     expect([1, 2, 3, 4].map((n) => due("more", n))).toEqual([false, true, false, true]);
     expect(due("some", 3, { effort: 4 })).toBe(true);
     expect(due("some", 3, { effort: 5 })).toBe(false);
     expect(due("some", 3, { effort: null })).toBe(false);
-    expect(due("some", 3, { hasCard: true })).toBe(false);
-    expect(due("some", 3, { shortened: true })).toBe(false);
     expect(due("off", 6)).toBe(false);
   });
 

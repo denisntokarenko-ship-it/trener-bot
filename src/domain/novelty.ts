@@ -693,13 +693,10 @@ export interface ChallengeInput {
   /** Номер щойно закінченого `done`-тренування програми. */
   doneNumber: number;
   effort: number | null;
-  /** Інша картка в черзі або тренування зі скороченим слотом — виклику немає. */
-  hasCard: boolean;
-  shortened: boolean;
 }
 
 export function challengeDue(c: ChallengeInput): boolean {
-  if (c.level === "off" || c.hasCard || c.shortened || c.effort === null || c.effort > CHALLENGE_EFFORT_MAX) return false;
+  if (c.level === "off" || c.effort === null || c.effort > CHALLENGE_EFFORT_MAX) return false;
   return c.doneNumber % CHALLENGE_EVERY[c.level] === 0;
 }
 

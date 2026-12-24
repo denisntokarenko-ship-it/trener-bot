@@ -100,8 +100,8 @@ match = "P7.5.10"
 id = "M91"
 file = "src/db/repo.ts"
 test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.3.4"
-old = '''...(level === "off" ? [d1'''
-new = '''...(level === null ? [d1'''
+old = '''...(level === "off"'''
+new = '''...(level === null'''
 why = "«Без змін» лишає картку живою"
 match = "P7.3.4"
 
