@@ -1342,7 +1342,8 @@ export function createRepo(db: Db) {
      * Пише лише в active-тренування користувача, лише в слот його дня, лише вправу слота або її заміну
      * (exercise_substitutes) чи вправу знімка й лише set_no ≤ підходів слота сьогодні (знімок, інакше програма); інакше false без змін і без винятку —
      * exerciseId і setNo приходять з кнопки (рев'ю 1.1, В2). Повтор з іншим слотом — теж false:
-     * записаний підхід не переїжджає між слотами, тож у сесії один plannedSets.
+     * записаний підхід не переїжджає між слотами, тож у сесії один plannedSets. У слоті, де вже є рядок іншої вправи цього
+     * тренування, — теж false: паралельні ✅ зі старого екрана вправи й екрана заміни не записують підхід обом.
      * Решту відмов застарілій кнопці (не наступний підхід, закріплена заміна) робить потік (1.3).
      */
     async upsertSet(userId: number, s: SetInput): Promise<boolean> {
@@ -1355,6 +1356,7 @@ export function createRepo(db: Db) {
           AND ${s.setNo} <= COALESCE(sl.sets, pe.sets)
           AND (${s.position ?? null} IS NULL OR COALESCE(sl.position, pe.position) = ${s.position ?? null})
           AND (${s.exerciseId} IN (pe.exercise_id, sl.exercise_id) OR EXISTS (SELECT 1 FROM exercise_substitutes es WHERE es.exercise_id = pe.exercise_id AND es.substitute_id = ${s.exerciseId}))
+          AND NOT EXISTS (SELECT 1 FROM workout_sets o WHERE o.workout_id = w.id AND o.program_exercise_id = pe.id AND o.exercise_id <> ${s.exerciseId})
         ON CONFLICT (workout_id, exercise_id, set_no) DO UPDATE SET weight_kg = excluded.weight_kg, reps = excluded.reps, prescribed_weight_kg = excluded.prescribed_weight_kg, prescribed_reps = excluded.prescribed_reps, skipped = excluded.skipped
           WHERE workout_sets.program_exercise_id = excluded.program_exercise_id`);
       return res.meta.changes === 1;

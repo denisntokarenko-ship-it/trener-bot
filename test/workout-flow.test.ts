@@ -425,6 +425,35 @@ describe("P2.1 заміна вправи", () => {
     expect((await sets()).at(-1)!.exercise_id).toBe(slot2.exercise.id);
   });
 
+  it("паралельні ✅ зі старого екрана вправи й екрана заміни — підхід у слоті лише в однієї вправи", async () => {
+    await startDayB();
+    for (let i = 0; i < 3; i++) await press("✅");
+    const usual = button("✅").callback_data;
+    await press("🔁");
+    await press("Гоблет-присідання");
+    const swapped = button("✅").callback_data;
+    const before = await setCount();
+    await Promise.all([tap(usual), tap(swapped)]);
+    const slot2 = (await repo.getProgramDay(OWNER, "B"))!.slots[1]!;
+    const written = (await sets()).filter((r) => r.program_exercise_id === slot2.id);
+    expect(written).toHaveLength(1);
+    expect(await setCount()).toBe(before + 1);
+    // Те саме прямо в репозиторії: двоє з різними вправами в порожньому слоті — проходить один.
+    await resetDb();
+    await repo.upsertUser(OWNER, "Денис", 0);
+    await env.DB.batch(seedStatements(0).map((q) => env.DB.prepare(q)));
+    const day = (await repo.getProgramDay(OWNER, "B"))!;
+    const { workout: w } = (await repo.startWorkout(OWNER, day.id, T0))!;
+    const set = (exerciseId: number) => ({ workoutId: w.id, programExerciseId: day.slots[1]!.id, exerciseId, setNo: 1, weightKg: 40, reps: 8, prescribedWeightKg: 40, prescribedReps: 8, skipped: false });
+    const results = await Promise.all([repo.upsertSet(OWNER, set(day.slots[1]!.exercise.id)), repo.upsertSet(OWNER, set(11))]);
+    expect([...results].sort()).toEqual([false, true]);
+    expect(await setCount()).toBe(1);
+    // Свій рядок переписується, як і раніше.
+    const own = results[0] ? day.slots[1]!.exercise.id : 11;
+    expect(await repo.upsertSet(OWNER, { ...set(own), reps: 9 })).toBe(true);
+    expect((await sets()).map((r) => r.reps)).toEqual([9]);
+  });
+
   it("P2.1.5 заміна діє лише в цьому тренуванні: наступне B знову з жимом ногами", async () => {
     await startDayB();
     for (let i = 0; i < 3; i++) await press("✅");
