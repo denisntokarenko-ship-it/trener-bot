@@ -2,11 +2,14 @@
 // Репетиція відновлення (R-2 В1) на локальній D1 справжнім wrangler: міграції → дані (сид, тренування, підходи, вага,
 // заявка нагадування) → scripts/backup-prod.sh (wrangler підмінено: --remote → --local) → рецепт RUNBOOK
 // «Відкат пізніше ніж за 7 днів»: міграції в чисту БД → scripts/import-data.mjs <дамп даних> → лічильники всіх таблиць = джерело.
+// Два дампи: знятий ПІСЛЯ міграції 0016 і знятий ДО неї (без pool і вправ 31–56). Другий відновлюють у схему свого часу
+// (міграції без 0016), а потім звичайна `migrations apply` накочує 0016 на вже наповнений каталог — вправи й заміни
+// дорівнюють джерелу після 0016, повторний запуск нічого не робить.
 // Файл імпорту без PRAGMA defer_foreign_keys, тож локальна D1 перевіряє FK так само суворо, як remote (перенос 2026-11-22:
 // сирий дамп remote D1 відкидає — дочірні таблиці в ньому раніше батьківських).
 // Запуск: node scripts/test-restore.mjs (у npm run test:scripts). Нічого не пише в remote D1.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { seedSql } from './seed-core.ts';
@@ -18,12 +21,24 @@ const DB = 'trener-preview';
 /** Шлях для bash і wrangler-конфігу: прямі слеші й на Windows. */
 const fwd = (p) => p.split(String.fromCharCode(92)).join('/');
 
-/** Окремий «проєкт» зі своєю локальною D1 (.wrangler/state поруч із конфігом) і міграціями репозиторію. */
-function project(name) {
+const MIGRATIONS = join(repo, 'migrations');
+/** Міграції, якими був проєкт до 7.1 (без 0016 і пізніших). */
+const BEFORE_0016 = join(tmp, 'migrations-before-0016');
+mkdirSync(BEFORE_0016);
+for (const f of readdirSync(MIGRATIONS)) {
+  if (/^\d{4}_.*\.sql$/.test(f) && f < '0016') copyFileSync(join(MIGRATIONS, f), join(BEFORE_0016, f));
+}
+
+/** Конфіг проєкту: яка локальна D1 і з якої теки її міграції (зміна теки = «перейшли на новіший код»). */
+function configure(dir, migrations) {
+  const config = { name: 'restore-test', compatibility_date: '2026-10-19', d1_databases: [{ binding: 'DB', database_name: DB, database_id: '00000000-0000-0000-0000-000000000000', migrations_dir: fwd(migrations) }] };
+  writeFileSync(join(dir, 'wrangler.json'), JSON.stringify(config));
+}
+/** Окремий «проєкт» зі своєю локальною D1 (.wrangler/state поруч із конфігом). */
+function project(name, migrations = MIGRATIONS) {
   const dir = join(tmp, name);
   mkdirSync(dir);
-  const config = { name: 'restore-test', compatibility_date: '2026-10-19', d1_databases: [{ binding: 'DB', database_name: DB, database_id: '00000000-0000-0000-0000-000000000000', migrations_dir: fwd(join(repo, 'migrations')) }] };
-  writeFileSync(join(dir, 'wrangler.json'), JSON.stringify(config));
+  configure(dir, migrations);
   return dir;
 }
 function wrangler(dir, args) {
@@ -38,13 +53,26 @@ function counts(dir) {
   return JSON.parse(wrangler(dir, ['d1', 'execute', DB, '--local', '--json', '--command', q]))[0].results[0];
 }
 
-// 1. Джерело: схема й дані, що мають FK у різні боки (exercise_substitutes → exercises, workout_sets → workouts → program_days).
-const src = project('src');
-wrangler(src, ['d1', 'migrations', 'apply', DB, '--local']);
-sql(src, "INSERT INTO users (id, first_name, created_at) VALUES (369, 'Власник', 0)");
-writeFileSync(join(tmp, 'seed.sql'), seedSql(0));
-wrangler(src, ['d1', 'execute', DB, '--local', '--file', join(tmp, 'seed.sql')]);
-sql(src, `INSERT INTO workouts (user_id, program_day_id, status, started_at, finished_at, effort)
+function counts1(dir, command) {
+  return JSON.parse(wrangler(dir, ['d1', 'execute', DB, '--local', '--json', '--command', command]))[0].results;
+}
+/** Каталог і заміни так, як їх бачить бот: для звірки відновлення з джерелом. */
+const catalog = (dir) => [
+  counts1(dir, 'SELECT * FROM exercises ORDER BY id'),
+  counts1(dir, 'SELECT exercise_id, substitute_id FROM exercise_substitutes ORDER BY exercise_id, substitute_id'),
+];
+
+/** Дані «як на проді»: FK у різні боки (exercise_substitutes → exercises, workout_sets → workouts → program_days). */
+function fill(dir, { before0016 }) {
+  wrangler(dir, ['d1', 'migrations', 'apply', DB, '--local']);
+  sql(dir, "INSERT INTO users (id, first_name, created_at) VALUES (369, 'Власник', 0)");
+  writeFileSync(join(tmp, 'seed.sql'), seedSql(0));
+  wrangler(dir, ['d1', 'execute', DB, '--local', '--file', join(tmp, 'seed.sql')]);
+  // Стан прода до 0016: вправ 31–56 і стовпця pool ще немає.
+  if (before0016) {
+    sql(dir, 'DELETE FROM exercise_substitutes WHERE exercise_id > 30 OR substitute_id > 30; DELETE FROM exercises WHERE id > 30; ALTER TABLE exercises DROP COLUMN pool;');
+  }
+  sql(dir, `INSERT INTO workouts (user_id, program_day_id, status, started_at, finished_at, effort)
   SELECT 369, id, 'done', 1000, 2000, 3 FROM program_days WHERE code = 'A' LIMIT 1;
 INSERT INTO workout_sets (workout_id, program_exercise_id, exercise_id, set_no, weight_kg, reps, prescribed_weight_kg, prescribed_reps, skipped)
   SELECT w.id, pe.id, pe.exercise_id, n.n, 60, 8, 60, 8, 0 FROM workouts w JOIN program_exercises pe ON pe.program_day_id = w.program_day_id AND pe.position = (SELECT MIN(position) FROM program_exercises WHERE program_day_id = w.program_day_id)
@@ -52,43 +80,73 @@ INSERT INTO workout_sets (workout_id, program_exercise_id, exercise_id, set_no, 
 INSERT INTO body_weights (user_id, local_date, weight_dg, updated_at) VALUES (369, '2026-11-20', 935, 1);
 INSERT INTO reminders_sent (user_id, kind, local_date, sent_at, message_id) VALUES (369, 'weigh', '2026-11-21', 1, 42);
 INSERT INTO chat_turns (user_id, role, text, created_at) VALUES (369, 'user', 'рядок 1;' || char(10) || 'рядок 2 ''в лапках''; "ще"', 1);`);
-const before = counts(src);
-for (const t of ['users', 'exercises', 'exercise_substitutes', 'programs', 'workouts', 'workout_sets', 'body_weights', 'reminders_sent', 'chat_turns']) {
-  if (!(before[t] > 0)) throw new Error(`фікстура: у джерелі ${t} = ${before[t]}`);
+  const n = counts(dir);
+  for (const t of ['users', 'exercises', 'exercise_substitutes', 'programs', 'workouts', 'workout_sets', 'body_weights', 'reminders_sent', 'chat_turns']) {
+    if (!(n[t] > 0)) throw new Error(`фікстура: у джерелі ${t} = ${n[t]}`);
+  }
+  return n;
 }
 
-// 2. Бекап справжнім скриптом; wrangler — стаб, що переводить --remote/--env у --local цього проєкту.
-const stub = join(tmp, 'local-npx.sh');
-writeFileSync(stub, `#!/usr/bin/env bash
+/** Бекап справжнім скриптом; wrangler — стаб, що переводить --remote/--env у --local цього проєкту. Повертає дамп даних. */
+function backup(dir, name) {
+  const stub = join(tmp, `${name}-npx.sh`);
+  writeFileSync(stub, `#!/usr/bin/env bash
 shift # "wrangler"
 args=()
 while [ $# -gt 0 ]; do
   case "$1" in --remote) args+=(--local) ;; --env) shift ;; *) args+=("$1") ;; esac
   shift
 done
-cd "${fwd(src)}" && exec "${fwd(process.execPath)}" "${fwd(wranglerJs)}" "\${args[@]}"
+cd "${fwd(dir)}" && exec "${fwd(process.execPath)}" "${fwd(wranglerJs)}" "\${args[@]}"
 `);
-chmodSync(stub, 0o755);
-const outDir = join(tmp, 'backups');
-const b = spawnSync('bash', [join(repo, 'scripts', 'backup-prod.sh'), 'preview'], { cwd: repo, encoding: 'utf8', env: { ...process.env, NPX: stub, BACKUP_DIR: outDir, CI: '1' } });
-if (b.status !== 0) throw new Error(`backup-prod.sh → ${b.status}\n${b.stdout}\n${b.stderr}`);
-const dataFile = readdirSync(outDir).find((f) => f.endsWith('-data.sql'));
-if (!dataFile) throw new Error('немає дампу даних');
+  chmodSync(stub, 0o755);
+  const outDir = join(tmp, `${name}-backups`);
+  const b = spawnSync('bash', [join(repo, 'scripts', 'backup-prod.sh'), 'preview'], { cwd: repo, encoding: 'utf8', env: { ...process.env, NPX: stub, BACKUP_DIR: outDir, CI: '1' } });
+  if (b.status !== 0) throw new Error(`backup-prod.sh → ${b.status}\n${b.stdout}\n${b.stderr}`);
+  const dataFile = readdirSync(outDir).find((f) => f.endsWith('-data.sql'));
+  if (!dataFile) throw new Error('немає дампу даних');
+  return join(outDir, dataFile);
+}
 
-// 3. Рецепт RUNBOOK: міграції в нову БД → крон нового Worker уже записав cron_state → import-data.mjs (звіряє й вміст).
-const dst = project('dst');
-wrangler(dst, ['d1', 'migrations', 'apply', DB, '--local']);
-sql(dst, 'INSERT INTO cron_state (id, last_tick_at, last_ok_at) VALUES (1, 1, 1)');
-const imp = spawnSync(process.execPath, [join(repo, 'scripts', 'import-data.mjs'), join(outDir, dataFile), '--local', dst], { cwd: repo, encoding: 'utf8' });
-if (imp.status !== 0) throw new Error(`import-data.mjs → ${imp.status}
-${imp.stdout}
-${imp.stderr.slice(-2000)}`);
-const after = counts(dst);
+const importData = (dataFile, dir) =>
+  spawnSync(process.execPath, [join(repo, 'scripts', 'import-data.mjs'), dataFile, '--local', dir], { cwd: repo, encoding: 'utf8' });
+
+/** Рецепт RUNBOOK: міграції в нову БД → крон нового Worker уже записав cron_state → import-data.mjs (звіряє й вміст). */
+function restore(dataFile, name, migrations) {
+  const dir = project(name, migrations);
+  wrangler(dir, ['d1', 'migrations', 'apply', DB, '--local']);
+  sql(dir, 'INSERT INTO cron_state (id, last_tick_at, last_ok_at) VALUES (1, 1, 1)');
+  const imp = importData(dataFile, dir);
+  if (imp.status !== 0) throw new Error(`import-data.mjs → ${imp.status}\n${imp.stdout}\n${imp.stderr.slice(-2000)}`);
+  return dir;
+}
+
+let failed = 0;
+function report(title, want, got) {
+  const diff = Object.keys({ ...want, ...got }).filter((t) => want[t] !== got[t]);
+  if (diff.length > 0) failed++;
+  console.log(`${diff.length === 0 ? 'ok  ' : 'FAIL'} ${title}: ${Object.entries(want).map(([t, n]) => `${t}=${n}→${got[t]}`).join(' ')}`);
+}
+
+// 1. Дамп, знятий після 0016.
+const src = project('src');
+const before = fill(src, { before0016: false });
+const dataFile = backup(src, 'src');
+const dst = restore(dataFile, 'dst');
+report('відновлення дампу даних у чисту БД', before, counts(dst));
 // Охорона: у непорожню БД import-data.mjs не пише.
-const again = spawnSync(process.execPath, [join(repo, 'scripts', 'import-data.mjs'), join(outDir, dataFile), '--local', dst], { cwd: repo, encoding: 'utf8' });
-if (again.status !== 1 || !again.stderr.includes('Ціль не порожня')) throw new Error(`повторний імпорт мав відмовити: ${again.status}
-${again.stderr.slice(-500)}`);
+const again = importData(dataFile, dst);
+if (again.status !== 1 || !again.stderr.includes('Ціль не порожня')) throw new Error(`повторний імпорт мав відмовити: ${again.status}\n${again.stderr.slice(-500)}`);
 
-const diff = Object.keys({ ...before, ...after }).filter((t) => before[t] !== after[t]);
-console.log(`${diff.length === 0 ? 'ok  ' : 'FAIL'} відновлення дампу даних у чисту БД: ${Object.entries(before).map(([t, n]) => `${t}=${n}→${after[t]}`).join(' ')}`);
-process.exit(diff.length === 0 ? 0 : 1);
+// 2. Дамп, знятий до 0016 (RUNBOOK): імпорт у схему свого часу, потім міграції нового коду накочують 0016.
+const old = project('old');
+const beforeOld = fill(old, { before0016: true });
+const oldDst = restore(backup(old, 'old'), 'old-dst', BEFORE_0016);
+report('відновлення дампу, знятого до 0016', beforeOld, counts(oldDst));
+configure(oldDst, MIGRATIONS);
+for (let run = 0; run < 2; run++) wrangler(oldDst, ['d1', 'migrations', 'apply', DB, '--local']);
+report('після міграції 0016 (двічі) — як джерело після 0016', before, counts(oldDst));
+const same = JSON.stringify(catalog(oldDst)) === JSON.stringify(catalog(src));
+if (!same) failed++;
+console.log(`${same ? 'ok  ' : 'FAIL'} вправи й заміни після міграції 0016 побайтно ті самі, що в джерелі`);
+process.exit(failed === 0 ? 0 : 1);

@@ -68,6 +68,38 @@ describe("G2 порівняння", () => {
     expect(new Set(alts).size).toBe(alts.length);
     expect(alts).not.toContain(slug);
   });
+
+  // Напрям `when` (рев'ю 7.1): «Обери її замість цієї» - «її» це названа вправа. Очікуване написане руками, не з GUIDES.
+  it.each([
+    ["close-grip-bench-press", "Віджимання на брусах", "вільної лави немає, а плечі спокійно переносять глибоке опускання"],
+    ["barbell-front-squat", "Присідання зі штангою", "хочеш узяти найбільшу вагу або запʼястя не дають тримати гриф спереду"],
+    ["decline-push-up", "Віджимання від підлоги", "таз провисає або запʼястям і плечам заважко"],
+    ["overhead-triceps", "Трицепс на блоці", "плечам чи запʼястям незручно з вагою над головою"],
+    ["toes-to-bar", "Підйом колін у висі", "плечі чи хват поки не тримають довгого вису"],
+    ["bulgarian-split-squat", "Підйоми на лаву", "розтягнення спереду стегна задньої ноги неприємне"],
+    ["leg-press", "Розгинання ніг у тренажері", "сідниці вже втомлені, а квадрицепсу треба ще підхід"],
+  ])("напрям: %s → %s", (slug, alt, when) => {
+    const line = guideText("Х", "Y.", GUIDES[slug]!, null).split("\n").find((l) => l.startsWith(`• <b>${alt}.</b>`));
+    expect(line?.endsWith(`<i>Обери її замість цієї, коли ${when}.</i>`), line).toBe(true);
+  });
+
+  it("напрям: «обладнання немає» не веде на вправу з тим самим обладнанням", () => {
+    const MISSING: Array<[RegExp, string]> = [
+      [/штанг\S* немає|немає штанг|стійка зайнята/, "barbell"],
+      [/гантел\S* немає|немає гантел/, "dumbbell"],
+      [/блока? немає|немає блок/, "cable"],
+    ];
+    const equipment = new Map(CATALOG.map((e) => [e.slug, e.equipment]));
+    let seen = 0;
+    for (const [slug, g] of Object.entries(GUIDES))
+      for (const v of g.versus)
+        for (const [re, eq] of MISSING)
+          if (re.test(v.when)) {
+            seen++;
+            expect(equipment.get(v.slug), `${slug} → ${v.slug}: «${v.when}»`).not.toBe(eq);
+          }
+    expect(seen).toBeGreaterThanOrEqual(3);
+  });
 });
 
 describe("G3 мова", () => {
