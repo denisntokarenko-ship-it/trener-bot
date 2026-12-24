@@ -11,6 +11,7 @@ import { createInviteFlow } from "./invite-flow";
 import { createMealFlow, isMealCb } from "./meal-flow";
 import { isNoveltyCb } from "./novelty-flow";
 import { createOnboardingFlow } from "./onboarding";
+import { isPainCb, isPainUrgentCb } from "./pain-view";
 import { createSettingsFlow, isSettingsCb } from "./settings-flow";
 import { createTrendFlow, isTrendCb } from "./trend-flow";
 import { GUEST_WELCOME, NOT_UNDERSTOOD, VOICE_NOT_UNDERSTOOD, SOMETHING_WRONG } from "./texts";
@@ -58,6 +59,9 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
       ? prev(method, { ...payload, parse_mode: "HTML" } as typeof payload, signal)
       : prev(method, payload, signal),
   );
+
+  // [🩹 Болить] і 🛑 - раніше за все, що ходить у базу: текст із 103 має прийти й тоді, коли вона лежить (phase-8-pain.md, Е1, Е2).
+  bot.use((ctx, next) => (isPainUrgentCb(ctx.callbackQuery?.data) ? flow.painUrgent(ctx) : next()));
 
   // Профіль — від першого апдейту власника, не лише від /start (P1.4.3).
   bot.use(async (ctx, next) => {
@@ -120,6 +124,7 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
     const d = ctx.callbackQuery.data;
     // f:go|sx|ac:… — питання про профіль для норми (food-flow); f:<число>:<число> — оцінка тренування, її бере flow; m:… — прийом їжі.
     if (d.startsWith("o:")) return onboarding.callback(ctx);
+    if (isPainCb(d)) return flow.painCallback(ctx); // e:… — «Болить»; e:o і e:r перехоплено вище
     if (isWhyCb(d)) return why.callback(ctx); // h:<exercise_id> — «Чому ця вправа?»: довідка, до flow (його parseCb зняв би клавіатуру)
     if (isFoodCb(d)) return food.callback(ctx);
     if (isMealCb(d)) return meal.callback(ctx);

@@ -118,7 +118,7 @@ describe("P7.3 згода", () => {
 
   it("P7.3.6, P7.4.12 off і NULL з увімкненою новизною — ті самі виклики Telegram, що й без неї; pickFresh не читає бази", async () => {
     bot.noveltyEnabled = false;
-    const before = await bot.play();
+    const before = withoutControls(await bot.play());
     bot.noveltyEnabled = true;
     expect(withoutControls(await bot.play())).toEqual(before);
     expect(withoutControls(await bot.play(undefined, () => repo.setNovelty(OWNER, "off", T0)))).toEqual(before);

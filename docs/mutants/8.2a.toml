@@ -1,0 +1,540 @@
+# «Болить», 8.2a: docs/spec/phase-8-pain.md, розділ 7 (М1-М8, М12, М13), власні й рецензента (m1, m4-m11). М9-М11, М14 - 8.2b/8.2c.
+test = "npx vitest run test/pain.test.ts --reporter=dot"
+timeout = 300
+
+[[mutant]]
+id = "M1"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.3"'''
+old = '''const text = deliver(ctx, (signal) => ctx.reply(s.text, { reply_markup: s.keyboard }, signal));'''
+new = '''const text = deliver(ctx, async () => (await kit.edit(ctx, s), ctx.callbackQuery!.message!));'''
+why = '''Е2 редагує екран, який таймер може видалити'''
+match = "P8.2.3"
+
+[[mutant]]
+id = "M2a"
+file = "src/app.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "лежить уся"'''
+old = '''  if (isPainUrgentCb(update.callback_query?.data)) return runHandler(update, body, handler, 500);
+'''
+new = ''''''
+why = '''Е2 чекає доступу й дедупу'''
+match = "лежить уся"
+
+[[mutant]]
+id = "M2b"
+file = "src/app.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "не дійшло нічого"'''
+old = '''return runHandler(update, body, handler, 500);'''
+new = '''return runHandler(update, body, handler);'''
+why = '''не дійшло нічого, а Telegram повторювати не просимо'''
+match = "не дійшло нічого"
+
+[[mutant]]
+id = "M2c"
+file = "src/bot/bot.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "не читає профіль"'''
+old = '''(isPainUrgentCb(ctx.callbackQuery?.data) ? flow.painUrgent(ctx) : next())'''
+new = '''(isPainUrgentCb(ctx.callbackQuery?.data) ? repo.upsertUser(ctx.from!.id, "x", now()).then(() => flow.painUrgent(ctx)) : next())'''
+why = '''спільний запис профілю раніше за Е2'''
+match = "не читає профіль"
+
+[[mutant]]
+id = "M2d"
+file = "src/app.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "не дійшло нічого"'''
+old = '''if (!urgent) await replyFailure(err);'''
+new = '''await replyFailure(err);'''
+why = '''«Щось пішло не так» замість 103'''
+match = "не дійшло нічого"
+
+[[mutant]]
+id = "M2e"
+file = "src/app.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "холодний ізолят"'''
+old = '''(urgent ? NAMELESS_BOT : undefined)'''
+new = '''undefined'''
+why = '''getMe перед Е2'''
+match = "холодний ізолят"
+
+[[mutant]]
+id = "M2f"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "e:r: приходить одразу"'''
+old = '''const text = deliver(ctx, (signal) => ctx.reply(s.text'''
+new = '''await kit.loadDay(userId, { id: cb?.w ?? 0 } as Workout);
+    const text = deliver(ctx, (signal) => ctx.reply(s.text'''
+why = '''Е2 чекає повільної бази'''
+match = "e:r: приходить одразу"
+
+[[mutant]]
+id = "M2g"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "п.7 Е1 приходить"'''
+old = '''const text = deliver(ctx, () => kit.edit(ctx, painAsk(cb)));'''
+new = '''await kit.loadDay(userId, { id: cb.w } as Workout);
+    const text = deliver(ctx, () => kit.edit(ctx, painAsk(cb)));'''
+why = '''Е1 чекає бази'''
+match = "п.7 Е1 приходить"
+
+[[mutant]]
+id = "M24"
+file = "src/bot/pain-send.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "дві відправки впали"'''
+old = '''for (const attempt of [1, 2, 3])'''
+new = '''for (const attempt of [1])'''
+why = '''одна спроба й без вікна'''
+match = "дві відправки впали"
+
+[[mutant]]
+id = "M25"
+file = "src/bot/pain-send.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "не дійшов зовсім"'''
+old = '''show_alert: true'''
+new = '''show_alert: false'''
+why = '''вікно зі 103 - непомітний рядок'''
+match = "не дійшов зовсім"
+
+[[mutant]]
+id = "M26"
+file = "src/bot/pain-send.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "п.1 429"'''
+old = '''setTimeout(r, pauseMs(last))'''
+new = '''setTimeout(r, 0)'''
+why = '''429: повтор одразу'''
+match = "п.1 429"
+
+[[mutant]]
+id = "M27"
+file = "src/bot/pain-send.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "п.1 429"'''
+old = '''s <= PAIN_RETRY_MAX_S ? s * 1000 : 0'''
+new = '''s * 1000'''
+why = '''чекаємо хвилину, скільки б не просили'''
+match = "п.1 429"
+
+[[mutant]]
+id = "M28"
+file = "src/bot/pain-send.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "відправка зависла"'''
+old = '''      }),
+    ]);'''
+new = '''      }).catch(() => new Promise<never>(() => undefined)),
+    ]);'''
+why = '''зависла відправка тримає все'''
+match = "відправка зависла"
+
+[[mutant]]
+id = "M29"
+file = "src/bot/pain-send.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "бота заблоковано"'''
+old = '''if (e instanceof GrammyError && e.error_code === 403) return { sent: null, alerted };'''
+new = ''''''
+why = '''заблокований бот - повтори без кінця'''
+match = "бота заблоковано"
+
+[[mutant]]
+id = "M30"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "не дійшло нічого"'''
+old = '''      if (!(await repo.markUpdateProcessed(ctx.update.update_id, now()))) return true;
+'''
+new = ''''''
+why = '''повтор доставки повертає зняту 🛑'''
+match = "не дійшло нічого"
+
+[[mutant]]
+id = "M31"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "п.5"'''
+old = '''const record = step("record", async (): Promise<boolean> => {'''
+new = '''const record = step("record", async (): Promise<boolean> => {
+      await text; await limited((signal) => ctx.answerCallbackQuery(undefined, signal));'''
+why = '''позначка чекає відповіді на натискання'''
+match = "п.5"
+
+[[mutant]]
+id = "m1"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "m1, m10"'''
+old = '''    const text = deliver(ctx, (signal) => ctx.reply(s.text, { reply_markup: s.keyboard }, signal));
+    const rest = kit.cancelRest(userId);'''
+new = '''    const text = deliver(ctx, (signal) => ctx.reply(s.text, { reply_markup: s.keyboard }, signal));
+    const rest = undefined;'''
+why = '''🛑 не гасить відпочинку'''
+match = "m1, m10"
+
+[[mutant]]
+id = "M3"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/rest-timer.test.ts --reporter=dot -t "знімає відпочинок"'''
+old = '''    const text = deliver(ctx, () => kit.edit(ctx, painAsk(cb)));
+    const rest = kit.cancelRest(userId);'''
+new = '''    const text = deliver(ctx, () => kit.edit(ctx, painAsk(cb)));
+    const rest = undefined;'''
+why = '''Е1 не гасить відпочинку'''
+match = "знімає відпочинок"
+
+[[mutant]]
+id = "m4"
+file = "src/bot/workout-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "m6"'''
+old = '''if (hurt.length === 0 || hurt.includes(exerciseId)) return [];'''
+new = '''if (hurt.length === 0) return [];'''
+why = '''«теж навантажує» на самій вправі, що боліла'''
+match = "m6"
+
+[[mutant]]
+id = "m5"
+file = "src/bot/workout-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "m5"'''
+old = '''      easedFrom: pres.easedFrom,'''
+new = '''      easedFrom: pres.afterPain ? null : pres.easedFrom,'''
+why = '''після болю зникає пояснення перерви'''
+match = "m5"
+
+[[mutant]]
+id = "m6"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "m6"'''
+old = '''await show({ g: Math.round(kg * 10), r: cb.r })'''
+new = '''await show({ g: Math.round(kg * 10) })'''
+why = '''[🪶] губить обрані повтори'''
+match = "m6"
+
+[[mutant]]
+id = "m7"
+file = "src/bot/workout-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "m7"'''
+old = '''sets, true, day.pain.length > 0)'''
+new = '''sets, true, false)'''
+why = '''пізня оцінка не знає про біль'''
+match = "m7"
+
+[[mutant]]
+id = "m8"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "m8, m9"'''
+old = '''[id, countedSessions(list)]'''
+new = '''[id, skipCut(list)]'''
+why = '''новизна рахує сесії з болем'''
+match = "m8, m9"
+
+[[mutant]]
+id = "m9"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "m8, m9"'''
+old = '''pn.exercise_id = s.exercise_id) AS pain,
+                      DENSE_RANK()'''
+new = '''1 = 1) AS pain,
+                      DENSE_RANK()'''
+why = '''біль в одній вправі викидає всі вправи дня'''
+match = "m8, m9"
+
+[[mutant]]
+id = "m10"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "m1, m10"'''
+old = '''      await kit.cancelRest(userId);
+      if (e) await'''
+new = '''      if (e) await'''
+why = '''[🏁] не гасить відпочинку'''
+match = "m1, m10"
+
+[[mutant]]
+id = "m11"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "m11"'''
+old = '''return (await actual(userId, cb, day, sets))?.exercise.id ??'''
+new = '''return'''
+why = '''🛑 на обраній заміні - на вправу слота'''
+match = "m11"
+
+[[mutant]]
+id = "M32"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "п.12"'''
+old = '''return (await actual(userId, cb, day, sets))?.exercise.id ??'''
+new = '''return (await kit.resolve(userId, day, sets, cb.p, cb.e))?.exercise.id ??'''
+why = '''стара 🛑 - на вже зроблену вправу'''
+match = "п.12"
+
+[[mutant]]
+id = "M7b"
+file = "src/bot/workout-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "п.3"'''
+old = '''(hurt.lighterKg ?? kg) : kg'''
+new = '''kg : kg'''
+why = '''після /trening знову повна вага'''
+match = "п.3"
+
+[[mutant]]
+id = "M7"
+file = "src/bot/workout-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "п.3"'''
+old = '''(last?.setNo ?? 0) <= hurt.setsDone'''
+new = '''true'''
+why = '''вагу, яку людина поставила після болю, скидаємо'''
+match = "п.3"
+
+[[mutant]]
+id = "M33"
+file = "src/bot/workout-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "п.3"'''
+old = '''(hurt.lighterKg ?? kg) : kg'''
+new = '''Math.floor((kg * 0.8) / exercise.weightStepKg) * exercise.weightStepKg : kg'''
+why = '''легша вага рахується наново від призначеної'''
+match = "п.3"
+
+[[mutant]]
+id = "M34"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "abandoned, підходи цілі"'''
+old = '''sharp: cb.a === "z"'''
+new = '''sharp: false'''
+why = '''після «до лікаря сьогодні» - «довше 3 днів»'''
+match = "abandoned, підходи цілі"
+
+[[mutant]]
+id = "M35"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "п.11"'''
+old = '''repeats: position(day, sets) !== null'''
+new = '''repeats: true'''
+why = '''обіцяємо повтор дня, який зроблено'''
+match = "п.11"
+
+[[mutant]]
+id = "M36"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "п.11"'''
+old = ''' AND NOT ${STOPPED}'''
+new = ''''''
+why = '''після 🛑 просимо оцінку'''
+match = "п.11"
+
+[[mutant]]
+id = "M37"
+file = "src/bot/pain-view.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "п.9"'''
+old = '''canEase: m.lighterKg !== null || (m.softer?.length ?? 0) > 0'''
+new = '''canEase: true'''
+why = '''«можна легше», а кнопок немає'''
+match = "п.9"
+
+[[mutant]]
+id = "M23"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "база не записала"'''
+old = '''isStopped(day) ? null : event("sharp"'''
+new = '''true ? null : event("sharp"'''
+why = '''база не записала 🛑 - після [🏁] сліду немає'''
+match = "база не записала"
+
+[[mutant]]
+id = "M3b"
+file = "src/bot/workout-flow.ts"
+test = '''npx vitest run test/rest-timer.test.ts --reporter=dot -t "Г1 таймер"'''
+old = '''      if (isStopped(day)) return null;
+'''
+new = ''''''
+why = "таймер кличе на підхід після 🛑"
+match = "Г1 таймер"
+
+[[mutant]]
+id = "M4"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.5"'''
+old = '''const stopped = await repo.stopWorkout(userId, w.id, now());'''
+new = '''const stopped = await repo.finishWorkout(userId, w.id, 3, now());'''
+why = "[🏁] ставить done з оцінкою"
+match = "P8.2.5"
+
+[[mutant]]
+id = "M5"
+file = "src/domain/pain.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.10"'''
+old = '''candidate.length < current.length &&'''
+new = '''candidate.length <= current.length &&'''
+why = "«не більше» замість строго мʼякшої"
+match = "P8.2.10"
+
+[[mutant]]
+id = "M6"
+file = "src/domain/pain.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "мʼякша - строга"'''
+old = '''candidate !== null && current !== null && candidate.length < current.length && candidate.every'''
+new = '''(candidate ?? []).length < (current ?? []).length && (candidate ?? []).every'''
+why = "невідоме навантаження = жодного"
+match = "мʼякша - строга"
+
+[[mutant]]
+id = "M6b"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "NULL у каталозі"'''
+old = '''r.stress === null ? null : LIMITS'''
+new = '''LIMITS'''
+why = "NULL у каталозі читається як жодного"
+match = "NULL у каталозі"
+
+[[mutant]]
+id = "M8"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.17 біль"'''
+old = '''const calm = all.filter((x) => !x.pain);'''
+new = '''const calm = [...all];'''
+why = "сесія з болем рахується"
+match = "P8.2.17 біль"
+
+[[mutant]]
+id = "M8b"
+file = "src/bot/prescribe.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.17 усі"'''
+old = '''latestPain && counted &&'''
+new = '''false && counted &&'''
+why = "біль щоразу, а повтори ростуть"
+match = "P8.2.17 усі"
+
+[[mutant]]
+id = "M8d"
+file = "src/bot/workout-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "пояснення"'''
+old = '''pres.afterPain ? null : '''
+new = ''''''
+why = "«вийшли всі повтори» про сесію з болем"
+match = "пояснення"
+
+[[mutant]]
+id = "M9"
+file = "src/bot/novelty-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "перша пропозиція"'''
+old = '''    if (hurt) return NOTHING;
+'''
+new = ''''''
+why = "після болю - пропозиція новизни"
+match = "перша пропозиція"
+
+[[mutant]]
+id = "M9b"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.18 тренування"'''
+old = '''r.shortened === 1 || r.pain === 1'''
+new = '''r.shortened === 1'''
+why = "тренування з болем у серії оцінок"
+match = "P8.2.18 тренування"
+
+[[mutant]]
+id = "M12a"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "чужі позначки"'''
+old = '''.where(and(eq(painEvents.workoutId, workoutId), eq(painEvents.userId, userId)))
+        .orderBy'''
+new = '''.where(eq(painEvents.workoutId, workoutId))
+        .orderBy'''
+why = "чужі позначки читаються"
+match = "чужі позначки"
+
+[[mutant]]
+id = "M12b"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "чужі позначки"'''
+old = '''WHERE w.id = ?2 AND w.user_id = ?1 AND w.status = 'active'${swapped}'''
+new = '''WHERE w.id = ?2 AND ?1 = ?1 AND w.status = 'active'${swapped}'''
+why = "позначка в чуже тренування"
+match = "чужі позначки"
+
+[[mutant]]
+id = "M12c"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "закрите тренування позначки"'''
+old = '''WHERE w.id = ?2 AND w.user_id = ?1 AND w.status = 'active'${swapped}'''
+new = '''WHERE w.id = ?2 AND w.user_id = ?1${swapped}'''
+why = "позначка в закрите тренування"
+match = "закрите тренування позначки"
+
+[[mutant]]
+id = "M13"
+file = "src/bot/prescribe.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "ШІ: відповіді"'''
+old = '''return { ...p, last,'''
+new = '''return { ...p, reason: latestPain ? ("pain" as never) : p.reason, last,'''
+why = "причина pain доходить до ШІ"
+match = "ШІ: відповіді"
+
+[[mutant]]
+id = "M15"
+file = "src/bot/workout-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.6"'''
+old = '''    if (isStopped(day)) {
+      await dropKeyboard(ctx);
+      await pain.showStop(ctx, workout, day, sets);
+      return undefined;
+    }
+'''
+new = ''''''
+why = "після 🛑 старі кнопки пишуть підходи"
+match = "P8.2.6"
+
+[[mutant]]
+id = "M16"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.14 🛑"'''
+old = '''if (before && !pos?.rows.length) return before.exerciseId;'''
+new = ''''''
+why = "🛑 між вправами - на ще не почату"
+match = "P8.2.14 🛑"
+
+[[mutant]]
+id = "M17"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.7"'''
+old = ''', eq(painEvents.level, "sharp"))).run();'''
+new = ''')).run();'''
+why = "[Помилково] стирає й дискомфорт"
+match = "P8.2.7"
+
+[[mutant]]
+id = "M18"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "Г3"'''
+old = '''                   AND NOT EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = ?1 AND s.program_exercise_id = ?3)
+                   AND NOT EXISTS (SELECT 1 FROM workout_slots o WHERE o.workout_id = ?1 AND o.exercise_id = ?4'''
+new = '''                   AND NOT EXISTS (SELECT 1 FROM workout_slots o WHERE o.workout_id = ?1 AND o.exercise_id = ?4'''
+why = "мʼякша вправа поверх записаного підходу"
+match = "Г3"
+
+[[mutant]]
+id = "M19"
+file = "src/config.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.22"'''
+old = '''export const PAIN_TTL_MS = PAIN_KEEP_DAYS * 24'''
+new = '''export const PAIN_TTL_MS = 2 * PAIN_KEEP_DAYS * 24'''
+why = "позначка живе довше обіцяного"
+match = "P8.2.22"
+
+[[mutant]]
+id = "M20"
+file = "src/bot/workout-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.8 присідання"'''
+old = '''...sets.map((s) => s.exerciseId), ...day.pain.map((p) => p.exerciseId)]'''
+new = '''...sets.map((s) => s.exerciseId)]'''
+why = "у «Замінити» пропонуємо вправу, що щойно боліла"
+match = "P8.2.8 присідання"
+
+[[mutant]]
+id = "M21"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "того ж дня"'''
+old = '''or(PLAYED_THROUGH, HURT)'''
+new = '''PLAYED_THROUGH'''
+why = "після 🛑 бот того ж дня кличе тренуватись"
+match = "того ж дня"
+
+[[mutant]]
+id = "M22"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "до першого підходу"'''
+old = '''const pin = rows.length === 0 && exercise.id !== slot.exercise.id ? { id: slot.id, to: exercise.id } : undefined;'''
+new = '''const pin = undefined;'''
+why = "легша вага на обраній заміні губиться"
+match = "до першого підходу"

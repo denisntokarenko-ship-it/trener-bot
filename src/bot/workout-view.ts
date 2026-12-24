@@ -4,6 +4,7 @@ import type { Exercise } from "../db/repo";
 import { isVideoUrl } from "../domain/video";
 import type { RampSet, WarmupPulse } from "../domain/warmup";
 import { MAX_REPS, encodeCb } from "./callbacks";
+import { painCb } from "./pain-view";
 import { whyCb } from "./why-flow";
 import { BTN, ANSWER, NOT_UNDERSTOOD, NO_PROGRAM, RATING_TEXT, moreTitle, screenText as renderScreen, summaryText, swapTitle, warmupText, weightPromptText, badWeightText } from "./texts";
 
@@ -46,6 +47,7 @@ export interface ScreenModel {
   /** Вправу можна відкласти: підходів у ній ще немає, а попереду є інша. */
   canPostpone?: boolean;
   showCues: boolean;
+  strain?: ScreenTextModel["strain"];
 }
 
 const isBodyweight = (e: Exercise): boolean => e.equipment === "bodyweight";
@@ -64,17 +66,19 @@ export function screenKeyboard(m: ScreenModel): InlineKeyboard {
   kb.row().text(BTN.cues, encodeCb("t", { ...base, r: m.reps, t: 1 })).text(BTN.why, whyCb(m.exercise.id));
   // URL-кнопка без callback_data; окремим рядком. Невалідне чи відсутнє посилання — кнопки немає.
   if (isVideoUrl(m.exercise.videoUrl)) kb.row().url(BTN.video, m.exercise.videoUrl);
-  else if (m.canPostpone) kb.row();
-  if (m.canPostpone) kb.text(BTN.more, encodeCb("j", { ...base, r: m.reps }));
+  else kb.row();
+  kb.text(BTN.more, encodeCb("j", { ...base, r: m.reps }));
   return kb;
 }
 
 /** Меню [⋯ Ще]: рідкісні дії, яким не місце на екрані вправи. */
 export function moreMenu(m: ScreenModel): { text: string; keyboard: InlineKeyboard } {
   const base = { w: m.workoutId, p: m.programExerciseId, e: m.exercise.id, n: m.setNo, r: m.reps, g: Math.round(m.weightKg * 10) };
-  const keyboard = new InlineKeyboard().text(BTN.later, encodeCb("d", base)).row();
+  const keyboard = new InlineKeyboard();
+  if (m.canPostpone) keyboard.text(BTN.later, encodeCb("d", base)).row();
+  keyboard.text(BTN.pain, painCb("o", base)).row();
   if (m.canSwap) keyboard.text(BTN.swap, encodeCb("x", base)).row();
-  return { text: moreTitle(m.exercise.nameUk, m.canSwap), keyboard: keyboard.text(BTN.backToSet, encodeCb("a", base)) };
+  return { text: moreTitle(m.exercise.nameUk, m.canSwap, m.canPostpone ?? false), keyboard: keyboard.text(BTN.backToSet, encodeCb("a", base)) };
 }
 
 export function swapMenu(m: ScreenModel, subs: readonly Exercise[]): { text: string; keyboard: InlineKeyboard } {

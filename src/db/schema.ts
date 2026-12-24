@@ -277,6 +277,30 @@ export const challenges = sqliteTable(
   ],
 );
 
+/** Позначка «болить» (docs/spec/phase-8-pain.md): дані про здоровʼя, тож без місця й симптому; живе 60 днів. */
+export const painEvents = sqliteTable(
+  "pain_events",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id").notNull().references(() => users.id),
+    workoutId: integer("workout_id").notNull().references(() => workouts.id),
+    exerciseId: integer("exercise_id").notNull().references(() => exercises.id),
+    level: text("level", { enum: ["mild", "sharp"] }).notNull(),
+    /** Підходів вправи на момент позначки: вагу полегшуємо лише для наступних. */
+    setsDone: integer("sets_done").notNull(),
+    /** Легша вага, яку людина обрала; NULL - не полегшувала. */
+    lighterKg: real("lighter_kg"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("pain_events_once").on(t.workoutId, t.exerciseId, t.level),
+    index("pain_events_user").on(t.userId, t.createdAt),
+    check("pain_events_level", sql`${t.level} IN ('mild', 'sharp')`),
+    check("pain_events_sets_done", sql`${t.setsDone} BETWEEN 0 AND 10`),
+    check("pain_events_lighter_kg", sql`${t.lighterKg} IS NULL OR ${t.lighterKg} >= 0`),
+  ],
+);
+
 // --- Фаза 1b: профіль, анкета, стартові ваги (docs/spec/phase-1b.md, §2). Час — UTC мс. ---
 
 const GOALS_SQL = "'lose_fat', 'muscle', 'recomp', 'strength', 'health', 'other'";

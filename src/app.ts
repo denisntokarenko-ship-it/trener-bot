@@ -3,6 +3,7 @@ import { BotError } from "grammy";
 import type { Update, UserFromGetMe } from "grammy/types";
 import { hasAccess, isMember, memberIds, privateSenderId, secretMatches } from "./access";
 import { createBot, replyFailure } from "./bot/bot";
+import { isPainUrgentCb } from "./bot/pain-view";
 import { INVITE_INVALID } from "./bot/texts";
 import { GUEST_ACCESS_UNTIL_MS, GUESTS_MAX, TELEGRAM_SEND_TIMEOUT_MS } from "./config";
 import { WEBHOOK_PATH } from "./constants";
@@ -141,6 +142,10 @@ export async function handleRequest(
     return ok();
   }
   if (sender === undefined || !Number.isSafeInteger(sender)) return ok();
+  // [🩹 Болить] і 🛑: сталий текст із 103 не чекає ні доступу, ні дедупу - база може лежати чи висіти (phase-8-pain.md, Е2).
+  // Кнопку людина мала лише від бота, чужих даних у тексті немає; пише обробник лише у власне відкрите тренування.
+  // Не дійшло зовсім нічого - 500, Telegram повторить доставку.
+  if (isPainUrgentCb(update.callback_query?.data)) return runHandler(update, body, handler, 500);
   const nowMs = now();
   const repo = createRepo(createDb(env.DB));
   // 4.7: виняток D1 у hasAccess летить далі — Worker відповідає 500, Telegram повторить.
@@ -155,12 +160,13 @@ export async function handleRequest(
   return runHandler(update, body, handler);
 }
 
-async function runHandler(update: Update, body: string, handler: UpdateHandler): Promise<Response> {
+async function runHandler(update: Update, body: string, handler: UpdateHandler, failed = 200): Promise<Response> {
   // 6. Обробник.
   try {
     await handler(update, body);
   } catch (err) {
     console.error("update failed", { update_id: update.update_id, error: errorName(err) });
+    return new Response(null, { status: failed });
   }
   return ok();
 }
@@ -184,6 +190,7 @@ function restPortFor(env: Env, explicit: RestTimerPort | undefined): RestTimerPo
 
 // getMe — один раз на ізолят: далі botInfo передається новим Bot без звернення до Telegram.
 let cachedBotInfo: UserFromGetMe | undefined;
+const NAMELESS_BOT = { id: 0, is_bot: true, first_name: "", username: "" } as UserFromGetMe;
 
 export function telegramHandler(
   env: Env,
@@ -205,8 +212,11 @@ export function telegramHandler(
   return async (update) => {
     if (!env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN is not set");
     const background: Promise<unknown>[] = [];
+    const urgent = isPainUrgentCb(update.callback_query?.data);
+    const known = opts.botInfo ?? cachedBotInfo;
     const bot = createBot(env.TELEGRAM_BOT_TOKEN, createRepo(createDb(env.DB)), {
-      botInfo: opts.botInfo ?? cachedBotInfo,
+      // Холодний ізолят: getMe - зайвий виклик Telegram перед текстом із 103; цим кнопкам ім'я бота не потрібне.
+      botInfo: known ?? (urgent ? NAMELESS_BOT : undefined),
       fetch: opts.fetch,
       now: opts.now,
       waitUntil: opts.waitUntil ?? ((p) => void background.push(p)),
@@ -225,10 +235,10 @@ export function telegramHandler(
       if (!bot.isInited()) await bot.init();
       await bot.handleUpdate(update);
     } catch (err) {
-      await replyFailure(err);
+      if (!urgent) await replyFailure(err); // «Щось пішло не так» замість 103 - ніколи
       throw err; // лог — у handleRequest (крок 6)
     }
-    if (!opts.botInfo && bot.isInited()) cachedBotInfo = bot.botInfo;
+    if (!opts.botInfo && (known || !urgent) && bot.isInited()) cachedBotInfo = bot.botInfo;
     await Promise.all(background); // лише без waitUntil; фонові задачі самі ловлять свої помилки
   };
 }

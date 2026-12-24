@@ -82,7 +82,7 @@ export function findBreak(starts: readonly number[], at: number, tz: string): Br
 }
 
 /** Сходинка `pct` від рівня `top`: легша вага, а де крок ваги завеликий (або її немає) — менше повторів. */
-function ease(top: Level, pct: number, ex: ProgressionExercise, slot: ProgressionSlot): Level {
+export function ease(top: Level, pct: number, ex: ProgressionExercise, slot: ProgressionSlot): Level {
   if (pct >= 100) return top;
   const byReps = { weightKg: top.weightKg, targetReps: Math.min(top.targetReps, Math.max(slot.repMin, Math.floor((top.targetReps * pct) / 100))) };
   if (ex.weightStepKg === 0) return byReps;

@@ -201,10 +201,10 @@ describe("ліміти Telegram", () => {
 describe("P3.4 кнопка [🎥 Відео]", () => {
   const video = (m: ScreenModel) => buttons({ keyboard: screenKeyboard(m) }).filter((b) => b.text === BTN.video);
 
-  it("валідне посилання: URL-кнопка окремим рядком, без callback_data", () => {
+  it("валідне посилання: URL-кнопка в останньому рядку поруч із [⋯ Ще], без callback_data", () => {
     const kb = screenKeyboard(model());
     const last = kb.inline_keyboard.at(-1)!;
-    expect(last).toHaveLength(1);
+    expect(last.map((b) => b.text)).toEqual(["🎥 Відео", "⋯ Ще"]);
     expect(last[0]).toEqual({ text: BTN.video, url: VIDEO });
     expect(last[0]).not.toHaveProperty("callback_data");
   });
@@ -234,7 +234,7 @@ describe("знімки ключових екранів", () => {
       [✅ 6] [−1] [+1]
       [⚖️ Вага] [🔁 Замінити] [⏭ Пропустити]
       [💡 Техніка] [❓ Чому ця вправа?]
-      [🎥 Відео]"
+      [🎥 Відео] [⋯ Ще]"
     `);
     expect(screenText(model({ showCues: true, done: [{ setNo: 1, weightKg: 62.5, reps: 8, skipped: false }] }))).toMatchInlineSnapshot(`
       "🏋️ <i>Все тіло A · вправа 2/6</i>

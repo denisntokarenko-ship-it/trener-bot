@@ -65,7 +65,7 @@ describe("P7.9 зайнятий тренажер", () => {
     const screen = bot.view().text;
     await bot.press("⋯ Ще");
     expect(bot.view().text).toBe("⏳ <b>Зайнято чи незручно зараз?</b>\nПрисідання зі штангою: зроби цю вправу останньою або візьми схожу.");
-    expect(rowsOf().map((r) => r.map((b) => b.text))).toEqual([["⏳ Зробити пізніше"], ["🔁 Замінити"], ["↩️ Назад"]]);
+    expect(rowsOf().map((r) => r.map((b) => b.text))).toEqual([["⏳ Зробити пізніше"], ["🩹 Болить"], ["🔁 Замінити"], ["↩️ Назад"]]);
     await bot.press("↩️ Назад");
     expect(bot.view().text).toBe(screen); // вибір +1 не загубився
     await bot.press("⋯ Ще");
@@ -128,7 +128,8 @@ describe("P7.9 зайнятий тренажер", () => {
     const w = await active();
     expect(await repo.postponeSlot(OWNER, w.id, 2, 1)).toBe(false); // position слота 2 — уже 2 зі старого порядку
     await bot.press("✅");
-    expect(labels()).not.toContain("⋯ Ще");
+    await bot.press("⋯ Ще");
+    expect(labels()).toEqual(["🩹 Болить", "↩️ Назад"]); // 8.2a: меню є завжди, відкласти почату вправу не можна
     expect(await repo.postponeSlot(OWNER, w.id, 2, 2)).toBe(false); // Г14: підхід записано першим
     expect(await repo.postponeSlot(222, w.id, 3, 3)).toBe(false);
     await bot.tap(`d:${w.id}:2`);
@@ -155,11 +156,12 @@ describe("P7.9 зайнятий тренажер", () => {
     expect(bot.view().text).toContain("вправа 2/5");
   });
 
-  it("P7.9.6 остання вправа — [⋯ Ще] немає; старе [⏳] нічого не робить", async () => {
+  it("P7.9.6 остання вправа — у [⋯ Ще] немає [⏳]; старе [⏳] нічого не робить", async () => {
     await bot.start();
     for (let i = 0; i < 4; i++) await bot.press("⏭");
     expect(bot.view().text).toContain("вправа 5/5");
-    expect(labels()).not.toContain("⋯ Ще");
+    await bot.press("⋯ Ще");
+    expect(labels()).toEqual(["🩹 Болить", "🔁 Замінити", "↩️ Назад"]);
     await bot.tap(`d:${(await active()).id}:5`);
     expect(bot.answer()).toBe("Кнопка застаріла");
     expect(await order()).toEqual([1, 2, 3, 4, 5]);
@@ -317,19 +319,20 @@ describe("P7.10 коротке тренування", () => {
     bot.noveltyEnabled = true;
     const on = await bot.play();
     expect(JSON.stringify(on)).toContain("⋯ Ще");
-    expect(withoutControls(on)).toEqual(off);
+    expect(withoutControls(on)).toEqual(withoutControls(off));
     expect(await all("SELECT COUNT(*) AS n FROM workout_slots WHERE sets <> plan_sets")).toEqual([{ n: 0 }]);
   }, 30_000);
 
-  it("P7.3.7 вимкнено — нових кнопок немає, старі «неактуально», 0 змін", async () => {
+  it("P7.3.7 вимкнено — «Коротше» й [⏳] немає, старі «неактуально», 0 змін", async () => {
     bot.noveltyEnabled = false;
     await bot.say("/trening");
     expect(rowsOf()).toHaveLength(1);
     expect(bot.view().text).not.toContain("Мало часу");
     await bot.press("Пропустити");
-    expect(labels()).not.toContain("⋯ Ще");
+    await bot.press("⋯ Ще");
+    expect(labels()).toEqual(["🩹 Болить", "🔁 Замінити", "↩️ Назад"]);
     const w = await active();
-    for (const data of [`b:${w.id}`, `d:${w.id}:1`, `j:${w.id}:1:1:1:8:600`]) {
+    for (const data of [`b:${w.id}`, `d:${w.id}:1`]) {
       const shown = bot.view().text;
       await bot.tap(data);
       expect(bot.answer(), data).toBe("Це вже неактуально");
@@ -455,7 +458,7 @@ describe("P7.10 коротке тренування", () => {
     await bot.start();
     await bot.press("⋯ Ще");
     expect(bot.view().text).toBe("⏳ <b>Зайнято чи незручно зараз?</b>\nПрисідання зі штангою: зроби цю вправу останньою.");
-    expect(labels()).toEqual(["⏳ Зробити пізніше", "↩️ Назад"]);
+    expect(labels()).toEqual(["⏳ Зробити пізніше", "🩹 Болить", "↩️ Назад"]);
   });
 
   it("P7.10.9 тренування без знімка — «Коротше» дописує його для всіх слотів", async () => {
