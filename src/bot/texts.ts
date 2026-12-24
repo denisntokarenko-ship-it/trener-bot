@@ -10,6 +10,7 @@ import type { Exercise, ProfileRow, ProgramDay, StartWeight } from "../db/repo";
 import { GUESTS_MAX, INVITES_PER_DAY } from "../config.ts";
 import { GOAL_LABELS, type Goal, type Plan } from "../domain/plan.ts";
 import type { WarmupPulse } from "../domain/warmup.ts";
+import { videoSourceFor, type VideoSource } from "../domain/video-source.ts";
 import { NO_UNITS, kgUnit, repsTail, unitsNote, unitsOf, type ExerciseUnits } from "../domain/units.ts";
 
 /** Пояснення одиниць із великої літери: «Вага — однієї гантелі · повтори — на кожну ногу»; null — звичайна вправа. */
@@ -176,7 +177,7 @@ export interface ScreenTextModel {
   dayName: string;
   slotIndex: number;
   slotCount: number;
-  exercise: Pick<Exercise, "nameUk" | "equipment" | "cues" | "muscleGroup" | "unilateral">;
+  exercise: Pick<Exercise, "nameUk" | "equipment" | "cues" | "muscleGroup" | "unilateral" | "slug" | "videoUrl">;
   setNo: number;
   sets: number;
   weightKg: number;
@@ -188,6 +189,14 @@ export interface ScreenTextModel {
 }
 
 const isBodyweight = (e: Pick<Exercise, "equipment">): boolean => e.equipment === "bodyweight";
+
+const VIDEO_LANG_LABELS: Readonly<Record<VideoSource["lang"], string>> = { uk: "укр.", ru: "рос.", en: "англ." };
+
+/** «🎥 Відео: E3 Rehab, фізіотерапевти (англ.)»; фах пишемо лише там, де його підтверджено. */
+export function videoSourceLine(v: VideoSource): string {
+  const who = !v.physio ? "" : v.team ? ", фізіотерапевти" : ", фізіотерапевт";
+  return `🎥 Відео: ${esc(v.channel)}${who} (${VIDEO_LANG_LABELS[v.lang]})`;
+}
 
 /** Заняття після перерви, легше за рівень до неї: чому й до чого повертаємось. */
 export function returnLine(full: { weightKg: number; targetReps: number }, bodyweight: boolean, u: ExerciseUnits): string {
@@ -210,7 +219,11 @@ export function screenText(m: ScreenTextModel): string {
   for (const s of m.done) {
     lines.push(s.skipped ? `⏭ ${s.setNo}: пропущено` : `✅ ${s.setNo}: ${fmtKg(s.weightKg ?? 0)} × ${s.reps}`);
   }
-  if (m.showCues) lines.push("", "💡 <b>Техніка</b>", ...m.exercise.cues.map((c) => `• <i>${esc(c)}</i>`));
+  if (m.showCues) {
+    lines.push("", "💡 <b>Техніка</b>", ...m.exercise.cues.map((c) => `• <i>${esc(c)}</i>`));
+    const source = videoSourceFor(m.exercise.slug, m.exercise.videoUrl);
+    if (source) lines.push(videoSourceLine(source));
+  }
   return clip(lines.join("\n"));
 }
 
