@@ -55,7 +55,7 @@ describe("P7.3 згода", () => {
   });
 
   it.each([null, "off"] as const)("P7.3.1 рівень %s: 13 тренувань — програма та сама, жодної свіжої", async (level) => {
-    if (level) await repo.setNovelty(OWNER, level);
+    if (level) await repo.setNovelty(OWNER, level, T0);
     const program = await all("SELECT * FROM program_exercises ORDER BY id");
     for (let i = 0; i < 13; i++) await doneWorkout();
     expect(await all("SELECT * FROM program_exercises ORDER BY id")).toEqual(program);
@@ -121,13 +121,13 @@ describe("P7.3 згода", () => {
     const before = await bot.play();
     bot.noveltyEnabled = true;
     expect(await bot.play()).toEqual(before);
-    expect(await bot.play(undefined, () => repo.setNovelty(OWNER, "off"))).toEqual(before);
+    expect(await bot.play(undefined, () => repo.setNovelty(OWNER, "off", T0))).toEqual(before);
   }, 30_000);
 
   it("P7.3.7 вимкнено і збережений some — усе як до 7.3b, старі кнопки «неактуально», 0 записів", async () => {
     bot.noveltyEnabled = undefined; // як на проді: дефолт із config.ts
     const before = await bot.play();
-    expect(await bot.play(undefined, () => repo.setNovelty(OWNER, "some"))).toEqual(before);
+    expect(await bot.play(undefined, () => repo.setNovelty(OWNER, "some", T0))).toEqual(before);
     expect(await freshRows()).toEqual([]);
     const settings = async () => (await bot.say("/nalashtuvannia"), bot.view());
     const shown = await settings();
@@ -142,7 +142,7 @@ describe("P7.3 згода", () => {
   }, 30_000);
 
   it("P7.3.7 тренування зі свіжою вправою, почате до вимкнення, закінчується звичайно", async () => {
-    await repo.setNovelty(OWNER, "some");
+    await repo.setNovelty(OWNER, "some", T0);
     await bot.start();
     bot.noveltyEnabled = false;
     await goTo(3);
@@ -169,14 +169,14 @@ describe("P7.3 згода", () => {
     expect(await freshRows()).toEqual([]);
     await bot.say("/prohrama");
     expect(bot.view().text).toContain("🆕 На тренуванні одна-дві допоміжні вправи будуть іншими");
-    await repo.setNovelty(OWNER, "some");
+    await repo.setNovelty(OWNER, "some", T0);
     await bot.say("/prohrama");
     expect(bot.view().text).toContain("🆕 Час від часу одна допоміжна вправа буде іншою");
   });
 });
 
 describe("P7.4 свіжий слот на екрані", () => {
-  beforeEach(() => repo.setNovelty(OWNER, "some"));
+  beforeEach(() => repo.setNovelty(OWNER, "some", T0));
 
   it("P7.4.1 сім тренувань через бота — ті самі слоти й вправи, що в таблиці спеки", async () => {
     for (let i = 0; i < 7; i++) await doneWorkout();
@@ -270,7 +270,7 @@ describe("P7.4 свіжий слот на екрані", () => {
   });
 
   it("P7.4.8 свіжу пропущено — «була»; новинка в тому ж слоті двічі поспіль не йде", async () => {
-    await repo.setNovelty(OWNER, "more");
+    await repo.setNovelty(OWNER, "more", T0);
     await bot.start();
     const first = await freshRows();
     await goTo(5);
@@ -287,7 +287,7 @@ describe("P7.4 свіжий слот на екрані", () => {
   it("P7.4.3 вибір не змінюється до кінця тренування: повторний /trening, інший рівень, нове обмеження", async () => {
     await bot.start();
     const picked = await freshRows();
-    await repo.setNovelty(OWNER, "off");
+    await repo.setNovelty(OWNER, "off", T0);
     await repo.upsertProfile(OWNER, { limits: "shoulder,back" }, bot.now);
     await bot.say("/trening");
     await goTo(3);
@@ -358,7 +358,7 @@ describe("P7.4.11, P7.4.15 «Чому» і вага після паузи у в�
     };
     await workout(at - days * DAY, 3, 44, 60);
     if (opts.busy !== false) for (let d = days - 3; d > 0; d -= 3) await workout(at - d * DAY, 1, 1, 60);
-    await repo.setNovelty(OWNER, opts.level ?? "some");
+    await repo.setNovelty(OWNER, opts.level ?? "some", T0);
     bot.now = at;
     await repo.startWorkout(OWNER, day.id, at, [{ slotId: 3, exerciseId: 44 }]);
     await bot.say("/trening");
@@ -402,13 +402,13 @@ describe("дані для вибору", () => {
   };
 
   it("getNoveltyContext: програма, каталог і історія ті самі, що в тестах рушія", async () => {
-    await repo.setNovelty(OWNER, "some");
+    await repo.setNovelty(OWNER, "some", T0);
     await doneWorkout();
     const c = await repo.getNoveltyContext(OWNER);
     expect(c.program).toEqual(AB);
     expect(c.catalog.size).toBe(56);
     for (const e of c.catalog.values()) {
-      const want = catalog.get(e.id)!;
+      const want = catalog.get(e.id)! as unknown as Record<string, unknown>;
       for (const k of Object.keys(e) as (keyof typeof e)[]) expect(e[k], `${e.slug}.${k}`).toEqual(want[k]);
     }
     expect(c.history).toEqual([{ startedAt: T0, slots: AB[0]!.slots.map((s) => ({ slotId: s.id, fresh: s.id === 3 ? 44 : null, rows: [{ exerciseId: s.id === 3 ? 44 : s.exerciseId, skipped: false }] })) }]);
@@ -471,7 +471,7 @@ describe("дані для вибору", () => {
     };
     const cost = async (level: Novelty | null, enabled: boolean) => {
       await bot.fresh();
-      if (level) await repo.setNovelty(OWNER, level);
+      if (level) await repo.setNovelty(OWNER, level, T0);
       bot.noveltyEnabled = enabled;
       bot.env = counting;
       const out: number[] = [];

@@ -1,0 +1,134 @@
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot"
+timeout = 300
+
+[[mutant]]
+id = "M29"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.6"
+old = '''              NO_ACTIVE_WORKOUT(user),
+'''
+new = ''''''
+why = "заміна посеред тренування"
+match = "P7.5.6"
+
+[[mutant]]
+id = "M30"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.7"
+old = '''...pairs.flatMap(([slot, from, to]) => ['''
+new = '''...pairs.slice(0, 1).flatMap(([slot, from, to]) => ['''
+why = "перевірено лише перший слот варіанта"
+match = "P7.5.7"
+
+[[mutant]]
+id = "M31"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.8"
+old = '''&& fitsProfile(catalog.get(to)!, plan)'''
+new = ''''''
+why = "обмеження й рівень після картки не звіряються"
+match = "P7.5.8"
+
+[[mutant]]
+id = "M31b"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.8"
+old = '''                fitsUser(int(to), user),
+'''
+new = ''''''
+why = "оператор рішення не знає обмежень"
+match = "P7.5.8"
+
+[[mutant]]
+id = "M32"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.10"
+old = '''FROM novelty_offers WHERE id = ? AND user_id = ?`).bind(id, userId).first<OfferRow>()'''
+new = '''FROM novelty_offers WHERE id = ? AND ? > 0`).bind(id, userId).first<OfferRow>()'''
+why = "чужа картка видна (рішення все одно тримає UPDATE)"
+match = "P7.5.10"
+
+[[mutant]]
+id = "M33"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.7.6"
+old = '''` AND pe.sets = ${int(from)}`)}'''
+new = '''"")}'''
+why = "±1 поверх уже зміненої кількості"
+match = "P7.7.6"
+
+[[mutant]]
+id = "M33b"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.7.6"
+old = '''} AND ${NO_ACTIVE_WORKOUT(int(userId))}`;
+      const res'''
+new = '''}`;
+      const res'''
+why = "підходи міняються посеред нового тренування"
+match = "P7.7.6"
+
+[[mutant]]
+id = "M33c"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.2.1"
+old = '''        d1.prepare(FREEZE_SLOT(allowed)).bind(slotId),
+'''
+new = '''        d1.prepare("SELECT 1"),
+'''
+why = "+1 перераховує минулі сесії"
+match = "P7.2.1"
+
+[[mutant]]
+id = "M48"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.11"
+old = '''    if (level === "off") return NOTHING;
+'''
+new = ''''''
+why = "підходи й картки без згоди"
+match = "P7.5.11"
+
+[[mutant]]
+id = "M90"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.10"
+old = '''    if (inBlock < CARD_MIN_DONE)'''
+new = '''    if (inBlock < 0)'''
+why = "картка застою одразу після рішення блоку"
+match = "P7.5.10"
+
+[[mutant]]
+id = "M91"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.3.4"
+old = '''...(level === "off" ? [d1'''
+new = '''...(level === null ? [d1'''
+why = "«Без змін» лишає картку живою"
+match = "P7.3.4"
+
+[[mutant]]
+id = "M92"
+file = "src/bot/novelty-flow.ts"
+old = '''      await repo.deleteNoveltyOffer(userId, id);
+'''
+new = ''''''
+why = "недоставлена картка з'їдає нагоду"
+match = "не дійшла"
+
+[[mutant]]
+id = "M93"
+file = "src/bot/novelty-flow.ts"
+old = '''const quiet = late ||'''
+new = '''const quiet ='''
+why = "забута оцінка дає картку"
+match = "забута оцінка"
+
+[[mutant]]
+id = "M94"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5"
+old = '''o.id = ? AND o.user_id = ? AND o.status = ? AND o.decided_at = ?)'''
+new = '''o.id = ? AND o.user_id = ? AND (o.status = ? OR 1) AND (o.decided_at = ? OR 1))'''
+why = "заміна без прийнятого рішення"
+match = "P7.5"

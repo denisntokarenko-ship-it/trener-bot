@@ -88,7 +88,7 @@ function minutesKeyboard(kind: Kind, hour: number): InlineKeyboard {
   return kb.row().text(B.back, `s:t:${kind}`);
 }
 
-export function createSettingsFlow(repo: Repo, showProfile: (ctx: Context) => Promise<void>, rest?: RestTimerPort, noveltyEnabled: boolean = NOVELTY_ENABLED) {
+export function createSettingsFlow(repo: Repo, showProfile: (ctx: Context) => Promise<void>, rest?: RestTimerPort, noveltyEnabled: boolean = NOVELTY_ENABLED, now: () => number = Date.now) {
   async function mainScreen(userId: number): Promise<{ text: string; keyboard: InlineKeyboard } | null> {
     const [s, program, profile, saved] = await Promise.all([
       repo.getUserSettings(userId), repo.getActiveProgram(userId), repo.getProfile(userId), noveltyEnabled ? repo.getNovelty(userId) : null,
@@ -137,7 +137,7 @@ export function createSettingsFlow(repo: Repo, showProfile: (ctx: Context) => Pr
       }
       case "n": {
         if (!noveltyEnabled) return M.stale;
-        if (cb.level && !(await repo.setNovelty(userId, cb.level))) return M.failed;
+        if (cb.level && !(await repo.setNovelty(userId, cb.level, now()))) return M.failed;
         const level = cb.level ?? (await repo.getNovelty(userId)).novelty ?? "off";
         await edit(ctx, noveltySettingsText(level), noveltyLevelRows("s:n:").row().text(B.back, "s:m"));
         return cb.level ? M.saved : undefined;

@@ -1,13 +1,21 @@
-// Новизна (docs/spec/phase-7.md): вибір свіжої вправи на старті, одноразова пропозиція рівня, кнопки `z:…`.
+// Новизна (docs/spec/phase-7.md): вибір свіжої вправи на старті; після оцінки — ±1 підхід і не більше однієї картки
+// (рівень → оновлення блоку → важчий варіант чи повернення → заміна опори); кнопки `z:…`.
 // Нічого не змінює без згоди: рівень `off` і NULL — той самий бот, що до Фази 7.
 import { GrammyError, InlineKeyboard, type Context } from "grammy";
-import { NOVELTY_OFFER_AFTER } from "../config";
-import { parseLimits, type ProfileRow, type Repo } from "../db/repo";
-import { canAddSets, pickFresh, type Novelty } from "../domain/novelty";
-import type { PlanProfile } from "../domain/plan";
-import { NOVELTY_BTN, NOVELTY_STALE, noveltyOfferText, noveltySavedText } from "./texts";
+import { CARD_MIN_DONE, NOVELTY_OFFER_AFTER } from "../config";
+import { parseLimits, type NoveltyState, type OfferKind, type OfferPayload, type ProfileRow, type Repo, type Workout, type WorkoutSetRow } from "../db/repo";
+import { guideFor } from "../domain/exercise-guide";
+import {
+  blockDue, blockGrowth, blockVariants, canAddSets, ladderOffer, noveltyLevel, pickFresh, setsChange, swapOffer,
+  type CardInput, type Novelty, type Offer, type Swap,
+} from "../domain/novelty";
+import { fitsProfile, type PlanProfile } from "../domain/plan";
+import {
+  NOVELTY_BTN, NOVELTY_STALE, OFFER_BTN, OFFER_KEPT, OFFER_MSG, blockOfferText, noveltyOfferText, noveltySavedText, offerAppliedText, offerText, setsChangeLine,
+} from "./texts";
 
 const LEVEL_CB = /^z:l:(off|some|more)$/;
+const OFFER_CB = /^z:o:([1-9]\d{0,14}):([abn])$/;
 export const isNoveltyCb = (data: string): boolean => data.startsWith("z:");
 
 /** [Трохи] [Більше] / [Без змін]; `prefix` — чия це кнопка: картка (`z:l:`) чи налаштування (`s:n:`). */
@@ -36,27 +44,173 @@ export async function chooseFresh(repo: Repo, userId: number, level: Novelty, da
   }
 }
 
+const errorName = (e: unknown): string => (e instanceof Error ? e.name : typeof e);
+
+/** Що робити після оцінки: рядки в підсумок, картка після нього, `cancel` — підсумок не дійшов. */
+export interface AfterRating {
+  notes: string[];
+  sendCard(ctx: Context): Promise<void>;
+  cancel(): Promise<void>;
+}
+const NOTHING: AfterRating = { notes: [], sendCard: async () => undefined, cancel: async () => undefined };
+
+interface Card {
+  kind: OfferKind;
+  slotId: number | null;
+  payload: OfferPayload;
+  text: string;
+  keyboard: (id: number) => InlineKeyboard;
+}
+
 export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolean) {
+  /** Одноразова пропозиція рівня; заявку вже взято. Відправка не вдалась — знімаємо її, спитаємо наступного разу. */
+  async function sendLevel(ctx: Context, userId: number, claimedAt: number): Promise<void> {
+    try {
+      const [{ program, catalog }, profile] = await Promise.all([repo.getNoveltyContext(userId), repo.getProfile(userId)]);
+      await ctx.reply(noveltyOfferText(canAddSets(program, catalog, planProfile(profile))), { reply_markup: noveltyLevelRows("z:l:") });
+    } catch (e) {
+      await repo.releaseNoveltyOffer(userId, claimedAt);
+      throw e;
+    }
+  }
+
+  /** Перша картка, що підходить; `blockEmpty` — блок скінчився, та міняти нема на що (лічильник однаково йде з нуля). */
+  function chooseCard(s: NoveltyState, input: Omit<CardInput, "offered">): { card: Card | null; blockEmpty: boolean } {
+    const name = (id: number): string => s.catalog.get(id)?.nameUk ?? "";
+    const names = (swaps: readonly Swap[]) => swaps.map((x) => ({ from: name(x.from), to: name(x.to) }));
+    const pairs = (swaps: readonly Swap[]): OfferPayload["a"] => swaps.map((x) => [x.slotId, x.from, x.to]);
+
+    const since = Math.max(s.programCreatedAt, ...s.offers.filter((o) => o.kind === "block").map((o) => o.createdAt));
+    const inBlock = s.doneStarts.filter((t) => t > since).length;
+    let blockEmpty = false;
+    if (blockDue(s.doneStarts, since, input.profile.daysPerWeek)) {
+      const { a, b } = blockVariants({ ...input, history: s.history });
+      if (a.length > 0) {
+        const grown = blockGrowth(s.program, s.catalog, s.sessions, since).map((g) => ({ name: name(g.exerciseId), first: g.first, last: g.last, bodyweight: s.catalog.get(g.exerciseId)?.equipment === "bodyweight" }));
+        const keyboard = (id: number): InlineKeyboard => {
+          const kb = new InlineKeyboard().text(OFFER_BTN.a, `z:o:${id}:a`);
+          if (b.length > 0) kb.text(OFFER_BTN.b, `z:o:${id}:b`);
+          return kb.row().text(OFFER_BTN.keepBlock, `z:o:${id}:n`);
+        };
+        return { card: { kind: "block", slotId: null, payload: { a: pairs(a), b: pairs(b) }, text: blockOfferText({ workouts: inBlock, grown, a: names(a), b: names(b) }), keyboard }, blockEmpty };
+      }
+      blockEmpty = true;
+    }
+    // Щойно вирішили — даємо попрацювати.
+    if (inBlock < CARD_MIN_DONE) return { card: null, blockEmpty };
+    const card: CardInput = { ...input, offered: s.offers.flatMap((o) => (o.kind !== "block" && o.slotId !== null && o.createdAt > since ? [{ kind: o.kind, slotId: o.slotId, from: o.payload.a[0]![1] }] : [])) };
+    const accepted = s.offers.flatMap((o) => (o.kind === "harder" && o.status === "a" ? [{ slotId: o.payload.a[0]![0], from: o.payload.a[0]![1], to: o.payload.a[0]![2], decidedAt: o.decidedAt ?? o.createdAt }] : []));
+    const offer: Offer | null = ladderOffer(card, accepted) ?? swapOffer(card);
+    if (!offer) return { card: null, blockEmpty };
+    const to = s.catalog.get(offer.to)!;
+    const easier = offer.kind === "harder" ? (guideFor(to.slug)?.easier ?? null) : null;
+    return {
+      card: {
+        kind: offer.kind, slotId: offer.slotId, payload: { a: pairs([offer]), b: [] },
+        text: offerText(offer.why, name(offer.from), to.nameUk, s.catalog.get(offer.from)?.equipment === "bodyweight", easier),
+        keyboard: (id) => new InlineKeyboard().text(offer.kind === "easier" ? OFFER_BTN.back : OFFER_BTN.take, `z:o:${id}:a`).text(OFFER_BTN.keep, `z:o:${id}:n`),
+      },
+      blockEmpty,
+    };
+  }
+
+  /** Рядок у БД — до відправки (id потрібен кнопкам); не дійшла — рядок прибираємо, нагода лишається. */
+  async function sendOffer(ctx: Context, userId: number, s: NoveltyState, input: Omit<CardInput, "offered">): Promise<void> {
+    const { card, blockEmpty } = chooseCard(s, input);
+    if (blockEmpty) await repo.createNoveltyOffer(userId, { programId: s.programId, kind: "block", slotId: null, payload: { a: [], b: [] }, status: "expired" }, now());
+    if (!card) return;
+    const id = await repo.createNoveltyOffer(userId, { programId: s.programId, kind: card.kind, slotId: card.slotId, payload: card.payload }, now());
+    if (id === null) return;
+    try {
+      await ctx.reply(card.text, { reply_markup: card.keyboard(id) });
+    } catch (e) {
+      await repo.deleteNoveltyOffer(userId, id);
+      throw e;
+    }
+  }
+
+  async function afterRating(userId: number, w: Workout, sets: readonly WorkoutSetRow[], late: boolean): Promise<AfterRating> {
+    const at = now();
+    // Пізня оцінка карток не дає, тож і заявки на рівень не бере.
+    const saved = late ? { claimed: false, ...(await repo.getNovelty(userId)) } : await repo.claimNoveltyOffer(userId, w.id, NOVELTY_OFFER_AFTER, at);
+    if (saved.claimed) return { notes: [], sendCard: (ctx) => sendLevel(ctx, userId, at), cancel: () => repo.releaseNoveltyOffer(userId, at) };
+    const level = noveltyLevel(saved.novelty, enabled);
+    if (level === "off") return NOTHING;
+    const [state, row] = await Promise.all([repo.getNoveltyState(userId), repo.getProfile(userId)]);
+    const day = state?.program.find((d) => d.id === w.programDayId);
+    if (!state || !day) return NOTHING;
+    const starts = state.history.filter((h) => h.slots.some((x) => x.rows.some((r) => !r.skipped))).map((h) => h.startedAt);
+    const input: Omit<CardInput, "offered"> = {
+      level, day, program: state.program, catalog: state.catalog, profile: planProfile(row), history: state.history,
+      justDone: new Set(sets.filter((x) => !x.skipped).map((x) => x.exerciseId)),
+      sessions: { byExercise: state.sessions, starts, at: w.startedAt, tz: saved.tz ?? "Europe/Kyiv" },
+    };
+    const notes: string[] = [];
+    const change = setsChange({ ...input, recent: state.recent });
+    // Рядок — лише коли запис відбувся: нове тренування могло початись раніше.
+    if (change && (await repo.changeSlotSets(userId, change.slotId, change.from, change.to))) {
+      const slots = day.slots.map((s) => (s.id === change.slotId ? { ...s, sets: change.to } : s));
+      input.day = { ...day, slots };
+      input.program = state.program.map((d) => (d.id === day.id ? input.day : d));
+      notes.push(setsChangeLine(state.catalog.get(day.slots.find((s) => s.id === change.slotId)!.exerciseId)?.nameUk ?? "", change.from, change.to));
+    }
+    const quiet = late || state.recent.at(-1)?.shortened !== false;
+    return { ...NOTHING, notes, sendCard: async (ctx) => (quiet ? undefined : sendOffer(ctx, userId, state, input)) };
+  }
+
+  /** `z:o:<id>:<a|b|n>`; повертає відповідь на натискання. */
+  async function decide(ctx: Context, userId: number, id: number, choice: "a" | "b" | "n"): Promise<string | undefined> {
+    const offer = await repo.getNoveltyOffer(userId, id);
+    if (!offer) return NOVELTY_STALE;
+    if (choice !== "n" && offer.status === "pending") {
+      // Обмеження, рівень чи місце могли змінити після картки: звіряємо всю заміну за поточним профілем.
+      const [{ catalog }, profile] = await Promise.all([repo.getNoveltyContext(userId), repo.getProfile(userId)]);
+      const plan = planProfile(profile);
+      if (!offer.payload[choice].every(([, , to]) => catalog.has(to) && fitsProfile(catalog.get(to)!, plan))) await repo.expireNoveltyOffer(userId, id, now());
+    }
+    const outcome = await repo.decideNoveltyOffer(userId, id, choice, now());
+    switch (outcome) {
+      case "missing":
+        return NOVELTY_STALE;
+      case "active":
+        return OFFER_MSG.active; // картка чекає: після оцінки та сама кнопка діє
+      case "already":
+      case "changed":
+        await quietEdit(() => ctx.editMessageReplyMarkup());
+        return OFFER_MSG[outcome];
+      case "kept":
+        await quietEdit(() => ctx.editMessageText(OFFER_KEPT));
+        return undefined;
+      case "applied": {
+        const pairs = offer.payload[choice as "a" | "b"];
+        const names = new Map((await repo.getExercises(pairs.flatMap(([, from, to]) => [from, to]))).map((e) => [e.id, e.nameUk]));
+        await quietEdit(() => ctx.editMessageText(offerAppliedText(pairs.map(([, from, to]) => ({ from: names.get(from) ?? "", to: names.get(to) ?? "" })))));
+        return undefined;
+      }
+    }
+  }
+
   return {
     /**
-     * Після оцінки: одноразова пропозиція рівня. Заявка в БД — до відправки, тож двох карток не буває; відправка не
-     * вдалась — заявку знято, спитаємо наступного разу. Збій не чіпає підсумку, який людина вже бачить.
+     * Після оцінки, до підсумку: ±1 підхід базовій і вибір картки. Збій новизни не чіпає ні оцінки, ні підсумку — лише лог.
      */
-    async offerLevel(ctx: Context): Promise<void> {
-      if (!enabled) return;
-      const userId = ctx.from!.id;
+    async afterRating(userId: number, w: Workout, sets: readonly WorkoutSetRow[], late: boolean): Promise<AfterRating> {
+      if (!enabled) return NOTHING;
       try {
-        const at = now();
-        if (!(await repo.claimNoveltyOffer(userId, NOVELTY_OFFER_AFTER, at))) return;
-        try {
-          const [{ program, catalog }, profile] = await Promise.all([repo.getNoveltyContext(userId), repo.getProfile(userId)]);
-          await ctx.reply(noveltyOfferText(canAddSets(program, catalog, planProfile(profile))), { reply_markup: noveltyLevelRows("z:l:") });
-        } catch (e) {
-          await repo.releaseNoveltyOffer(userId, at);
-          throw e;
-        }
+        const after = await afterRating(userId, w, sets, late);
+        return {
+          ...after,
+          sendCard: async (ctx) => {
+            try {
+              await after.sendCard(ctx);
+            } catch (e) {
+              console.warn("novelty_card_failed", { error: errorName(e) });
+            }
+          },
+        };
       } catch (e) {
-        console.warn("novelty_offer_failed", { error: e instanceof Error ? e.name : typeof e });
+        console.warn("novelty_after_failed", { error: errorName(e) });
+        return NOTHING;
       }
     },
 
@@ -64,19 +218,28 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     async callback(ctx: Context): Promise<void> {
       let answer: string | undefined = NOVELTY_STALE;
       try {
-        const level = LEVEL_CB.exec(ctx.callbackQuery?.data ?? "")?.[1] as Novelty | undefined;
-        if (enabled && level && (await repo.setNovelty(ctx.from!.id, level))) {
+        if (!enabled) return;
+        const userId = ctx.from!.id;
+        const data = ctx.callbackQuery?.data ?? "";
+        const level = LEVEL_CB.exec(data)?.[1] as Novelty | undefined;
+        const offer = OFFER_CB.exec(data);
+        if (offer) answer = await decide(ctx, userId, Number(offer[1]), offer[2] as "a" | "b" | "n");
+        else if (level && (await repo.setNovelty(userId, level, now()))) {
           answer = undefined;
-          try {
-            await ctx.editMessageText(noveltySavedText(level));
-          } catch (e) {
-            // Друге натискання: повідомлення вже таке саме.
-            if (!(e instanceof GrammyError && /not modified/i.test(e.description))) throw e;
-          }
+          await quietEdit(() => ctx.editMessageText(noveltySavedText(level)));
         }
       } finally {
         await ctx.answerCallbackQuery(answer ? { text: answer } : undefined);
       }
     },
   };
+}
+
+/** Друге натискання: повідомлення вже таке саме. */
+async function quietEdit(edit: () => Promise<unknown>): Promise<void> {
+  try {
+    await edit();
+  } catch (e) {
+    if (!(e instanceof GrammyError && /not modified/i.test(e.description))) throw e;
+  }
 }

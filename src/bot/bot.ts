@@ -72,7 +72,7 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
   const food = createFoodFlow(repo, now);
   const trend = createTrendFlow(repo, now);
   const invite = createInviteFlow(repo, now);
-  const settings = createSettingsFlow(repo, (ctx) => onboarding.profil(ctx), opts.restTimer, noveltyEnabled);
+  const settings = createSettingsFlow(repo, (ctx) => onboarding.profil(ctx), opts.restTimer, noveltyEnabled, now);
   const meal = createMealFlow(repo, now, {
     token,
     apiKey: opts.anthropicApiKey,
