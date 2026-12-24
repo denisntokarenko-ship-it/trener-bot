@@ -65,3 +65,35 @@ old = '''if (unrated && unratedDay) {'''
 new = '''if (unrated && unratedDay && !unrated) {'''
 why = "екран оцінки не показується"
 match = "екран оцінки"
+
+[[mutant]]
+id = "O9"
+file = "src/bot/workout-flow.ts"
+old = '''{ reply_markup: ratingKeyboard(unrated.id) }'''
+new = '''{}'''
+why = "екран без кнопок: людина застрягла"
+match = "наступний"
+
+[[mutant]]
+id = "O10"
+file = "src/db/repo.ts"
+old = '''nw.user_id = workouts.user_id AND '''
+new = ''''''
+why = "чуже новіше тренування заважає"
+match = "іншої людини"
+
+[[mutant]]
+id = "O11"
+file = "src/db/repo.ts"
+old = '''or(inArray(workouts.status, ["active", "done"]), and(eq(workouts.status, "abandoned"), PLAYED_THROUGH))'''
+new = '''inArray(workouts.status, ["active", "done"])'''
+why = "нагадування після тренування"
+match = "того ж дня"
+
+[[mutant]]
+id = "O12"
+file = "src/db/repo.ts"
+old = '''WHERE ws.workout_id = workouts.id AND ws.program_exercise_id = pe.id)'''
+new = '''WHERE ws.workout_id = workouts.id AND ws.skipped = 0 AND ws.program_exercise_id = pe.id)'''
+why = "пропуск не рахується"
+match = "частину пропущено"

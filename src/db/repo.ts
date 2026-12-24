@@ -1168,12 +1168,12 @@ export function createRepo(db: Db) {
       return row?.localDate ?? null;
     },
 
-    /** Є тренування `active`/`done`, розпочате в `[fromUtc, toUtc)` (локальна доба). */
+    /** Є тренування `active`/`done` або пройдене без оцінки, розпочате в `[fromUtc, toUtc)` (локальна доба). */
     async hasWorkoutBetween(userId: number, fromUtc: number, toUtc: number): Promise<boolean> {
       const row = await db
         .select({ id: workouts.id })
         .from(workouts)
-        .where(and(eq(workouts.userId, userId), inArray(workouts.status, ["active", "done"]), gte(workouts.startedAt, fromUtc), lt(workouts.startedAt, toUtc)))
+        .where(and(eq(workouts.userId, userId), or(inArray(workouts.status, ["active", "done"]), and(eq(workouts.status, "abandoned"), PLAYED_THROUGH)), gte(workouts.startedAt, fromUtc), lt(workouts.startedAt, toUtc)))
         .limit(1)
         .get();
       return row !== undefined;

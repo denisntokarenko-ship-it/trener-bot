@@ -33,17 +33,19 @@ const tap = (data: string) =>
 
 const lastText = (): string => String([...tg.calls].reverse().find((c) => c.method === "sendMessage" || c.method === "editMessageText")!.payload.text);
 const lastAnswer = () => [...tg.calls].reverse().find((c) => c.method === "answerCallbackQuery")?.payload.text as string | undefined;
+const keyboard = () => ([...tg.calls].reverse().find((c) => c.method === "sendMessage")!.payload.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] }).inline_keyboard.flat();
 const workouts = async () => (await env.DB.prepare("SELECT id, status, effort FROM workouts ORDER BY id").all<{ id: number; status: string; effort: number | null }>()).results;
 
 /** Тренування дня: `leave` підходів останнього слота не записано; `skipped` — усе пропущено. */
-async function play(code: string, startedAt: number, o: { leave?: number; skipped?: boolean } = {}): Promise<number> {
+async function play(code: string, startedAt: number, o: { leave?: number; skipped?: boolean; skipFirst?: boolean } = {}): Promise<number> {
   const day = (await repo.getProgramDay(OWNER, code)) as ProgramDay;
   const { workout } = (await repo.startWorkout(OWNER, day.id, startedAt))!;
   for (const [i, slot] of day.slots.entries()) {
     const n = slot.sets - (i === day.slots.length - 1 ? (o.leave ?? 0) : 0);
     for (let setNo = 1; setNo <= n; setNo++) {
-      const v = o.skipped ? null : 20;
-      await repo.upsertSet(OWNER, { workoutId: workout.id, programExerciseId: slot.id, exerciseId: slot.exercise.id, setNo, weightKg: v, reps: o.skipped ? null : 8, prescribedWeightKg: 20, prescribedReps: 8, skipped: o.skipped ?? false });
+      const skipped = o.skipped || (o.skipFirst === true && i === 0);
+      const v = skipped ? null : 20;
+      await repo.upsertSet(OWNER, { workoutId: workout.id, programExerciseId: slot.id, exerciseId: slot.exercise.id, setNo, weightKg: v, reps: skipped ? null : 8, prescribedWeightKg: 20, prescribedReps: 8, skipped });
     }
   }
   return workout.id;
@@ -70,7 +72,8 @@ describe("забута оцінка: тренування пройдено до 
     const id = await play("A", T0);
     nowMs = T0 + 48 * H;
     await trening();
-    await tap(`f:${id}:3`);
+    expect(keyboard().map((b) => b.text)).toEqual(["1", "2", "3", "4", "5"]);
+    await tap(keyboard()[2]!.callback_data);
     expect(await workouts()).toEqual([{ id, status: "done", effort: 3 }]);
     expect(lastText()).toContain("🏋️ <b>Все тіло A</b>\n");
     expect(lastText()).not.toContain(" хв");
@@ -97,6 +100,40 @@ describe("забута оцінка: тренування пройдено до 
     expect((await repo.getWeekStats(OWNER, T0 - H, T0 + H)).workouts).toBe(0);
     await repo.finishWorkout(OWNER, id, 3, T0 + 48 * H);
     expect((await repo.getWeekStats(OWNER, T0 - H, T0 + H)).workouts).toBe(1);
+  });
+});
+
+describe("межі правила", () => {
+  it("частину пропущено, решту зроблено — пройдене до кінця", async () => {
+    const id = await play("A", T0, { skipFirst: true });
+    await repo.abandonStale(OWNER, T0 + 5 * H);
+    expect((await repo.getUnratedWorkout(OWNER))?.id).toBe(id);
+    expect((await repo.getLastDoneWorkout(OWNER))?.id).toBe(id);
+  });
+
+  it("новіше тренування іншої людини не заважає оцінити", async () => {
+    const id = await play("A", T0);
+    await repo.abandonStale(OWNER, T0 + 5 * H);
+    await repo.upsertUser(OWNER + 1, "Інша", 0);
+    const day = (await repo.getProgramDay(OWNER, "A"))!;
+    await env.DB.prepare("INSERT INTO workouts (user_id, program_day_id, status, started_at) VALUES (?, ?, 'active', ?)").bind(OWNER + 1, day.id, T0 + 6 * H).run();
+    expect((await repo.getUnratedWorkout(OWNER))?.id).toBe(id);
+  });
+
+  it("дата — у поясі людини", async () => {
+    await play("A", Date.UTC(2026, 11, 21, 22, 30)); // 22.12, 00:30 у Києві
+    nowMs = T0 + 48 * H;
+    await trening();
+    expect(lastText()).toContain("· 22.12");
+  });
+
+  it("того ж дня нагадування не потрібне: тренування вже було; недороблене — потрібне", async () => {
+    await play("A", T0);
+    await repo.abandonStale(OWNER, T0 + 5 * H);
+    expect(await repo.hasWorkoutBetween(OWNER, T0 - H, T0 + H)).toBe(true);
+    await play("B", T0 + 24 * H, { leave: 1 });
+    await repo.abandonStale(OWNER, T0 + 29 * H);
+    expect(await repo.hasWorkoutBetween(OWNER, T0 + 23 * H, T0 + 25 * H)).toBe(false);
   });
 });
 
