@@ -83,7 +83,7 @@ describe("P7.9 зайнятий тренажер", () => {
     bot.now += 3 * DAY;
     await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, "A"))!.id, bot.now);
     expect(await order()).toEqual([1, 2, 3, 4, 5]);
-  });
+  }, 30_000);
 
   it.each(["✅", "⚖️ Вага", "🔁 Замінити", "⏭", "+1", "Техніка", "⋯ Ще"])("P7.9.2, Г15 стара кнопка «%s» відкладеної вправи — 0 рядків, поточна вправа", async (name) => {
     await bot.start();

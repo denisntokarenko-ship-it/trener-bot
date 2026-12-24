@@ -350,12 +350,40 @@ describe("P7.4 свіжий слот на екрані", () => {
     expect(await why(id)).toContain("стоїть замість «Жим гантелей сидячи»");
   });
 
+  it("«❓» у свіжому слоті: заміни — звичної; звичну зробили замість свіжої — та вже не «стоїть»", async () => {
+    await bot.start();
+    await goTo(3);
+    const why = async (id: number) => (await bot.tap(`h:${id}`), bot.view().text);
+    const own = await all<{ id: number }>("SELECT substitute_id AS id FROM exercise_substitutes WHERE exercise_id = 3 AND substitute_id NOT IN (SELECT substitute_id FROM exercise_substitutes WHERE exercise_id = 44) AND substitute_id <> 44");
+    expect(own.length).toBeGreaterThan(0);
+    expect(await why(own[0]!.id)).toContain("може замінити «Тяга верхнього блока»");
+    await bot.say("/trening");
+    await bot.press("🔁");
+    await bot.tap(bot.view().buttons[0]!.callback_data!);
+    await bot.press("✅");
+    expect(await why(44)).toContain("немає у твоєму плані");
+  });
+
+  it("назва, що вже в лапках, — без подвійних", async () => {
+    await run("UPDATE exercises SET name_uk = '«Мертвий жук»' WHERE id = 3");
+    await bot.start();
+    await goTo(3);
+    expect(bot.view().text).toContain("замість «Мертвий жук».");
+    await bot.tap("h:44");
+    expect(bot.view().text).toContain("стоїть замість «Мертвий жук»:");
+  });
+
   it("робоча вага з анкети: не «почни з легкої» й не «ще не пробували»", async () => {
     await repo.setStartWeight(OWNER, 44, 50, 10, T0);
     await bot.start();
     await goTo(3);
     expect(bot.view().text).toContain("ціль <b>50 кг × 8</b>");
     expect(bot.view().text).toContain("🆕 Сьогодні інше - замість «Тяга верхнього блока».\n<i>Чому: працює на те саме, що звична. Вага - з анкети.</i>");
+    // Вагу змінили кнопкою — вона вже не анкетна.
+    await bot.press("⚖️ Вага");
+    await bot.say("40");
+    expect(bot.view().text).toContain("ціль <b>40 кг × 8</b>");
+    expect(bot.view().text).toContain("<i>Чому: працює на те саме, що звична.</i>");
   });
 
   it("після повернення до звичної меню «🔁» не пропонує її ж", async () => {
@@ -366,6 +394,11 @@ describe("P7.4 свіжий слот на екрані", () => {
     await bot.press("🔁");
     expect(bot.view().text).toContain("Тяга верхнього блока");
     expect(bot.view().buttons.map((b) => b.text)).not.toContain("Тяга верхнього блока");
+    // Інших замін у звичної немає — і кнопки, що відкрила б порожнє меню, немає.
+    await run("DELETE FROM exercise_substitutes");
+    await bot.press("↩️ Назад");
+    expect(bot.view().text).toContain("Тяга верхнього блока");
+    expect(bot.view().buttons.map((b) => b.text)).not.toContain("🔁 Замінити");
   });
 
   it("P7.4.4, P7.4.16 оператор старту відкидає вправу, яка вже в дні або стала протипоказаною: слот звичайний", async () => {
@@ -459,6 +492,13 @@ describe("P7.4.11, P7.4.15 «Чому» і вага після паузи у в�
     await bot.say("/trening");
     expect(bot.view().text).toContain("Підхід 2/3 · ціль <b>65 кг × 6</b>");
     await bot.press("✅");
+    expect(await all("SELECT DISTINCT prescribed_weight_kg AS w, prescribed_reps AS r FROM workout_sets s JOIN workouts w ON w.id = s.workout_id WHERE w.status = 'active' AND s.exercise_id = 44")).toEqual([{ w: 65, r: 6 }]);
+  });
+  it("рівень змінили посеред вправи — і пропуск решти пишеться з тим самим призначенням", async () => {
+    await pause(28, { level: "off" });
+    await bot.press("✅");
+    await repo.setNovelty(OWNER, "some", bot.now);
+    await bot.press("⏭");
     expect(await all("SELECT DISTINCT prescribed_weight_kg AS w, prescribed_reps AS r FROM workout_sets s JOIN workouts w ON w.id = s.workout_id WHERE w.status = 'active' AND s.exercise_id = 44")).toEqual([{ w: 65, r: 6 }]);
   });
   it("рівень off — 65 × 6, хоч вправи не робили 28 днів, і «останньої ваги» не обіцяємо", async () => {

@@ -51,6 +51,9 @@ export interface RoleInput {
 export const ROLE_NAME_MAX = 40;
 const short = (s: string): string => ([...s].length <= ROLE_NAME_MAX ? s : `${[...s].slice(0, ROLE_NAME_MAX - 1).join("")}…`);
 
+/** Назва в лапках; «Мертвий жук» у каталозі вже в них. */
+export const quoted = (name: string): string => (name.startsWith("«") ? name : `«${name}»`);
+
 /** Групи мʼязів у знахідному відмінку: «вправа на спину». */
 const GROUP_ACC: Record<string, string> = { legs: "ноги", chest: "груди", back: "спину", shoulders: "плечі", core: "кор" };
 
@@ -103,7 +106,7 @@ export function roleLine(x: RoleInput): string | null {
   } else if (x.swap) {
     const s = x.swap;
     const place = `вправа ${s.position} з ${s.slotCount}, ${s.sets} × ${s.repMin}–${s.repMax}${tail}.`;
-    parts.push(s.done ? `сьогодні вона стоїть замість «${short(s.nameUk)}»: ${place}` : `сьогодні вона може замінити «${short(s.nameUk)}»: ${place}`);
+    parts.push(s.done ? `сьогодні вона стоїть замість ${quoted(short(s.nameUk))}: ${place}` : `сьогодні вона може замінити ${quoted(short(s.nameUk))}: ${place}`);
   } else if (x.days.length > 0) {
     parts.push("зараз її немає у твоєму плані.");
   }

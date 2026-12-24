@@ -152,6 +152,10 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     return [...usual, ...(await repo.getSubstitutes(userId, usual.length ? slot.base.id : slot.exercise.id))].filter((x) => !used.has(x.id));
   }
 
+  /** Заміни вправі на екрані: у свіжому слоті до звичної вже могли повернутись — її саму замінити на неї не пропонуємо. */
+  const swapsFor = async (userId: number, day: WorkoutDay, sets: readonly WorkoutSetRow[], slot: WorkoutDaySlot, shown: number): Promise<Exercise[]> =>
+    (await available(userId, day, sets, slot)).filter((x) => !slot.fresh || x.id !== shown);
+
   /** Вправа слота за id без запиту: сьогоднішня або звична. */
   const inSlot = (slot: WorkoutDaySlot, id: number): Exercise | null => [slot.exercise, slot.base].find((e) => e.id === id) ?? null;
 
@@ -194,7 +198,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       : (o.exercise ?? slot.exercise);
     const pres = started(rows, await prescribe(userId, exercise, slot, o.memo));
     // Свіжа, доки її не почали й не повернули звичну; підпис — з тих самих даних, що й у нагадуванні таймера.
-    const fresh = slot.fresh && rows.length === 0 && exercise.id === slot.exercise.id ? { base: slot.base.nameUk, why: pres.why, surveyed: pres.surveyed } : null;
+    const fresh = slot.fresh && rows.length === 0 && exercise.id === slot.exercise.id ? { base: slot.base.nameUk, why: pres.why, surveyedKg: pres.surveyedKg } : null;
     const lastWorked = rows.filter((r) => !r.skipped).at(-1);
     const weightKg = o.g !== undefined ? o.g / 10 : (lastWorked?.weightKg ?? pres.weightKg);
     return {
@@ -214,7 +218,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       // Людина поставила свою вагу — пояснення призначеної вже не про неї.
       reason: weightKg === pres.weightKg ? { kind: pres.reason, reps: pres.targetReps } : null,
       done: [...rows].sort((a, b) => a.setNo - b.setNo),
-      canSwap: rows.length === 0 && (await available(userId, day, sets, slot)).length > 0,
+      canSwap: rows.length === 0 && (await swapsFor(userId, day, sets, slot, exercise.id)).length > 0,
       canPostpone: canPostpone(day, sets, slot),
       novelty: fresh,
       // Нової вправи людина ще не бачила: техніку показуємо одразу.
@@ -427,8 +431,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         if (!m) return current(ANSWER.stale);
         const view: ScreenView = { p: cb.p, n: m.setNo, e: cb.e, g: cb.g, r: cb.r };
         await track(view);
-        // До звичної вже повернулись — її саму замінити на неї не пропонуємо.
-        await edit(ctx, swapMenu(m, (await available(userId, day, sets, v.slot)).filter((x) => !v.slot.fresh || x.id !== v.exercise.id)), view);
+        await edit(ctx, swapMenu(m, await swapsFor(userId, day, sets, v.slot, v.exercise.id)), view);
         return undefined;
       }
       case "j": {

@@ -8,6 +8,7 @@
 import type { Exercise, ProfileRow, ProgramDay, StartWeight } from "../db/repo";
 // `.ts` — бо scripts/set-webhook.ts і set-bot-profile.ts запускає голий node (зняття типів не дописує розширень): значення з src — лише з розширенням.
 import { GUESTS_MAX, INVITES_PER_DAY } from "../config.ts";
+import { quoted } from "../domain/guide-role";
 import type { Novelty, Why } from "../domain/novelty.ts";
 import { GOAL_LABELS, type Goal, type Plan } from "../domain/plan.ts";
 import type { PrescriptionReason } from "../domain/progression.ts";
@@ -198,8 +199,8 @@ export interface ScreenTextModel {
   reason: { kind: PrescriptionReason; reps: number } | null;
   done: ReadonlyArray<{ setNo: number; weightKg: number | null; reps: number | null; skipped: boolean }>;
   showCues: boolean;
-  /** Свіжа вправа замість звичної `base`; `why` — чому саме зараз; `surveyed` — вагу людина вже назвала в анкеті. */
-  novelty?: { base: string; why: Why; surveyed: boolean } | null;
+  /** Свіжа вправа замість звичної `base`; `why` — чому саме зараз; `surveyedKg` — вагу людина вже назвала в анкеті. */
+  novelty?: { base: string; why: Why; surveyedKg: number | null } | null;
 }
 
 const isBodyweight = (e: Pick<Exercise, "equipment">): boolean => e.equipment === "bodyweight";
@@ -265,14 +266,13 @@ export function reasonLine(m: Pick<ScreenTextModel, "last" | "reason" | "weightK
  */
 function noveltyLines(m: ScreenTextModel, bodyweight: boolean): string[] {
   if (!m.novelty) return [];
-  const { base, why, surveyed } = m.novelty;
+  const { base, why, surveyedKg } = m.novelty;
   // Робочу вагу назвали в анкеті — вправа людині знайома, і ціль на екрані вже її.
-  const first = why.code !== "back" && !surveyed;
-  // «Мертвий жук» у каталозі вже в лапках.
-  const usual = base.startsWith("«") ? esc(base) : `«${esc(base)}»`;
-  const head = `🆕 Сьогодні ${first ? "нове" : "інше"} - замість ${usual}.${first && !bodyweight ? " Почни з легкої ваги." : ""}`;
+  const first = why.code !== "back" && surveyedKg === null;
+  const head = `🆕 Сьогодні ${first ? "нове" : "інше"} - замість ${esc(quoted(base))}.${first && !bodyweight ? " Почни з легкої ваги." : ""}`;
   if (m.easedFrom) return [head];
-  if (surveyed) return [head, `<i>Чому: працює на те саме, що звична.${bodyweight ? "" : " Вага - з анкети."}</i>`];
+  // Повторів в анкеті замало чи вагу щойно змінили кнопкою — на екрані вже не анкетна.
+  if (surveyedKg !== null) return [head, `<i>Чому: працює на те саме, що звична.${!bodyweight && m.weightKg === surveyedKg ? " Вага - з анкети." : ""}</i>`];
   return [head, `<i>${whyText(why, !bodyweight && m.last.at(-1)?.weightKg === m.weightKg)}</i>`];
 }
 

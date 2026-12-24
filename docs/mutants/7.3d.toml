@@ -195,3 +195,50 @@ old = '''for (const s of slots) if (!main.includes(s)) give(s, start(s));'''
 new = ''''''
 why = "лишився час, а вправ лише дві"
 match = "добираємо"
+
+[[mutant]]
+id = "B1"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t пропуск"
+old = '''const pres = started(rows, await prescribe(userId, exercise, slot, memo));
+      // Пропуск'''
+new = '''const pres = await prescribe(userId, exercise, slot, memo);
+      // Пропуск'''
+why = "пропуск записано з іншим призначенням, ніж бачила людина"
+match = "пропуск решти"
+
+[[mutant]]
+id = "B2"
+file = "src/bot/why-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t слоті"
+old = '''s.exercise.id === e.id && !sets.some((r) => r.programExerciseId === s.id)'''
+new = '''s.exercise.id === e.id'''
+why = "свіжа «стоїть», хоч зробили звичну"
+match = "у свіжому слоті"
+
+[[mutant]]
+id = "B3"
+file = "src/bot/why-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t слоті"
+old = '''getSubstitutes(userId, pos.slot.base.id)'''
+new = '''getSubstitutes(userId, pos.slot.exercise.id)'''
+why = "заміну звичної не впізнано"
+match = "у свіжому слоті"
+
+[[mutant]]
+id = "B4"
+file = "src/domain/guide-role.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t лапках"
+old = '''name.startsWith("«") ? name : '''
+new = ''''''
+why = "подвійні лапки в назві"
+match = "вже в лапках"
+
+[[mutant]]
+id = "B5"
+file = "src/bot/texts.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t анкети"
+old = '''!bodyweight && m.weightKg === surveyedKg ?'''
+new = '''!bodyweight ?'''
+why = "«Вага - з анкети» про вагу, яку людина ввела сама"
+match = "анкети"
