@@ -977,6 +977,8 @@ export const MEAL_INVALID = "Не вдалося розібрати відпов
 export const MEAL_NOT_FOOD = "🤔 Не бачу на фото їжі. Надішли фото тарілки.";
 export const MEAL_BUSY = "Сервіс розпізнавання зайнятий, спробуй за хвилину.";
 export const MEAL_UNAVAILABLE = "Розпізнавання тимчасово недоступне.";
+/** Кошти чи ліміт витрат на ШІ вичерпано: причину пишемо лише в лог, людині — що робити. */
+export const MEAL_FUNDS = "Розпізнавання фото зараз недоступне, повторювати не треба. Тренування, таймер і вага працюють як завжди.";
 export const MEAL_ALREADY_CONFIRMED = "Вже підтверджено";
 export const MEAL_ALREADY_CANCELLED = "Прийом уже скасовано";
 export const MEAL_STALE = "Застаріло — надішли фото ще раз";
@@ -1055,6 +1057,7 @@ export const CHAT_LIMIT = "Денний ліміт ШІ вичерпано. Сп
 export const CHAT_TIMEOUT = "Не встиг відповісти. Спробуй ще раз.";
 export const CHAT_BUSY = "Сервіс ШІ зайнятий, спробуй за хвилину.";
 export const CHAT_UNAVAILABLE = "ШІ тимчасово недоступний.";
+export const CHAT_FUNDS = "ШІ-тренер зараз недоступний, повторювати не треба. Тренування, таймер і вага працюють як завжди.";
 export const CHAT_INVALID = "Не вдалося отримати відповідь. Спробуй ще раз.";
 export const CHAT_REFUSAL = "На це я відповісти не можу.";
 export const CHAT_CUT = "(відповідь обірвано)";

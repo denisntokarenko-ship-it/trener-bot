@@ -1,0 +1,51 @@
+# Мутанти K1 «чесне повідомлення, коли кошти на ШІ вичерпано».
+test = "npx vitest run --reporter=dot test/food-photo.test.ts test/ai-chat.test.ts"
+timeout = 180
+
+[[mutant]]
+id = "K1"
+file = "src/ai/food-prompt.ts"
+old = '''e.status === 402 ||'''
+new = '''false ||'''
+why = "402 не впізнано"
+match = "402"
+
+[[mutant]]
+id = "K2"
+file = "src/ai/food-prompt.ts"
+old = '''(e.status === 400 || e.status === 429)'''
+new = '''e.status === 400'''
+why = "стеля тарифу — «спробуй ще раз»"
+match = "429"
+
+[[mutant]]
+id = "K3"
+file = "src/ai/food-prompt.ts"
+old = '''(?:specified|workspace|your) API usage limits'''
+new = '''NEVER'''
+why = "ліміт Console не впізнано"
+match = "ліміт"
+
+[[mutant]]
+id = "K4"
+file = "src/ai/food-prompt.ts"
+old = '''${JSON.stringify(e.error ?? null)}'''
+new = ''''''
+why = "код помилки в details не читається"
+match = "429"
+
+[[mutant]]
+id = "K5"
+file = "src/ai/food-prompt.ts"
+old = '''&& FUNDS.test('''
+new = '''|| FUNDS.test('''
+why = "звичайні 400 і 429 стали «скінчились кошти»"
+match = "HTTP"
+
+[[mutant]]
+id = "K6"
+file = "src/bot/chat-flow.ts"
+old = '''funds: CHAT_FUNDS'''
+new = '''funds: CHAT_BUSY'''
+why = "чат каже «спробуй пізніше»"
+match = "скінчились кошти"

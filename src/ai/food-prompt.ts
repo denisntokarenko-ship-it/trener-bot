@@ -79,17 +79,26 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
-export type AiFailure = "busy" | "unavailable" | "invalid";
+export type AiFailure = "busy" | "unavailable" | "invalid" | "funds";
 
 /**
- * Помилка виклику після відправки: 401/403/404 — недоступне (ключ, модель), 429/5xx/overloaded — зайнято, інший 4xx — як INVALID.
+ * Скінчились кошти або досягнуто ліміт витрат: повтор не допоможе. За довідкою API (errors, rate-limits; 2026-12-24): 402 `billing_error`;
+ * 400 «You have reached your specified API usage limits» — ліміт, виставлений у Console; 429 з `enforced_spend_limit_reached` — стеля тарифу.
+ * «credit balance is too low» (400) у довідці немає — відомий текст відповіді при нульовому балансі, лишено про запас.
+ */
+const FUNDS = /credit balance is too low|(?:specified|workspace|your) API usage limits|enforced_spend_limit_reached/i;
+const isFunds = (e: InstanceType<typeof Anthropic.APIError>): boolean =>
+  e.status === 402 || ((e.status === 400 || e.status === 429) && FUNDS.test(`${e.message} ${JSON.stringify(e.error ?? null)}`));
+
+/**
+ * Помилка виклику після відправки: скінчились кошти чи ліміт витрат — `funds`; 401/403/404 — недоступне (ключ, модель), 429/5xx/overloaded — зайнято, інший 4xx — як INVALID.
  * `refund` — HTTP-помилка з кодом (такий запит не оплачується), обрив без коду — оцінка лишається. Не помилка API — null.
  */
 export function classifyAiError(e: unknown): { kind: AiFailure; refund: boolean; status: number | null } | null {
   if (e instanceof Anthropic.APIConnectionError) return { kind: "busy", refund: false, status: null };
   if (e instanceof Anthropic.APIError && typeof e.status === "number") {
     const s = e.status;
-    const kind: AiFailure = s === 401 || s === 403 || s === 404 ? "unavailable" : s === 429 || s >= 500 ? "busy" : "invalid";
+    const kind: AiFailure = isFunds(e) ? "funds" : s === 401 || s === 403 || s === 404 ? "unavailable" : s === 429 || s >= 500 ? "busy" : "invalid";
     return { kind, refund: true, status: s };
   }
   return null;

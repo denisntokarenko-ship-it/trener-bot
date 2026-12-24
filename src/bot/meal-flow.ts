@@ -38,6 +38,7 @@ import {
   MEAL_PHOTO_AS_FILE,
   MEAL_STALE,
   MEAL_TIMEOUT,
+  MEAL_FUNDS,
   MEAL_UNAVAILABLE,
   MEAL_UNREADABLE,
   SOMETHING_WRONG,
@@ -57,7 +58,7 @@ const MEAL_CB = /^m:([ygx]):(\d{1,10})$/;
 export const isMealCb = (data: string): boolean => MEAL_CB.test(data);
 export const mealCb = (action: "y" | "g" | "x", mealId: number): string => `m:${action}:${mealId}`;
 
-const FAIL_TEXT: Record<AiFailure, string> = { busy: MEAL_BUSY, unavailable: MEAL_UNAVAILABLE, invalid: MEAL_INVALID };
+const FAIL_TEXT: Record<AiFailure, string> = { busy: MEAL_BUSY, unavailable: MEAL_UNAVAILABLE, invalid: MEAL_INVALID, funds: MEAL_FUNDS };
 
 type GrammySignal = NonNullable<Parameters<Api["getFile"]>[1]>;
 
@@ -202,7 +203,7 @@ export function createMealFlow(repo: Repo, now: () => number, deps: MealDeps) {
         throw e;
       }
       if (f.refund) await release();
-      console.error(f.kind === "unavailable" ? "anthropic unavailable" : "anthropic call failed", { status: f.status, error: errorName(e) });
+      console.error(f.kind === "funds" ? "anthropic funds exhausted" : f.kind === "unavailable" ? "anthropic unavailable" : "anthropic call failed", { status: f.status, error: errorName(e) });
       return say(FAIL_TEXT[f.kind]);
     } finally {
       clearTimeout(timer);
