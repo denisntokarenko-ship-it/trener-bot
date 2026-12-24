@@ -92,6 +92,8 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 
 Одразу при мержі 7.1, за чек-листом вище: `npm run backup:prod` → `npm run db:migrate:prod` → `npm run deploy:prod`. **Порядок обов'язковий:** новий код на схемі без `exercises.pool` падає на `/trening` і «🔁 Замінити», а старий код на новій схемі працює. Тому жоден деплой `main` після мержу 7.1 не йде без застосованої `0016`. Відкат коду — `wrangler rollback` без змін у базі. Сид прода не запускати: вправи 31–56 несе сама міграція.
 
+До й після міграції, перед деплоєм: `SELECT count(*) ex, max(id) max_id, sum(id = 1) has1, (SELECT count(*) FROM exercise_substitutes) subs FROM exercises`. До — `30, 30, 1, 60`, після — `56, 56, 1, 115` і `SELECT count(*) FROM exercises WHERE pool IS NULL` = 0. Інше — стоп: `WHERE EXISTS` і `ON CONFLICT DO NOTHING` пропускають вставки мовчки. Перед міграцією запиши bookmark Time Travel; частковий стан руками не лагодь.
+
 ## Відкат через Time Travel
 
 - Time Travel тримає історію **30 днів на Paid** (7 на Free). Акаунт `d156e789…` — Paid за словами людини (2026-11-22); API підписок токеном wrangler не читається (Authentication error), тариф у Billing не звірено агентом. Bookmark — точка в часі; restore повертає БД цілком у цей стан.

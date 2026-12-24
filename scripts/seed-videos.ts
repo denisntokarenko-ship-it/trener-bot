@@ -50,7 +50,7 @@ export const VIDEOS: Record<string, string | null> = {
   "single-arm-press": "https://www.youtube.com/watch?v=KUCdzpQyyqg",
   "lying-leg-raise": "https://www.youtube.com/watch?v=fybBaPbateY",
   "cable-woodchop": "https://www.youtube.com/watch?v=vI-oFsfZi0M",
-  "toes-to-bar": null, // надійного відео з махом під контролем немає — «Борг»
+  "toes-to-bar": null, // надійного відео без маху під контролем немає — «Борг»
   "dumbbell-calf-raise": "https://www.youtube.com/watch?v=bgQltA1x7cY",
   "dumbbell-curl": "https://www.youtube.com/watch?v=1TtyZ-WK_lQ",
   "triceps-pushdown": "https://www.youtube.com/watch?v=XxvpqEyVRhs",
