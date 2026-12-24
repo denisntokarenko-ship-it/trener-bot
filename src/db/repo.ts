@@ -199,12 +199,14 @@ export interface NoveltyOffer {
   decidedAt: number | null;
 }
 /** `changed` — програма чи обмеження вже інші, картка погасла; `active` — йде тренування, картка чекає. */
-export type DecideOutcome = "applied" | "kept" | "already" | "active" | "changed" | "missing";
+export type DecideOutcome = "applied" | "kept" | "already" | "active" | "changed" | "expired" | "missing";
 
 /** Стан для карток і ±1 підходу після оцінки. */
 export interface NoveltyState extends NoveltyContext {
   programId: number;
   programCreatedAt: number;
+  /** program_days.id → назва дня, як на екранах. */
+  dayNames: Map<number, string>;
   /** Початки `done`-тренувань активної програми. */
   doneStarts: number[];
   /** Оцінки останніх `done` людини, від старших. */
@@ -604,6 +606,8 @@ const fitsUser = (exercise: string, user: string): string => {
   return `NOT EXISTS (SELECT 1 FROM exercises fe JOIN user_profiles fp ON fp.user_id = ${user} WHERE fe.id = ${exercise}
     AND ((fp.place = 'home' AND COALESCE(fe.place, 'gym') <> 'both') OR ${LIMITS.map((l) => `(${has("fp.limits", l)} AND ${has("fe.stress", l)})`).join(" OR ")}))`;
 };
+/** Людина й досі хоче новизни: «Без змін» могли натиснути, поки бот рахував. */
+const WANTS_NOVELTY = (user: string): string => `EXISTS (SELECT 1 FROM users u WHERE u.id = ${user} AND u.novelty IN ('some', 'more'))`;
 /** Умова-страж для кроків 2–3 batch: пропозиція щойно прийнята й ще не застосована. */
 /**
  * Знімок слота `?` для минулих тренувань, які його не мають: іде в тому самому batch перед `UPDATE … SET sets`, інакше
@@ -954,7 +958,7 @@ export function createRepo(db: Db) {
       const active = "(SELECT p.id FROM programs p WHERE p.user_id = ?1 AND p.active = 1)";
       const res = await d1.batch([
         ...contextStatements(d1, userId),
-        d1.prepare("SELECT id, created_at FROM programs WHERE user_id = ? AND active = 1").bind(userId),
+        d1.prepare("SELECT p.id, p.created_at, d.id AS day_id, d.code, d.title FROM programs p JOIN program_days d ON d.program_id = p.id WHERE p.user_id = ? AND p.active = 1").bind(userId),
         d1
           .prepare(
             `SELECT w.started_at FROM workouts w JOIN program_days d ON d.id = w.program_day_id
@@ -985,7 +989,7 @@ export function createRepo(db: Db) {
           .bind(userId, 2 * NOVELTY_SESSIONS + 2),
         d1.prepare(`SELECT ${OFFER_COLUMNS} FROM novelty_offers WHERE user_id = ?1 AND program_id = ${active} ORDER BY id`).bind(userId),
       ]);
-      const [program, done, recent, sets, offers] = res.slice(3) as [D1Result<{ id: number; created_at: number }>, D1Result<{ started_at: number }>, D1Result<{ effort: number | null; shortened: number }>, D1Result<StateSetRow>, D1Result<OfferRow>];
+      const [program, done, recent, sets, offers] = res.slice(3) as [D1Result<{ id: number; created_at: number; day_id: number; code: string; title: string | null }>, D1Result<{ started_at: number }>, D1Result<{ effort: number | null; shortened: number }>, D1Result<StateSetRow>, D1Result<OfferRow>];
       const own = program.results[0];
       if (!own) return null;
       const byExercise = new Map<number, { session: SlotSession & HistorySession; planSets: number }[]>();
@@ -1003,6 +1007,7 @@ export function createRepo(db: Db) {
         ...readContext(res.slice(0, 3) as ContextResults),
         programId: own.id,
         programCreatedAt: own.created_at,
+        dayNames: new Map(program.results.map((d) => [d.day_id, d.title?.trim() ? d.title : `День ${d.code}`])),
         doneStarts: done.results.map((r) => r.started_at),
         recent: recent.results.map((r) => ({ effort: r.effort, shortened: r.shortened === 1 })).reverse(),
         sessions: new Map([...byExercise].map(([id, list]) => [id, skipCut(list)])),
@@ -1012,11 +1017,11 @@ export function createRepo(db: Db) {
 
     /**
      * Змінює підходи слота активної програми `from` → `to`, спершу заморозивши минулі тренування. Є активне тренування
-     * (почалось раніше за запис) або `sets` уже інші — 0 змін, false.
+     * (почалось раніше за запис), `sets` уже інші або щойно вибрано «Без змін» — 0 змін, false.
      */
     async changeSlotSets(userId: number, slotId: number, from: number, to: number): Promise<boolean> {
       const d1 = db.$client;
-      const allowed = `${slotOwned(int(slotId), int(userId), ` AND pe.sets = ${int(from)}`)} AND ${NO_ACTIVE_WORKOUT(int(userId))}`;
+      const allowed = `${slotOwned(int(slotId), int(userId), ` AND pe.sets = ${int(from)}`)} AND ${NO_ACTIVE_WORKOUT(int(userId))} AND ${WANTS_NOVELTY(int(userId))}`;
       const res = await d1.batch([
         d1.prepare(FREEZE_SLOT(allowed)).bind(slotId),
         d1.prepare(`UPDATE program_exercises SET sets = ? WHERE id = ? AND ${allowed}`).bind(to, slotId),
@@ -1024,16 +1029,16 @@ export function createRepo(db: Db) {
       return res[1]!.meta.changes === 1;
     },
 
-    /** Записує картку; попередня відкрита гасне. `status: 'expired'` — нагоди не було, але лічильник блоку йде з нуля. null — програма вже не активна. */
+    /** Записує картку; попередня відкрита гасне. `status: 'expired'` — нагоди не було, але лічильник блоку йде з нуля, а відкрита картка лишається. null — програма вже не активна або щойно вибрано «Без змін». */
     async createNoveltyOffer(userId: number, o: { programId: number; kind: OfferKind; slotId: number | null; payload: OfferPayload; status?: "pending" | "expired" }, now: number): Promise<number | null> {
       const d1 = db.$client;
       const status = o.status ?? "pending";
       const res = await d1.batch([
-        d1.prepare("UPDATE novelty_offers SET status = 'expired', decided_at = ? WHERE user_id = ? AND status = 'pending'").bind(now, userId),
+        d1.prepare("UPDATE novelty_offers SET status = 'expired', decided_at = ?1 WHERE user_id = ?2 AND status = 'pending' AND ?3 = 'pending'").bind(now, userId, status),
         d1
           .prepare(
             `INSERT INTO novelty_offers (user_id, program_id, kind, program_exercise_id, payload_json, status, created_at, decided_at)
-             SELECT p.user_id, p.id, ?, ?, ?, ?, ?, ? FROM programs p WHERE p.id = ? AND p.user_id = ? AND p.active = 1`,
+             SELECT p.user_id, p.id, ?, ?, ?, ?, ?, ? FROM programs p WHERE p.id = ? AND p.user_id = ? AND p.active = 1 AND ${WANTS_NOVELTY("p.user_id")}`,
           )
           .bind(o.kind, o.slotId, JSON.stringify(o.payload), status, now, status === "expired" ? now : null, o.programId, userId),
       ]);
@@ -1090,7 +1095,7 @@ export function createRepo(db: Db) {
       // Причина — за свіжим станом: рішення могло пройти в іншій вкладці, а тренування — початись щойно.
       const fresh = await repo.getNoveltyOffer(userId, id);
       if (!fresh) return "missing";
-      if (fresh.status !== "pending") return fresh.status === "expired" ? "changed" : "already";
+      if (fresh.status !== "pending") return fresh.status === "expired" ? "expired" : "already";
       if (await repo.getActiveWorkout(userId)) return "active";
       await repo.expireNoveltyOffer(userId, id, now);
       return "changed";

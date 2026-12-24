@@ -77,7 +77,12 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
   /** Перша картка, що підходить; `blockEmpty` — блок скінчився, та міняти нема на що (лічильник однаково йде з нуля). */
   function chooseCard(s: NoveltyState, input: Omit<CardInput, "offered">): { card: Card | null; blockEmpty: boolean } {
     const name = (id: number): string => s.catalog.get(id)?.nameUk ?? "";
-    const names = (swaps: readonly Swap[]) => swaps.map((x) => ({ from: name(x.from), to: name(x.to) }));
+    // Та сама вправа в двох днях — два рядки з різними замінами: підписуємо, де який.
+    const names = (swaps: readonly Swap[]) =>
+      swaps.map((x) => {
+        const day = swaps.filter((y) => y.from === x.from).length > 1 ? s.program.find((d) => d.slots.some((slot) => slot.id === x.slotId)) : undefined;
+        return { from: day ? `${name(x.from)} (${s.dayNames.get(day.id) ?? ""})` : name(x.from), to: name(x.to) };
+      });
     const pairs = (swaps: readonly Swap[]): OfferPayload["a"] => swaps.map((x) => [x.slotId, x.from, x.to]);
 
     const since = Math.max(s.programCreatedAt, ...s.offers.filter((o) => o.kind === "block").map((o) => o.createdAt));
@@ -98,7 +103,7 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     }
     // Щойно вирішили — даємо попрацювати.
     if (inBlock < CARD_MIN_DONE) return { card: null, blockEmpty };
-    const card: CardInput = { ...input, offered: s.offers.flatMap((o) => (o.kind !== "block" && o.slotId !== null && o.createdAt > since ? [{ kind: o.kind, slotId: o.slotId, from: o.payload.a[0]![1] }] : [])) };
+    const card: CardInput = { ...input, offered: s.offers.flatMap((o) => (o.kind !== "block" && o.slotId !== null && o.createdAt >= since ? [{ kind: o.kind, slotId: o.slotId, from: o.payload.a[0]![1] }] : [])) };
     const accepted = s.offers.flatMap((o) => (o.kind === "harder" && o.status === "a" ? [{ slotId: o.payload.a[0]![0], from: o.payload.a[0]![1], to: o.payload.a[0]![2], decidedAt: o.decidedAt ?? o.createdAt }] : []));
     const offer: Offer | null = ladderOffer(card, accepted) ?? swapOffer(card);
     if (!offer) return { card: null, blockEmpty };
@@ -152,6 +157,8 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
       const slots = day.slots.map((s) => (s.id === change.slotId ? { ...s, sets: change.to } : s));
       input.day = { ...day, slots };
       input.program = state.program.map((d) => (d.id === day.id ? input.day : d));
+      // Опора щойно заробила підхід: міняти її в ту саму мить — суперечити собі.
+      if (change.to > change.from) input.justDone = new Set([...input.justDone].filter((id) => id !== day.slots.find((s) => s.id === change.slotId)!.exerciseId));
       notes.push(setsChangeLine(state.catalog.get(day.slots.find((s) => s.id === change.slotId)!.exerciseId)?.nameUk ?? "", change.from, change.to));
     }
     // Скорочене тренування карток не дає; за пізньої оцінки `sendCard` не викликає потік.
@@ -176,6 +183,7 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
       case "active":
         return OFFER_MSG.active; // картка чекає: після оцінки та сама кнопка діє
       case "already":
+      case "expired":
       case "changed":
         await quietEdit(() => ctx.editMessageReplyMarkup());
         return OFFER_MSG[outcome];

@@ -311,13 +311,17 @@ function window(all: Sessions, exercise: NoveltyExercise, slot: ProgressionSlot,
   return easy ? null : tail.map(({ s }) => ({ s, a: analyzeSession(s, slot)! }));
 }
 
-/** Застій опори: три переходи поспіль без росту, або вага вдруге за 8 сесій відкотилась (коло великого кроку). */
+/**
+ * Застій опори: три переходи поспіль без росту, або коло великого кроку — за 8 сесій вага вдруге відкотилась до того
+ * самого рівня (чи нижче) і зараз стоїть на ньому. Відкати, кожен вищий за попередній, і новий максимум — це ріст.
+ */
 export function stallReason(all: Sessions, exercise: NoveltyExercise, slot: ProgressionSlot): "flat" | "circle" | null {
   const four = window(all, exercise, slot, { n: 4 });
   if (four && four.every((x, i) => i === 0 || !grew(four[i - 1]!.a, x.a))) return "flat";
   const eight = window(all, exercise, slot, { n: 8, min: 3 });
-  const drops = eight?.filter((x, i) => i > 0 && x.a.weightKg < eight[i - 1]!.a.weightKg).length ?? 0;
-  return drops >= 2 ? "circle" : null;
+  const weights = eight?.map((x) => x.a.weightKg) ?? [];
+  const [before, low] = weights.filter((w, i) => i > 0 && w < weights[i - 1]!).slice(-2);
+  return low !== undefined && low <= before! && weights.at(-1) === low ? "circle" : null;
 }
 
 // --- Картки про одну вправу: важчий варіант, повернення з нього, заміна опори (§6, §7) ---
@@ -405,6 +409,9 @@ export function ladderOffer(input: CardInput, accepted: readonly AcceptedHarder[
   return null;
 }
 
+/** Снаряди, де вага росте далеко: опору на них не міняємо на гантелі, доки є рівня їй. */
+const LOADABLE = new Set(["barbell", "machine", "cable"]);
+
 /** Заміна опори після застою: один варіант того самого пулу, лише багатосуглобовий. */
 export function swapOffer(input: CardInput): Offer | null {
   if (input.level === "off") return null;
@@ -414,7 +421,8 @@ export function swapOffer(input: CardInput): Offer | null {
     const reason = stallReason(input.sessions, ex, slot);
     if (!reason) continue;
     const list = candidates(slot, [ex.pool], input, new Set()).filter((e) => e.kind === "compound");
-    const best = rankPool(list, ex.kind, seen)[0];
+    const ranked = rankPool(list, ex.kind, seen);
+    const best = (LOADABLE.has(ex.equipment) ? ranked.find((e) => LOADABLE.has(e.equipment)) : undefined) ?? ranked[0];
     if (!best) continue;
     const weightKg = analyzeSession(counted(input.sessions.byExercise.get(ex.id)).at(-1)!, slot)!.weightKg;
     return { kind: "swap", slotId: slot.id, from: ex.id, to: best.id, why: { code: "stall", kind: reason, weightKg } };

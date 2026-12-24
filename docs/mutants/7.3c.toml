@@ -61,10 +61,8 @@ match = "P7.7.6"
 id = "M33b"
 file = "src/db/repo.ts"
 test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.7.6"
-old = '''} AND ${NO_ACTIVE_WORKOUT(int(userId))}`;
-      const res'''
-new = '''}`;
-      const res'''
+old = '''} AND ${NO_ACTIVE_WORKOUT(int(userId))} AND ${WANTS'''
+new = '''} AND ${WANTS'''
 why = "підходи міняються посеред нового тренування"
 match = "P7.7.6"
 
@@ -144,3 +142,150 @@ old = '''/not modified|message to edit not found/i'''
 new = '''/not modified/i'''
 why = "кнопка на видаленому повідомленні пише збій у лог"
 match = "видалили"
+
+[[mutant]]
+id = "C1"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.6.1"
+old = '''return low !== undefined && low <= before! && weights.at(-1) === low ?'''
+new = '''return low !== undefined ?'''
+why = "замінити опору, яка щойно побила рекорд"
+match = "P7.6.1"
+
+[[mutant]]
+id = "C1b"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty.test.ts --reporter=dot -t P7.6.1"
+old = '''low <= before! && '''
+new = ''''''
+why = "відкати, кожен вищий за попередній, названо колом"
+match = "P7.6.1"
+
+[[mutant]]
+id = "C2"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t опорі"
+old = '''if (change.to > change.from) input.justDone'''
+new = '''if (change.to > 99) input.justDone'''
+why = "в одному повідомленні +1 підхід і заміна тієї самої вправи"
+match = "щойно отримала"
+
+[[mutant]]
+id = "C3"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t новий"
+old = '''"EXISTS (SELECT 1 FROM programs p WHERE p.id = novelty_offers.program_id AND p.user_id = novelty_offers.user_id AND p.active = 1)",'''
+new = ''''''
+why = "картка старого плану міняє вже неактивну програму"
+match = "новий план"
+
+[[mutant]]
+id = "C4"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t скороченого"
+old = '''const quiet = state.recent.at(-1)?.shortened !== false;'''
+new = '''const quiet = false;'''
+why = "картка після короткого тренування"
+match = "після скороченого"
+
+[[mutant]]
+id = "C5"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t скороченого"
+old = '''
+               AND NOT EXISTS (SELECT 1 FROM workout_slots sl WHERE sl.workout_id = ?4 AND sl.sets < sl.plan_sets)`,'''
+new = ''' AND ?4 > 0`,'''
+why = "пропозиція рівня після короткого тренування"
+match = "після скороченого"
+
+[[mutant]]
+id = "C6"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t підсумок"
+old = '''          await after.cancel();'''
+new = ''''''
+why = "підсумок не дійшов, а рівня вже не спитають"
+match = "підсумок не дійшов"
+
+[[mutant]]
+id = "C7"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t порожній"
+old = '''&& o.createdAt >= since ?'''
+new = '''?'''
+why = "застій, про який питали колись, більше не згадується ніколи"
+match = "порожній блок"
+
+[[mutant]]
+id = "C7b"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t черга"
+old = '''&& o.createdAt >= since ?'''
+new = '''&& o.createdAt > since ?'''
+why = "той самий застій двічі в одному блоці"
+match = "черга йде далі"
+
+[[mutant]]
+id = "C8"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t черга"
+old = '''      blockEmpty = true;
+    }'''
+new = '''      return { card: null, blockEmpty: true };
+    }'''
+why = "порожній блок з'їдає картку застою"
+match = "черга йде далі"
+
+[[mutant]]
+id = "C9"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t скорочена"
+old = '''sessions: new Map([...byExercise].map(([id, list]) => [id, skipCut(list)])),'''
+new = '''sessions: new Map([...byExercise].map(([id, list]) => [id, list.map((x) => x.session)])),'''
+why = "скорочена сесія — «застій»"
+match = "скорочена сесія"
+
+[[mutant]]
+id = "C10"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t рахував"
+old = '''AND p.active = 1 AND ${WANTS_NOVELTY("p.user_id")}`'''
+new = '''AND p.active = 1`'''
+why = "картка після «Без змін»"
+match = "поки бот рахував"
+
+[[mutant]]
+id = "C11"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t рахував"
+old = ''' AND ${WANTS_NOVELTY(int(userId))}`;'''
+new = '''`;'''
+why = "±1 після «Без змін»"
+match = "поки бот рахував"
+
+[[mutant]]
+id = "C12"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t порожній"
+old = '''AND status = 'pending' AND ?3 = 'pending'"'''
+new = '''AND status = 'pending' AND ?3 <> ''"'''
+why = "порожній блок гасить картку, нічого не показавши"
+match = "порожній блок"
+
+[[mutant]]
+id = "C13"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty.test.ts --reporter=dot -t P7.6.1"
+old = '''LOADABLE.has(ex.equipment) ?'''
+new = '''LOADABLE.has("-") ?'''
+why = "присідання зі штангою → гоблет, хоч є тренажер"
+match = "P7.6.1"
+
+[[mutant]]
+id = "C14"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t днях"
+old = '''.length > 1 ? s.program'''
+new = '''.length > 9 ? s.program'''
+why = "дві однакові вправи без підпису дня"
+match = "видно, де який день"

@@ -1016,6 +1016,7 @@ export const OFFER_MSG = {
   already: "Вже вибрано",
   active: "Спершу закінчи тренування",
   changed: "Програма вже змінилась",
+  expired: "Ця пропозиція вже неактуальна",
 } as const;
 export const OFFER_KEPT = "👌 Лишаємо як є.";
 
@@ -1034,7 +1035,7 @@ export function blockOfferText(m: { workouts: number; grown: readonly { name: st
     [
       `🔄 <b>${m.workouts} ${workoutsWord(m.workouts)} позаду</b>`,
       ...(grown.length ? [`Виросло: ${grown.join(" · ")}`] : []),
-      "Оновимо допоміжні? Базові лишаються.",
+      "Оновимо допоміжні вправи? Базові лишаються.",
       "<i>Чому: ці вправи ти робиш найдовше без змін.</i>",
       `<b>А:</b> ${swapList(m.a)}`,
       ...(m.b.length ? [`<b>Б:</b> ${swapList(m.b)}`] : []),
@@ -1049,10 +1050,10 @@ export function offerText(why: Why, from: string, to: string, bodyweight: boolea
     case "ceiling":
       return [`💪 ${a}: верхня межа вже двічі. Готовий важчий варіант - ${b}.`, ...(easier ? [`Легше почати: ${esc(easier)}`] : []), `<i>Чому: двічі поспіль ${why.sets} × ${why.repMax}.</i>`].join("\n");
     case "easier":
-      return [`↩️ ${a} поки заважка. Повернути ${b}?`, `<i>Чому: двічі не вийшло ${why.repMin} повторів.</i>`].join("\n");
+      return [`↩️ ${a} поки заважко. Повернути ${b}?`, `<i>Чому: двічі не вийшло ${why.repMin} повторів.</i>`].join("\n");
     case "stall": {
-      const reason = bodyweight ? "4 тренування без зростання повторів" : why.kind === "flat" ? `4 тренування по ${fmtKg(why.weightKg)} кг без зростання` : `вага вдруге повернулась до ${fmtKg(why.weightKg)} кг`;
-      return [`🔁 ${a} давно на ${bodyweight ? "тих самих повторах" : "одній вазі"}. Можна змінити на ${b}.`, `<i>Чому: ${reason}.</i>`].join("\n");
+      const reason = bodyweight ? "4 тренування без зростання повторів" : why.kind === "flat" ? `4 тренування без зростання, зараз ${fmtKg(why.weightKg)} кг` : `вага вдруге повернулась до ${fmtKg(why.weightKg)} кг`;
+      return [`🔁 ${a} - давно без зростання. Можна змінити на ${b}.`, `<i>Чому: ${reason}.</i>`].join("\n");
     }
     default:
       return `🔁 ${a} → ${b}`;
