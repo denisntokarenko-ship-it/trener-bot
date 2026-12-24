@@ -124,6 +124,17 @@ export interface HistorySession {
   sets: HistorySet[];
 }
 
+/** Скільки останніх тренувань людини переглядає правило перерви. */
+const RETURN_LOOKBACK = 60;
+
+/** Історія вправи й ритм тренувань людини — вхід призначення ваги. */
+export interface PrescriptionHistory {
+  sessions: HistorySession[];
+  starts: number[];
+  activeStartedAt: number | null;
+  tz: string | null;
+}
+
 /** Підхід тренування як його бачить потік: слот, фактична вправа, факт і знімок призначення. */
 export interface WorkoutSetRow {
   programExerciseId: number;
@@ -791,7 +802,15 @@ export function createRepo(db: Db) {
      * пропущена не зараховується), тож пропуски не витісняють зараховані сесії з вікна n (рев'ю Фази 1, В1).
      */
     async getExerciseHistory(userId: number, exerciseId: number, n: number): Promise<HistorySession[]> {
-      if (n <= 0) return [];
+      return (await this.getPrescriptionHistory(userId, exerciseId, n)).sessions;
+    },
+
+    /**
+     * `getExerciseHistory` + усе, що треба для правила перерви (return-after-break.md), одним запитом: початки останніх
+     * RETURN_LOOKBACK тренувань людини з ≥ 1 непропущеним підходом (будь-якої вправи, за зростанням), початок активного тренування й пояс.
+     */
+    async getPrescriptionHistory(userId: number, exerciseId: number, n: number): Promise<PrescriptionHistory> {
+      if (n <= 0) return { sessions: [], starts: [], activeStartedAt: null, tz: null };
       const rows = await db.all<{
         workout_id: number;
         status: "done" | "abandoned";
@@ -802,9 +821,19 @@ export function createRepo(db: Db) {
         weight_kg: number | null;
         reps: number | null;
         skipped: number;
+        starts: string;
+        active_started_at: number | null;
+        tz: string | null;
       }>(sql`
         SELECT w.id AS workout_id, w.status, w.started_at, w.effort, pe.sets AS planned_sets,
-               s.set_no, s.weight_kg, s.reps, s.skipped
+               s.set_no, s.weight_kg, s.reps, s.skipped,
+               (SELECT json_group_array(t) FROM (
+                 SELECT w3.started_at AS t FROM workouts w3
+                 WHERE w3.user_id = ${userId} AND w3.status IN ('done', 'abandoned')
+                   AND EXISTS (SELECT 1 FROM workout_sets s3 WHERE s3.workout_id = w3.id AND s3.skipped = 0)
+                 ORDER BY w3.started_at DESC LIMIT ${RETURN_LOOKBACK})) AS starts,
+               (SELECT MAX(w4.started_at) FROM workouts w4 WHERE w4.user_id = ${userId} AND w4.status = 'active') AS active_started_at,
+               (SELECT u.tz FROM users u WHERE u.id = ${userId}) AS tz
         FROM workout_sets s
         JOIN workouts w ON w.id = s.workout_id
         JOIN program_exercises pe ON pe.id = s.program_exercise_id
@@ -824,7 +853,13 @@ export function createRepo(db: Db) {
         }
         last.sets.push({ setNo: r.set_no, weightKg: r.weight_kg, reps: r.reps, skipped: r.skipped === 1 });
       }
-      return sessions;
+      const meta = rows[0];
+      return {
+        sessions,
+        starts: meta ? (JSON.parse(meta.starts) as number[]).sort((a, b) => a - b) : [],
+        activeStartedAt: meta?.active_started_at ?? null,
+        tz: meta?.tz ?? null,
+      };
     },
 
     /**
