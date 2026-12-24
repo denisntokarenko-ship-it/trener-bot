@@ -364,7 +364,7 @@ why = "оновлення блоку не доходить до останніх
 match = "P7.5.2"
 
 [[mutant]]
-id = "M87"
+id = "M78"
 file = "src/domain/novelty.ts"
 old = '''ofDay.has(s.slotId) && s.rows.length > 0)).at(-1);'''
 new = '''ofDay.has(s.slotId))).at(-1);'''
