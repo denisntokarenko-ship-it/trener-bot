@@ -38,17 +38,17 @@ match = "екран заміни"
 
 [[mutant]]
 id = "M5"
-file = "src/bot/why-flow.ts"
-old = '''show_alert: true'''
-new = '''show_alert: false'''
-why = "спливне вікно вимкнено"
+file = "src/bot/guide-view.ts"
+old = '''esc(short)]'''
+new = '''""]'''
+why = "короткого тексту зверху немає (до G тут було спливне вікно: show_alert)"
 match = "P5.3.5 h:2"
 
 [[mutant]]
 id = "M6"
 file = "src/bot/why-flow.ts"
-old = '''text = exercise ? whyFor(exercise.slug) : null;'''
-new = '''text = exercise ? whyFor(exercise.slug) : null;
+old = '''if (!exercise || !short || !guide) return;'''
+new = '''if (!exercise || !short || !guide) return;
         await ctx.editMessageReplyMarkup();'''
 why = "h редагує екран (знімає клавіатуру)"
 match = "P5.3.5 h:2"
@@ -56,8 +56,8 @@ match = "P5.3.5 h:2"
 [[mutant]]
 id = "M7"
 file = "src/bot/why-flow.ts"
-old = '''const exercise = await repo.getExercise(id);'''
-new = '''const exercise = (await repo.getActiveWorkout(ctx.from!.id)) ? await repo.getExercise(id) : null;'''
+old = '''const exercise = await repo.getExercise(Number(data.slice(2)));'''
+new = '''const exercise = (await repo.getActiveWorkout(ctx.from!.id)) ? await repo.getExercise(Number(data.slice(2))) : null;'''
 why = "h вимагає active-тренування"
 match = "P5.3.7 тренування done"
 

@@ -1,0 +1,412 @@
+test = "npx vitest run test/exercise-guide.test.ts --reporter=dot"
+timeout = 120
+
+# Мутанти розбору «Чому ця вправа?» (docs/spec/exercise-guide.md, розділ 6). G32–G35 і G37 — мутанти рев'юера, що вижили на 26965c9.
+
+[[mutant]]
+id = "G1"
+file = "src/domain/exercise-guide.ts"
+old = '''  "leg-curl": {
+    muscles'''
+new = '''  "leg-curls": {
+    muscles'''
+why = "немає розбору для вправи каталогу"
+match = "розбір є рівно для кожної"
+
+[[mutant]]
+id = "G2"
+file = "src/domain/exercise-guide.ts"
+old = '''easier: "Зігни лікті до 90°: важіль коротший, вага здається меншою."'''
+new = '''easier: ""'''
+why = "порожнє поле"
+match = "dumbbell-lateral-raise: усі поля"
+
+[[mutant]]
+id = "G3"
+file = "src/domain/exercise-guide.ts"
+old = '''    g.easier, g.harder, g.caution,
+'''
+new = '''    g.easier, g.caution,
+'''
+why = "перевірки не бачать поля harder"
+match = "guideTexts не губить"
+
+[[mutant]]
+id = "G4"
+file = "src/domain/exercise-guide.ts"
+old = '''"leg-curl": "Згинання ніг у тренажері"'''
+new = '''"leg-curl": "Згинання ніг лежачи"'''
+why = "назва порівняння розійшлася з каталогом"
+match = "назви GUIDE_NAMES"
+
+[[mutant]]
+id = "G5"
+file = "src/domain/exercise-guide.ts"
+old = '''{ slug: "pull-up", diff: "Рух той самий'''
+new = '''{ slug: "chin-up", diff: "Рух той самий'''
+why = "названо вправу, якої немає"
+match = "lat-pulldown: названі вправи існують"
+
+[[mutant]]
+id = "G6"
+file = "src/domain/exercise-guide.ts"
+old = '''Опускай плитку 4 секунди або затримуй руківʼя біля грудей на 2.'''
+new = '''Опускай плитку 4 секунди. Зупиняй гриф на грудях на секунду в кожному повторі.'''
+why = "речення з іншої вправи"
+match = "жодне речення не повторюється"
+
+[[mutant]]
+id = "G7"
+file = "src/domain/exercise-guide.ts"
+old = '''Печіння збоку плеча.'''
+new = '''Печіння збоку плеч'а.'''
+why = "чужий апостроф"
+match = "немає російських літер"
+
+[[mutant]]
+id = "G8"
+file = "src/domain/guide-role.ts"
+old = '''const today = days.find((d) => d.code === x.activeDayCode);'''
+new = '''const today = days.find((d) => d.code === "");'''
+why = "день активного тренування ігнорується"
+match = "день активного тренування важливіший"
+
+[[mutant]]
+id = "G9"
+file = "src/domain/guide-role.ts"
+old = '''вправа ${i + 1} з'''
+new = '''вправа ${i} з'''
+why = "номер вправи з нуля"
+match = "місце в дні, підходи"
+
+[[mutant]]
+id = "G10"
+file = "src/domain/guide-role.ts"
+old = '''if (i === 0) parts.push'''
+new = '''if (i < 0) parts.push'''
+why = "перша вправа дня не названа першою"
+match = "перша в дні"
+
+[[mutant]]
+id = "G11"
+file = "src/domain/guide-role.ts"
+old = '''group && same === 1'''
+new = '''group && same >= 1'''
+why = "«єдина» за двох вправ на групу"
+match = "перша в дні"
+
+[[mutant]]
+id = "G12"
+file = "src/domain/guide-role.ts"
+old = '''if (slot.kind === "compound") {'''
+new = '''if (slot.kind) {'''
+why = "допоміжну названо великою"
+match = "перша в дні"
+
+[[mutant]]
+id = "G13"
+file = "src/domain/guide-role.ts"
+old = '''repsTail(x.units ?? NO_UNITS)'''
+new = '''repsTail(NO_UNITS)'''
+why = "одиниці сторони загублено"
+match = "одностороння"
+
+[[mutant]]
+id = "G14"
+file = "src/domain/guide-role.ts"
+old = '''GOAL_ROLE[x.goal][kind]'''
+new = '''GOAL_ROLE[x.goal].compound'''
+why = "пояснення цілі не залежить від виду вправи"
+match = "ціль: своє пояснення"
+
+[[mutant]]
+id = "G15"
+file = "src/domain/guide-role.ts"
+old = '''} else if (x.swap) {'''
+new = '''} else if (x.swap && x.goal) {'''
+why = "заміну без цілі не названо"
+match = "порядок: вправа активного дня"
+
+[[mutant]]
+id = "G16"
+file = "src/domain/guide-role.ts"
+old = '''[...s].length <= ROLE_NAME_MAX ? s :'''
+new = '''[...s].length <= 4000 ? s :'''
+why = "назва дня без межі"
+match = "межа назви діє"
+
+[[mutant]]
+id = "G17"
+file = "src/bot/guide-view.ts"
+old = '''    fold([L.caution, esc(g.caution), GUIDE_STOP]),'''
+new = '''    fold([L.caution, esc(g.caution), GUIDE_STOP]),
+    fold([L.benefits, esc(g.benefits.repeat(4))]),'''
+why = "екран довший за межу"
+match = "з найдовшим рядком людини"
+
+[[mutant]]
+id = "G18"
+file = "src/bot/guide-view.ts"
+old = '''      `${L.harder} ${esc(g.harder)}`,
+'''
+new = ''''''
+why = "поле harder не показано"
+match = "зверху коротка відповідь"
+
+[[mutant]]
+id = "G19"
+file = "src/bot/guide-view.ts"
+old = '''<blockquote expandable>${'''
+new = '''<blockquote>${'''
+why = "цитати не згорнуті: екран на кілька прокруток"
+match = "зверху коротка відповідь"
+
+[[mutant]]
+id = "G20"
+file = "src/bot/guide-view.ts"
+old = '''${L.move} ${esc(g.how.move)}'''
+new = '''${L.move} ${g.how.move}'''
+why = "рядок без екранування"
+match = "усі рядки екрановано"
+
+[[mutant]]
+id = "G21"
+file = "test/helpers.ts"
+old = '''stack.includes("blockquote")'''
+new = '''stack.includes("quote")'''
+why = "перевірка HTML не бачить вкладеної цитати"
+match = "позитивний контроль"
+
+[[mutant]]
+id = "G22"
+file = "src/bot/texts.ts"
+old = '''  if (m.showCues) lines.push('''
+new = '''  lines.push("❓ Є розбір вправи");
+  if (m.showCues) lines.push('''
+why = "екран вправи став довшим"
+match = "екран вправи не змінився"
+
+[[mutant]]
+id = "G23"
+file = "src/bot/why-flow.ts"
+old = '''        await ctx.reply(guideText('''
+new = '''        await ctx.editMessageReplyMarkup();
+        await ctx.reply(guideText('''
+why = "розбір чіпає екран вправи"
+match = "одне нове повідомлення"
+
+[[mutant]]
+id = "G24"
+file = "src/bot/why-flow.ts"
+old = '''        answer = undefined; //'''
+new = '''        answer = { text: short }; //'''
+why = "поверх розбору ще й тост"
+match = "одне нове повідомлення"
+
+[[mutant]]
+id = "G25"
+file = "src/domain/exercise-guide.ts"
+old = '''export const guideFor = (slug: string): ExerciseGuide | null => (Object.hasOwn(GUIDES, slug)'''
+new = '''export const guideFor = (slug: string): ExerciseGuide | null => (slug !== "dips" && Object.hasOwn(GUIDES, slug)'''
+why = "одна вправа не відкривається"
+match = "кожна вправа каталогу"
+
+[[mutant]]
+id = "G26"
+file = "src/bot/why-flow.ts"
+old = '''if (!pos || pos.rows.length > 0) return null;'''
+new = '''return null;'''
+why = "можлива заміна не шукається"
+match = "h:7 у дні A до першого підходу"
+
+[[mutant]]
+id = "G27"
+file = "src/bot/why-flow.ts"
+old = '''repo.getProfile(userId)'''
+new = '''repo.getProfile(111)'''
+why = "чужа ціль у рядку «Для тебе»"
+match = "чужа програма й ціль"
+
+[[mutant]]
+id = "G28"
+file = "src/bot/why-flow.ts"
+old = '''      return null;
+    }
+  }'''
+new = '''      throw err;
+    }
+  }'''
+why = "збій плану забирає весь розбір"
+match = "збій читання плану"
+
+[[mutant]]
+id = "G29"
+file = "src/bot/why-flow.ts"
+old = '''await ctx.deleteMessage();'''
+new = '''await ctx.editMessageReplyMarkup();'''
+why = "«Назад» не прибирає розбір"
+match = "видаляє розбір"
+
+[[mutant]]
+id = "G30"
+file = "src/bot/why-flow.ts"
+old = '''if (!(e instanceof GrammyError)) throw e;'''
+new = '''throw e;'''
+why = "повторне «Назад» падає"
+match = "повідомлення вже немає"
+
+[[mutant]]
+id = "G31"
+file = "src/bot/why-flow.ts"
+old = '''d === GUIDE_CLOSE_CB || '''
+new = ''''''
+why = "«Назад» пішло в потік тренування"
+match = "видаляє розбір"
+
+[[mutant]]
+id = "G32"
+file = "src/bot/guide-view.ts"
+old = '''`${L.easier} ${esc(g.easier)}`,
+      `${L.harder} ${esc(g.harder)}`'''
+new = '''`${L.harder} ${esc(g.easier)}`,
+      `${L.easier} ${esc(g.harder)}`'''
+why = "рев'ю: підписи «Легше» й «Важче» поміняно місцями"
+match = "еталон: повний рендер"
+
+[[mutant]]
+id = "G33"
+file = "src/bot/why-flow.ts"
+old = '''activeDayCode: today?.code ?? null'''
+new = '''activeDayCode: null'''
+why = "рев'ю: активний день не доходить до рядка"
+match = "коли присідання вже почато"
+
+[[mutant]]
+id = "G34"
+file = "src/bot/why-flow.ts"
+old = '''units: unitsOf(e)'''
+new = '''units: undefined'''
+why = "рев'ю: одиниці сторони не доходять до рядка"
+match = "одиниці й вага тіла"
+
+[[mutant]]
+id = "G35"
+file = "src/bot/why-flow.ts"
+old = '''if (!(err instanceof GrammyError)) throw err;'''
+new = '''if (!(err instanceof GrammyError)) return;'''
+why = "рев'ю: не-Telegram помилку видалення проковтнуто"
+match = "не-Telegram помилку не проковтнуто"
+
+[[mutant]]
+id = "G36"
+file = "src/bot/why-flow.ts"
+old = '''if (!(e instanceof GrammyError)) throw e;'''
+new = ''''''
+why = "не-Telegram помилку зняття кнопки проковтнуто"
+match = "не-Telegram помилку не проковтнуто"
+
+[[mutant]]
+id = "G37"
+file = "src/bot/guide-view.ts"
+old = '''      esc(g.pick),
+'''
+new = '''      esc(g.benefits),
+'''
+why = "рев'ю: користь під заголовком «Чому саме вона»"
+match = "еталон: повний рендер"
+
+[[mutant]]
+id = "G38"
+file = "src/bot/guide-view.ts"
+old = '''esc(g.caution), GUIDE_STOP'''
+new = '''GUIDE_STOP, esc(g.caution)'''
+why = "спільне правило витісняє застереження зі згорнутих рядків"
+match = "застереження саме цієї вправи"
+
+[[mutant]]
+id = "G39"
+file = "src/bot/why-flow.ts"
+old = '''if (made >= 0) return facts(made, true);'''
+new = ''''''
+why = "зроблену заміну не названо"
+match = "після зробленої заміни"
+
+[[mutant]]
+id = "G40"
+file = "src/bot/why-flow.ts"
+old = '''facts(made, true)'''
+new = '''facts(made, false)'''
+why = "після зробленої заміни «може замінити»"
+match = "після зробленої заміни"
+
+[[mutant]]
+id = "G41"
+file = "src/bot/why-flow.ts"
+old = '''if (!pos || pos.rows.length > 0) return null;'''
+new = '''if (!pos) return null;'''
+why = "заміну обіцяно після першого підходу"
+match = "коли присідання вже почато"
+
+[[mutant]]
+id = "G42"
+file = "src/bot/why-flow.ts"
+old = '''const pos = position(today, sets);'''
+new = '''const pos = position(today, []);'''
+why = "перший підхожий слот замість поточного"
+match = "слот — той, на якому людина"
+
+[[mutant]]
+id = "G43"
+file = "src/domain/guide-role.ts"
+old = '''?? (x.swap ? undefined : days[0])'''
+new = '''?? days[0]'''
+why = "інший день важливіший за заміну в сьогоднішньому"
+match = "порядок: вправа активного дня"
+
+[[mutant]]
+id = "G44"
+file = "src/domain/guide-role.ts"
+old = '''x.activeDayCode !== null && !today ? "в іншому дні плану: " : ""'''
+new = '''""'''
+why = "інший день не названо іншим"
+match = "порядок: вправа активного дня"
+
+[[mutant]]
+id = "G45"
+file = "src/domain/guide-role.ts"
+old = '''other ? "того" : "цього"'''
+new = '''other ? "цього" : "цього"'''
+why = "«цього дня» про інший день"
+match = "порядок: вправа активного дня"
+
+[[mutant]]
+id = "G46"
+file = "src/domain/guide-role.ts"
+old = ''' && x.bodyweight ? STRENGTH'''
+new = ''' && !x.bodyweight ? STRENGTH'''
+why = "«сила» з вагою тіла обіцяє робочу вагу"
+match = "сила для вправи з вагою тіла"
+
+[[mutant]]
+id = "G47"
+file = "src/bot/why-flow.ts"
+old = '''bodyweight: e.equipment === "bodyweight"'''
+new = '''bodyweight: false'''
+why = "вага тіла не доходить до рядка"
+match = "одиниці й вага тіла"
+
+[[mutant]]
+id = "G48"
+file = "src/bot/why-flow.ts"
+old = '''        answer = undefined; //'''
+new = '''        //'''
+why = "збій відправки названо «Кнопка застаріла»"
+match = "збій відправки розбору"
+
+[[mutant]]
+id = "G49"
+file = "src/bot/why-flow.ts"
+old = '''repo.getSubstitutes(userId, pos'''
+new = '''repo.getSubstitutes(0, pos'''
+why = "обмеження людини не враховано: рядок радить вправу, яку бот не дасть обрати"
+match = "не підходить обмеженням"

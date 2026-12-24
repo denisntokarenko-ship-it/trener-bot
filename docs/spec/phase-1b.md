@@ -110,7 +110,7 @@ N за `session_min`: 30 → 4, 45 → 5, 60 → 6, 90 → 7 (день коро�
 |---|---|---|---|---|---|---|---|---|---|
 | 19 | push-up | Віджимання від підлоги | bodyweight/0 | chest | hpush | acc | both | 1 | wrist,shoulder |
 | 20 | dumbbell-lunge | Випади з гантелями | dumbbell/2 | legs | squat | acc | both | 1 | knee |
-| 21 | glute-bridge | Ягодичний місток | bodyweight/0 | legs | hinge | acc | both | 1 | |
+| 21 | glute-bridge | Сідничний місток | bodyweight/0 | legs | hinge | acc | both | 1 | |
 | 22 | dumbbell-overhead-press | Жим гантелей стоячи | dumbbell/2 | shoulders | vpush | comp | both | 1 | shoulder |
 | 23 | dumbbell-lateral-raise | Розведення гантелей убік | dumbbell/2 | shoulders | delt | acc | both | 1 | shoulder |
 | 24 | incline-dumbbell-press | Жим гантелей на похилій | dumbbell/2 | chest | hpush | comp | gym | 2 | shoulder |
