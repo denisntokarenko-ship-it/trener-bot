@@ -50,8 +50,8 @@ afterEach(() => {
 });
 
 describe("P7.3 згода", () => {
-  it("P7.3.7 у репозиторії новизну вимкнено: вмикає лише 7.4", () => {
-    expect(NOVELTY_ENABLED).toBe(false);
+  it("P7.3.7 новизну ввімкнено з 7.4; false — відкат видимого, решта тестів P7.3.7 тримає його дію", () => {
+    expect(NOVELTY_ENABLED).toBe(true);
   });
 
   it.each([null, "off"] as const)("P7.3.1 рівень %s: 13 тренувань — програма та сама, жодної свіжої", async (level) => {
@@ -125,7 +125,7 @@ describe("P7.3 згода", () => {
   }, 30_000);
 
   it("P7.3.7 вимкнено і збережений some — усе як до 7.3b, старі кнопки «неактуально», 0 записів", async () => {
-    bot.noveltyEnabled = undefined; // як на проді: дефолт із config.ts
+    bot.noveltyEnabled = false;
     const before = await bot.play();
     expect(await bot.play(undefined, () => repo.setNovelty(OWNER, "some", T0))).toEqual(before);
     expect(await freshRows()).toEqual([]);
@@ -142,7 +142,7 @@ describe("P7.3 згода", () => {
   }, 30_000);
 
   it("P7.3.7 вимкнено: після 7 готових тренувань картки рівня немає й заявки не взято", async () => {
-    bot.noveltyEnabled = undefined;
+    bot.noveltyEnabled = false;
     for (let i = 0; i < 7; i++) await doneWorkout();
     expect(offers()).toEqual([]);
     expect(await user()).toEqual({ novelty: null, novelty_offered_at: null });

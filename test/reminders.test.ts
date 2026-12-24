@@ -122,10 +122,10 @@ describe("P2.3.1 нагадування про тренування", () => {
     }
     await env.DB.prepare("UPDATE workouts SET status = 'abandoned', effort = NULL").run();
     const line = () => tg.texts().at(-1)!.split("\n").find((l) => l.includes("Тяга верхнього блока"))!;
-    await tick(MON_0800);
+    await runReminders(repo, env.TELEGRAM_BOT_TOKEN, MON_0800, { fetch: tg.fetch, noveltyEnabled: false });
     expect(line()).toContain("65 кг × 6");
     await env.DB.prepare("DELETE FROM reminders_sent").run();
-    await runReminders(repo, env.TELEGRAM_BOT_TOKEN, MON_0800, { fetch: tg.fetch, noveltyEnabled: true });
+    await tick(MON_0800); // крон сам прапорця не передає: діє той, що в config.ts
     expect(line()).toContain("60 кг × 10");
   });
 

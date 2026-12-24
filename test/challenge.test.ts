@@ -214,7 +214,7 @@ describe("P7.8 виклик дня", () => {
   it("P7.3.7 вимкнено, а рівень some — виклику немає, стара кнопка «неактуально»", async () => {
     await series(0, 3);
     const data = bot.dataOf("10");
-    bot.noveltyEnabled = undefined;
+    bot.noveltyEnabled = false;
     await bot.tap(data);
     expect(bot.answer()).toBe("Це вже неактуально");
     await series(3, 6);
