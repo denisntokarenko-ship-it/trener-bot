@@ -32,6 +32,8 @@ export interface ScreenModel {
   weightKg: number;
   reps: number;
   calibration: boolean;
+  /** Повна вага й повтори, коли призначення легше через перерву. */
+  easedFrom: { weightKg: number; targetReps: number } | null;
   done: ScreenSet[];
   canSwap: boolean;
   showCues: boolean;

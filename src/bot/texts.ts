@@ -183,6 +183,7 @@ export interface ScreenTextModel {
   weightKg: number;
   reps: number;
   calibration: boolean;
+  easedFrom: { weightKg: number; targetReps: number } | null;
   done: ReadonlyArray<{ setNo: number; weightKg: number | null; reps: number | null; skipped: boolean }>;
   showCues: boolean;
 }
@@ -197,6 +198,12 @@ export function videoSourceLine(v: VideoSource): string {
   return `🎥 Відео: ${esc(v.channel)}${who} (${VIDEO_LANG_LABELS[v.lang]})`;
 }
 
+/** Заняття після перерви, легше за рівень до неї: чому й до чого повертаємось. */
+export function returnLine(full: { weightKg: number; targetReps: number }, bodyweight: boolean, u: ExerciseUnits): string {
+  const goal = bodyweight ? `${full.targetReps} повт.${repsTail(u)}` : `${fmtKg(full.weightKg)} ${kgUnit(u)} × ${full.targetReps}${repsTail(u)}`;
+  return `Після перерви йдемо легше, поступово повертаємось до ${goal}`;
+}
+
 export function screenText(m: ScreenTextModel): string {
   const u = unitsOf(m.exercise);
   const load = isBodyweight(m.exercise) ? "власна вага" : `${fmtKg(m.weightKg)} ${kgUnit(u)}`;
@@ -208,6 +215,7 @@ export function screenText(m: ScreenTextModel): string {
   if (m.calibration && m.setNo === 1 && !isBodyweight(m.exercise)) {
     lines.push("<i>Калібрування: підбери робочу вагу кнопкою ⚖️</i>");
   }
+  if (m.easedFrom && m.setNo === 1) lines.push(`<i>${returnLine(m.easedFrom, isBodyweight(m.exercise), u)}</i>`);
   for (const s of m.done) {
     lines.push(s.skipped ? `⏭ ${s.setNo}: пропущено` : `✅ ${s.setNo}: ${fmtKg(s.weightKg ?? 0)} × ${s.reps}`);
   }

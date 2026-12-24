@@ -164,7 +164,7 @@ describe("читальні інструменти (P4.1.1)", () => {
     await seedWorkout(A, dayA, NOW - 3 * 86_400_000, 60);
     const slot = dayA.slots[0]!;
     const r = json(await call("get_exercise_history", { exercise_id: slot.exercise.id })) as { sessions: { sets: { w: number; r: number }[] }[]; slot: { program_exercise_id: number }; next_prescription: { weight_kg: number; reps: number; reason: string } };
-    const engine = await prescribeSlot(repo, A, slot.exercise, slot);
+    const engine = await prescribeSlot(repo, A, slot.exercise, slot, NOW);
     expect(r.slot.program_exercise_id).toBe(slot.id);
     expect(r.next_prescription).toEqual({ weight_kg: engine.weightKg, reps: engine.targetReps, reason: engine.reason });
     expect(r.sessions).toHaveLength(1);
