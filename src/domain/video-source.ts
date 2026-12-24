@@ -23,7 +23,7 @@ export const VIDEO_SOURCES: Readonly<Record<string, VideoSource>> = {
   "barbell-bench-press": { url: yt("GdFoVkuZZ24"), channel: "El Paso Manual Physical Therapy", lang: "en", physio: true, team: true },
   "lat-pulldown": { url: yt("RTNmVfnRitA"), channel: "Physical Therapy First", lang: "en", physio: true, team: true },
   "seated-dumbbell-press": { url: yt("tT-g-0cHIbo"), channel: "Physical Therapy First", lang: "en", physio: true, team: true },
-  "cable-crunch": { url: yt("E_FenCXyRXE"), channel: "Moose The Physio", lang: "en", physio: true },
+  "cable-crunch": { url: yt("ZW3LZj-HkTk"), channel: "Trident Physical Therapy", lang: "en", physio: true, team: true },
   "barbell-romanian-deadlift": { url: yt("5bJEigM5iVg"), channel: "Squat University", lang: "en", physio: true },
   "leg-press": { url: yt("4eTMx8Epkks"), channel: "Dr. Dave Candy", lang: "en", physio: true },
   "seated-cable-row": { url: yt("432xTSQpaG0"), channel: "BeFit Training Physio", lang: "en", physio: true, team: true },
