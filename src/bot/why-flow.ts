@@ -1,7 +1,7 @@
 // «Чому ця вправа?» (docs/spec/phase-5-why.md; розбір — docs/spec/exercise-guide.md): довідка окремим повідомленням під екраном вправи.
 // Екран вправи не редагується, у БД нічого не пишеться, стан тренування не перевіряється; «↩️ Назад» прибирає довідку.
 import { GrammyError, type Context } from "grammy";
-import type { Exercise, ProgramDay, Repo, WorkoutSetRow } from "../db/repo";
+import type { Exercise, ProgramDay, Repo, WorkoutDay, WorkoutSetRow } from "../db/repo";
 import { guideFor } from "../domain/exercise-guide";
 import { whyFor } from "../domain/exercise-why";
 import { roleLine, type RoleDay, type RoleSwap } from "../domain/guide-role";
@@ -30,20 +30,22 @@ const toRoleDay = (d: ProgramDay): RoleDay => ({
 
 export function createWhyFlow(repo: Repo) {
   /**
-   * Заміна в сьогоднішньому дні: спершу вже зроблена (записані підходи іншої вправи слота), далі — можлива на слоті,
-   * де людина зараз. Обмеження й місце людини враховує getSubstitutes. Після першого підходу слот закріплено, тож «може замінити» вже неправда (phase-1-flow.md, «Заміна»).
+   * Заміна в сьогоднішньому дні: спершу вже зроблена (записані підходи іншої вправи слота або свіжа вправа, доки замість
+   * неї не повернули звичну), далі — можлива на слоті, де людина зараз. Обмеження й місце людини враховує getSubstitutes. Після першого підходу слот закріплено, тож «може замінити» вже неправда (phase-1-flow.md, «Заміна»).
    */
-  async function swapToday(userId: number, e: Exercise, today: ProgramDay, sets: readonly WorkoutSetRow[]): Promise<RoleSwap | null> {
+  async function swapToday(userId: number, e: Exercise, today: WorkoutDay, sets: readonly WorkoutSetRow[]): Promise<RoleSwap | null> {
     const facts = (index: number, done: boolean): RoleSwap => {
       const s = today.slots[index]!;
-      return { nameUk: s.exercise.nameUk, position: index + 1, slotCount: today.slots.length, sets: s.sets, repMin: s.repMin, repMax: s.repMax, done };
+      return { nameUk: s.base.nameUk, position: index + 1, slotCount: today.slots.length, sets: s.sets, repMin: s.repMin, repMax: s.repMax, done };
     };
     const row = sets.find((s) => s.exerciseId === e.id);
     const made = row ? today.slots.findIndex((s) => s.id === row.programExerciseId) : -1;
     if (made >= 0) return facts(made, true);
+    const fresh = today.slots.findIndex((s) => s.fresh && s.exercise.id === e.id && !sets.some((r) => r.programExerciseId === s.id));
+    if (fresh >= 0) return facts(fresh, true);
     const pos = position(today, sets);
     if (!pos || pos.rows.length > 0) return null;
-    return (await repo.getSubstitutes(userId, pos.slot.exercise.id)).some((x) => x.id === e.id) ? facts(pos.index, false) : null;
+    return (await repo.getSubstitutes(userId, pos.slot.base.id)).some((x) => x.id === e.id) ? facts(pos.index, false) : null;
   }
 
   /** Рядок «Для тебе» з програми й профілю. Збій читання не забирає сам розбір: рядка просто немає. */
@@ -54,7 +56,8 @@ export function createWhyFlow(repo: Repo) {
       const days = loaded.filter((d): d is ProgramDay => d !== null);
       const today = days.find((d) => d.code === active?.dayCode);
       const planned = today?.slots.some((s) => s.exercise.id === e.id) ?? false;
-      const swap = active && today && !planned ? await swapToday(userId, e, today, await repo.getWorkoutSets(userId, active.id)) : null;
+      const day = active && today && !planned ? await repo.getWorkoutDay(userId, active) : null;
+      const swap = active && day ? await swapToday(userId, e, day, await repo.getWorkoutSets(userId, active.id)) : null;
       return roleLine({
         exerciseId: e.id,
         kind: e.kind ?? null,

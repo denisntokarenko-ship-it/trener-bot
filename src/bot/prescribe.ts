@@ -13,9 +13,9 @@ export interface LastSet {
 }
 /**
  * Призначення й те, від чого воно рахувалось: підходи останньої зарахованої сесії (немає історії — порожньо).
- * `why` — чим ця вправа була б як новинка: ще не робили чи скільки тижнів тому.
+ * `surveyed` — історії немає, але робочу вагу людина назвала в анкеті. `why` — чим ця вправа була б як новинка: ще не робили чи скільки тижнів тому.
  */
-export type SlotPrescription = ReturnPrescription & { last: LastSet[]; why: Why };
+export type SlotPrescription = ReturnPrescription & { last: LastSet[]; why: Why; surveyed: boolean };
 
 const DEFAULT_TZ = "Europe/Kyiv";
 const PRESCRIPTION_SESSIONS = 12;
@@ -33,5 +33,5 @@ export async function prescribeSlot(repo: Repo, userId: number, exercise: Exerci
   const last = [...(sessions.at(-1)?.sets ?? [])]
     .sort((a, b) => a.setNo - b.setNo)
     .flatMap((s) => (s.skipped || s.weightKg === null || s.reps === null ? [] : [{ weightKg: s.weightKg, reps: s.reps }]));
-  return { ...p, last, why: whyNow({ pool: exercise.pool ?? "core" }, sessions, at, tz) };
+  return { ...p, last, why: whyNow({ pool: exercise.pool ?? "core" }, sessions, at, tz), surveyed: start !== null };
 }

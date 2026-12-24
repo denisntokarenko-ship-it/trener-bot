@@ -5,6 +5,7 @@ import { runCron } from "../src/cron";
 import { createDb } from "../src/db/client";
 import { createRepo } from "../src/db/repo";
 import worker from "../src/index";
+import { runReminders } from "../src/reminders";
 import { OWNER, env, outgoingProblems, resetDb, scriptedTelegram, type TelegramStep } from "./helpers";
 
 const repo = createRepo(createDb(env.DB));
@@ -104,6 +105,28 @@ describe("P2.3.1 нагадування про тренування", () => {
     await env.DB.prepare("INSERT INTO workouts (user_id, program_day_id, status, started_at, finished_at, effort) VALUES (?, ?, 'done', ?, ?, 3)").bind(OWNER, dayA.id, at("2026-10-17T10:00:00Z"), at("2026-10-17T11:00:00Z")).run();
     await tick(MON_0800);
     expect(tg.texts()[0]).toContain("Все тіло B");
+  });
+
+  it("P7.3.7 правило «28 днів» у нагадуванні — лише з увімкненою новизною, хоч рівень і збережено", async () => {
+    await onlyTrain();
+    await repo.setNovelty(OWNER, "some");
+    await env.DB.prepare("UPDATE program_exercises SET rep_min = 6, rep_max = 10 WHERE id = 3").run();
+    const day = (await repo.getProgramDay(OWNER, "A"))!;
+    const DAY = 24 * 60 * MIN;
+    // Тягу робили 30 днів тому, далі кожні три дні — лише присідання; активного дня немає, тож наступний — A.
+    for (let d = 30; d > 0; d -= 3) {
+      const [slot, e] = d === 30 ? [3, 3] : [1, 1];
+      const { workout } = (await repo.startWorkout(OWNER, day.id, MON_0800 - d * DAY))!;
+      for (let n = 1; n <= 3; n++) await repo.upsertSet(OWNER, { workoutId: workout.id, programExerciseId: slot, exerciseId: e, setNo: n, weightKg: 60, reps: 10, prescribedWeightKg: 60, prescribedReps: 10, skipped: false });
+      await repo.finishWorkout(OWNER, workout.id, 3, MON_0800 - d * DAY + MIN);
+    }
+    await env.DB.prepare("UPDATE workouts SET status = 'abandoned', effort = NULL").run();
+    const line = () => tg.texts().at(-1)!.split("\n").find((l) => l.includes("Тяга верхнього блока"))!;
+    await tick(MON_0800);
+    expect(line()).toContain("65 кг × 6");
+    await env.DB.prepare("DELETE FROM reminders_sent").run();
+    await runReminders(repo, env.TELEGRAM_BOT_TOKEN, MON_0800, { fetch: tg.fetch, noveltyEnabled: true });
+    expect(line()).toContain("60 кг × 10");
   });
 
   it("призначення — з історії (nextPrescription), як у /prohrama: 3 × 60 кг × 10 → 65 кг × 6", async () => {

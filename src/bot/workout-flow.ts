@@ -134,6 +134,13 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
   };
 
   /**
+   * Почату вправу доробляють за призначенням першого підходу: зміна рівня новизни посеред неї діє з наступного
+   * тренування, інакше вага підходу 1 зійшлась би з повторами іншого призначення.
+   */
+  const started = (rows: readonly WorkoutSetRow[], p: SlotPrescription): SlotPrescription =>
+    rows[0] ? { ...p, weightKg: rows[0].prescribedWeightKg, targetReps: rows[0].prescribedReps } : p;
+
+  /**
    * Заміни, доступні слоту: каталог мінус вправи дня (і звичні свіжих слотів: до них можна повернутись) мінус уже виконані
    * в тренуванні. У свіжому слоті перша — звична вправа, далі її заміни.
    */
@@ -178,9 +185,9 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     const exercise = first
       ? (inSlot(slot, first.exerciseId) ?? (await repo.getExercise(first.exerciseId)) ?? slot.exercise)
       : (o.exercise ?? slot.exercise);
-    const pres = await prescribe(userId, exercise, slot, o.memo);
+    const pres = started(rows, await prescribe(userId, exercise, slot, o.memo));
     // Свіжа, доки її не почали й не повернули звичну; підпис — з тих самих даних, що й у нагадуванні таймера.
-    const fresh = slot.fresh && rows.length === 0 && exercise.id === slot.exercise.id ? { base: slot.base.nameUk, why: pres.why } : null;
+    const fresh = slot.fresh && rows.length === 0 && exercise.id === slot.exercise.id ? { base: slot.base.nameUk, why: pres.why, surveyed: pres.surveyed } : null;
     const lastWorked = rows.filter((r) => !r.skipped).at(-1);
     const weightKg = o.g !== undefined ? o.g / 10 : (lastWorked?.weightKg ?? pres.weightKg);
     return {
@@ -400,7 +407,8 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         if (!m) return current(ANSWER.stale);
         const view: ScreenView = { p: cb.p, n: m.setNo, e: cb.e, g: cb.g, r: cb.r };
         await track(view);
-        await edit(ctx, swapMenu(m, await available(userId, day, sets, v.slot)), view);
+        // До звичної вже повернулись — її саму замінити на неї не пропонуємо.
+        await edit(ctx, swapMenu(m, (await available(userId, day, sets, v.slot)).filter((x) => !v.slot.fresh || x.id !== v.exercise.id)), view);
         return undefined;
       }
       case "y": {
@@ -461,7 +469,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     }
     if (setNo !== rows.length + 1 || setNo > slot.sets) return current(ANSWER.staleShowCurrent);
     if (!isCurrent(day, sets, slot)) return current(ANSWER.stale);
-    const pres = await prescribe(userId, exercise, slot, memo);
+    const pres = started(rows, await prescribe(userId, exercise, slot, memo));
     const row: WorkoutSetRow = {
       programExerciseId: slot.id,
       exerciseId: exercise.id,
@@ -501,7 +509,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     const { slot, rows, exercise } = v;
     if (cb.n === rows.length + 1 && cb.n <= slot.sets) {
       if (!isCurrent(day, sets, slot)) return current(ANSWER.stale);
-      const pres = await prescribe(userId, exercise, slot, memo);
+      const pres = started(rows, await prescribe(userId, exercise, slot, memo));
       // Пропуск не запускає відпочинку й знімає поточний — до запису пропуску (phase-5.md, 3.1).
       await cancelRest(userId);
       const added: WorkoutSetRow[] = [];
