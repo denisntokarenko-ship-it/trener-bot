@@ -1626,7 +1626,10 @@ export function createRepo(db: Db) {
       if (n <= 0) return { sessions: [], latest: null, latestPain: false, unclosed: null, latestTarget: null, starts: [], activeStartedAt: null, tz: null, novelty: null, reference: false };
       // Дві сусідні сесії разом не випадають (`skipCut`), тож стількох останніх вистачить на вікно n.
       const read = cut === "skip" ? 2 * n + 2 : n;
-      const rows = await db.all<{
+      // Останнім запитом того самого виклику - позначки «болить» (рядки з `mark`): вправу, що боліла, могли замінити, і тоді в
+      // тому тренуванні її підходів немає. Окремо не читаємо: кожне натискання рахує запити (F-1).
+      const found = await db.all<{
+        mark: PainLevel | null;
         workout_id: number;
         status: "done" | "abandoned";
         started_at: number;
@@ -1646,7 +1649,7 @@ export function createRepo(db: Db) {
         novelty: Novelty | null;
         reference: number;
       }>(sql`
-        SELECT w.id AS workout_id, w.status, w.started_at, w.effort,
+        SELECT NULL AS mark, w.id AS workout_id, w.status, w.started_at, w.effort,
                COALESCE(sl.sets, pe.sets) AS planned_sets, COALESCE(sl.plan_sets, pe.sets) AS plan_sets,
                s.set_no, s.weight_kg, s.prescribed_weight_kg, s.prescribed_reps, s.reps, s.skipped,
                EXISTS (SELECT 1 FROM pain_events pn WHERE pn.workout_id = w.id AND pn.exercise_id = s.exercise_id) AS pain,
@@ -1674,11 +1677,13 @@ export function createRepo(db: Db) {
             AND EXISTS (SELECT 1 FROM workout_sets s2 WHERE s2.workout_id = w2.id AND s2.exercise_id = ${exerciseId} AND s2.skipped = 0)
           ORDER BY w2.started_at DESC, w2.id DESC
           LIMIT ${read})
-        ORDER BY w.started_at, w.id, s.set_no`);
-      // Позначки - окремо: вправу, що боліла, могли замінити, і тоді в тому тренуванні її підходів немає.
-      const marks = await db.all<PainMark>(sql`
-        SELECT w.started_at AS at, pn.level FROM pain_events pn JOIN workouts w ON w.id = pn.workout_id
-        WHERE pn.user_id = ${userId} AND pn.exercise_id = ${exerciseId} AND w.status IN ('done', 'abandoned')`);
+        UNION ALL
+        SELECT pn.level, w6.id, NULL, w6.started_at, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+        FROM pain_events pn JOIN workouts w6 ON w6.id = pn.workout_id
+        WHERE pn.user_id = ${userId} AND pn.exercise_id = ${exerciseId} AND w6.status IN ('done', 'abandoned')
+        ORDER BY started_at, workout_id, set_no`);
+      const rows = found.filter((r) => r.mark === null);
+      const marks: PainMark[] = found.flatMap((r) => (r.mark === null ? [] : [{ at: r.started_at, level: r.mark }]));
       const all: CutSession<HistorySession>[] = [];
       let latestTarget: PrescriptionHistory["latestTarget"] = null;
       for (const r of rows) {
