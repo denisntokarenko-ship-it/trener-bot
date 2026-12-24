@@ -477,7 +477,7 @@ describe("P7.6 застій, стеля, повернення", () => {
       const s = loaded(gap, [[50, [8, 8, 8]], [55, [8, 8, 8]], [60, [8, 8, 8]]]);
       expect(stallReason(s, squat, { repMin: 6, repMax: 10 }), `${gap}: застій`).toBe(null);
       const d = day([[1, 3, 6, 10]]);
-      expect(setsChange({ level: "some", day: d, catalog, profile: NOVICE, justDone: new Set([1]), program: [d], sessions: s, recent: [{ effort: 3, shortened: false }] }), `${gap}: +1`).toBe(null);
+      expect(setsChange({ level: "some", day: d, catalog, profile: NOVICE, justDone: new Set([1]), sessions: s, recent: [{ effort: 3, shortened: false }] }), `${gap}: +1`).toBe(null);
     }
   });
 
