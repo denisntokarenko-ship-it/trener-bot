@@ -1,10 +1,11 @@
 // «Болить» (docs/spec/phase-8-pain.md, 8.2a): Е1–Е5. Стан - лише рядки `pain_events` і `workout_sets`.
-// Головне правило: 🛑 спершу надсилає Е2, а вже тоді чіпає базу й таймер; збій будь-чого далі Е2 не забирає.
+// Головне правило: Е1 й Е2 не чекають ні бази, ні таймера, і збій будь-чого їх не забирає (доставка - pain-send.ts).
 import type { Context } from "grammy";
 import type { Exercise, Repo, Workout, WorkoutDay, WorkoutDaySlot, WorkoutSetRow } from "../db/repo";
 import { isSofter, lighterKg, type PainEvent } from "../domain/pain";
 import type { Cb } from "./callbacks";
-import { painAsk, painMild, painStop, painWhich, parsePainCb, type PainCb } from "./pain-view";
+import { deliver, limited } from "./pain-send";
+import { painAsk, painMild, painStop, painWhich, isPainStopCb, parsePainCb, type PainCb } from "./pain-view";
 import { position } from "./position";
 import { ANSWER, PAIN_ANSWER, painDoneText, withPainNote } from "./texts";
 import type { ScreenModel } from "./workout-view";
@@ -52,12 +53,14 @@ const errorName = (e: unknown): string => (e instanceof Error ? e.name : typeof 
 
 export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
   const lastWorked = (sets: Sets): WorkoutSetRow | undefined => sets.filter((s) => !s.skipped).at(-1);
-  const event = (level: PainEvent["level"], exerciseId: number, sets: Sets): PainEvent => ({ exerciseId, level, setsDone: sets.filter((s) => s.exerciseId === exerciseId).length });
+  const event = (level: PainEvent["level"], exerciseId: number, sets: Sets): PainEvent => ({ exerciseId, level, setsDone: sets.filter((s) => s.exerciseId === exerciseId).length, lighterKg: null });
 
-  /** Поля кнопок для екрана, який зараз бачить людина. */
-  async function currentCb(userId: number, w: Workout, day: FlowDay, sets: Sets): Promise<PainCb | null> {
+  /** Поля кнопок для екрана, який зараз бачить людина; усі підходи вже зроблено - самі лише id, щоб кнопки були. */
+  async function currentCb(userId: number, w: Workout, day: FlowDay, sets: Sets): Promise<PainCb> {
     const m = await kit.model(userId, w, day, sets, {});
-    return m ? { w: w.id, p: m.programExerciseId, e: m.exercise.id, n: m.setNo, r: m.reps, g: Math.round(m.weightKg * 10) } : null;
+    if (m) return { w: w.id, p: m.programExerciseId, e: m.exercise.id, n: m.setNo, r: m.reps, g: Math.round(m.weightKg * 10) };
+    const slot = day.slots[0]!;
+    return { w: w.id, p: slot.id, e: slot.exercise.id, n: 1, r: 0, g: 0 };
   }
 
   /** Е2 ще раз: 🛑 натиснуто, а відповіді на нього немає. */
@@ -66,76 +69,91 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
     await ctx.reply(s.text, { reply_markup: s.keyboard });
   }
 
-  /** Де заболіло: у вправі без підходів після зробленої - у зробленій; інакше - у тій, що на екрані. */
+  /** Де заболіло: у вправі без підходів після зробленої - у зробленій; інакше - у тій, що на екрані. Кнопка стара - у поточній. */
   async function whereSharp(userId: number, cb: PainCb, day: FlowDay, sets: Sets): Promise<number> {
     const pos = position(day, sets);
     const before = lastWorked(sets);
     if (before && !pos?.rows.length) return before.exerciseId;
-    return (await kit.resolve(userId, day, sets, cb.p, cb.e))?.exercise.id ?? pos?.rows[0]?.exerciseId ?? pos?.slot.exercise.id ?? cb.e;
+    return (await actual(userId, cb, day, sets))?.exercise.id ?? pos?.rows[0]?.exerciseId ?? pos?.slot.exercise.id ?? cb.e;
   }
 
-  /** 🛑. Кидає лише тоді, коли не вдалося надіслати сам текст. */
+  /** Крок після тексту: збій лише в лог, без рівня й вправи. */
+  async function step<T>(name: string, run: () => Promise<T>): Promise<T | undefined> {
+    try {
+      return await run();
+    } catch (e) {
+      console.warn("pain_step_failed", { step: name, error: errorName(e) });
+      return undefined;
+    }
+  }
+
+  /**
+   * 🛑. Текст, таймер і позначка йдуть одночасно: жодне не чекає іншого, тож повільна база не тримає Е2, а Telegram, що
+   * відмовляє, - ні таймера, ні позначки. Сюди апдейт приходить без перевірки доступу й дедупу (app.ts), тому повтор
+   * доставки відсіюємо тут: інакше він повернув би 🛑, яку людина вже зняла.
+   */
   async function stop(ctx: Context): Promise<void> {
+    const userId = ctx.from!.id;
     const cb = parsePainCb(ctx.callbackQuery?.data ?? "");
     const s = painStop(cb);
-    const send = () => ctx.reply(s.text, { reply_markup: s.keyboard });
-    const sent = await send().catch(send);
-    const step = async (name: string, run: () => Promise<unknown>): Promise<void> => {
-      try {
-        await run();
-      } catch (e) {
-        console.warn("pain_stop_failed", { step: name, error: errorName(e) });
-      }
-    };
-    const userId = ctx.from!.id;
-    await step("answer", () => ctx.answerCallbackQuery());
-    await kit.cancelRest(userId);
-    await step("keyboard", () => kit.dropKeyboard(ctx));
-    await step("record", async () => {
+    const text = deliver(ctx, (signal) => ctx.reply(s.text, { reply_markup: s.keyboard }, signal));
+    const rest = kit.cancelRest(userId);
+    const record = step("record", async (): Promise<boolean> => {
       const w = cb && (await repo.getWorkout(userId, cb.w));
       const day = w?.status === "active" ? await kit.loadDay(userId, w) : null;
-      if (!cb || !w || !day) {
-        // Зупиняти нічого: текст лишається, кнопки були б порожні.
-        if (cb) await ctx.api.editMessageReplyMarkup(sent.chat.id, sent.message_id);
-        return;
-      }
+      if (!cb || !w || !day) return false;
+      if (!(await repo.markUpdateProcessed(ctx.update.update_id, now()))) return true;
       const sets = await repo.getWorkoutSets(userId, w.id);
       await repo.recordPain(userId, w.id, event("sharp", await whereSharp(userId, cb, day, sets), sets), now());
+      return true;
     });
+    try {
+      const { sent, alerted } = await text;
+      await Promise.all([
+        alerted ? undefined : step("answer", () => limited((signal) => ctx.answerCallbackQuery(undefined, signal))),
+        step("keyboard", () => limited(() => kit.dropKeyboard(ctx))),
+      ]);
+      // Зупиняти нічого: текст лишається, а його кнопки були б порожні.
+      if (cb && sent && (await record) === false) await step("strip", () => limited((signal) => ctx.api.editMessageReplyMarkup(sent.chat.id, sent.message_id, {}, signal)));
+    } finally {
+      await Promise.all([rest, record]);
+    }
   }
 
-  /** Е1. Збій бази чи таймера його не забирає: усе потрібне - у самій кнопці. */
-  async function open(ctx: Context, userId: number, cb: PainCb): Promise<string | undefined> {
-    await kit.cancelRest(userId);
-    let c = cb;
-    try {
+  /** Е1: сталий текст із 103 - одразу з кнопки, без бази; решта наздоганяє. */
+  async function open(ctx: Context): Promise<void> {
+    const userId = ctx.from!.id;
+    const cb = parsePainCb(ctx.callbackQuery?.data ?? "");
+    if (!cb) {
+      await ctx.answerCallbackQuery({ text: ANSWER.stale });
+      return;
+    }
+    const text = deliver(ctx, () => kit.edit(ctx, painAsk(cb)));
+    const rest = kit.cancelRest(userId);
+    const state = step("open", async () => {
       const w = await repo.getWorkout(userId, cb.w);
       const day = w?.status === "active" ? await kit.loadDay(userId, w) : null;
-      if (!w || !day) {
-        await kit.dropKeyboard(ctx);
-        return ANSWER.finished;
-      }
+      if (!w || !day) return null;
       if (w.awaitInput) await repo.setAwaitInput(userId, w.id, null);
-      const sets = await repo.getWorkoutSets(userId, w.id);
-      if (isStopped(day)) {
-        await kit.dropKeyboard(ctx);
-        await showStop(ctx, w, day, sets);
-        return undefined;
-      }
-      // Стара кнопка: питаємо про те, що людина робить зараз.
-      if (!(await actual(userId, cb, day, sets))) {
-        const fresh = await currentCb(userId, w, day, sets);
-        if (!fresh) {
-          await kit.edit(ctx, await kit.screen(userId, w, day, sets));
-          return ANSWER.stale;
+      return { w, day, sets: await repo.getWorkoutSets(userId, w.id) };
+    });
+    try {
+      const { alerted } = await text;
+      if (!alerted) await step("answer", () => limited((signal) => ctx.answerCallbackQuery(undefined, signal)));
+      const s = await state;
+      if (!s) return;
+      await step("refresh", async () => {
+        if (isStopped(s.day)) {
+          await showStop(ctx, s.w, s.day, s.sets);
+          await kit.dropKeyboard(ctx);
+        } else if (!(await actual(userId, cb, s.day, s.sets))) {
+          // Стара кнопка: питаємо про те, що людина робить зараз.
+          await kit.edit(ctx, painAsk(await currentCb(userId, s.w, s.day, s.sets)));
         }
-        c = fresh;
-      }
-    } catch (e) {
-      console.warn("pain_open_failed", { error: errorName(e) });
+      });
+    } finally {
+      await Promise.all([rest, state]);
     }
-    await kit.edit(ctx, painAsk(c));
-    return undefined;
   }
 
   /** Кнопка про вправу й підхід, які на екрані зараз. */
@@ -152,12 +170,11 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
     return pool.filter((x) => isSofter(stress.get(x.id) ?? null, stress.get(v.exercise.id) ?? null)).slice(0, MAX_SOFTER);
   }
 
-  /** Усе, крім 🛑. */
+  /** Усе, крім [🩹 Болить] і 🛑. */
   async function dispatch(ctx: Context): Promise<string | undefined> {
     const userId = ctx.from!.id;
     const cb = parsePainCb(ctx.callbackQuery?.data ?? "");
     if (!cb) return ANSWER.stale;
-    if (cb.a === "o") return open(ctx, userId, cb);
 
     const w = await repo.getWorkout(userId, cb.w);
     const day = w?.status === "active" ? await kit.loadDay(userId, w) : null;
@@ -173,7 +190,7 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
       const stopped = await repo.stopWorkout(userId, w.id, now());
       await kit.dropKeyboard(ctx);
       if (!stopped) return ANSWER.stale;
-      await ctx.reply(painDoneText());
+      await ctx.reply(painDoneText({ sharp: cb.a === "z", repeats: position(day, sets) !== null }));
       return undefined;
     };
 
@@ -240,7 +257,7 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
         if (kg === null) return current(ANSWER.stale);
         // Обрану на екрані заміну закріплюємо: інакше наступний екран показав би вправу слота з повною вагою.
         const pin = rows.length === 0 && exercise.id !== slot.exercise.id ? { id: slot.id, to: exercise.id } : undefined;
-        if (!(await repo.recordPain(userId, w.id, event("mild", exercise.id, sets), now(), pin))) return current(ANSWER.stale);
+        if (!(await repo.recordPain(userId, w.id, { ...event("mild", exercise.id, sets), lighterKg: kg }, now(), pin))) return current(ANSWER.stale);
         await kit.edit(ctx, await show({ g: Math.round(kg * 10), r: cb.r }));
         return PAIN_ANSWER.lighter;
       }
@@ -255,7 +272,8 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
   }
 
   return {
-    stop,
+    /** [🩹 Болить] і 🛑: повз доступ, дедуп і спільні middleware. */
+    urgent: (ctx: Context): Promise<void> => (isPainStopCb(ctx.callbackQuery?.data) ? stop(ctx) : open(ctx)),
     showStop,
     /** Рівно один answerCallbackQuery, навіть коли обробка впала. */
     async callback(ctx: Context): Promise<void> {

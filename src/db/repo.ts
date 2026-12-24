@@ -296,8 +296,10 @@ const PLAYED_THROUGH = sql`(EXISTS (SELECT 1 FROM workout_sets ws WHERE ws.worko
       < COALESCE((SELECT sl.sets FROM workout_slots sl WHERE sl.workout_id = workouts.id AND sl.program_exercise_id = pe.id), pe.sets)))`;
 /** Того дня щось боліло: кликати на тренування ще раз сьогодні не можна. */
 const HURT = sql`EXISTS (SELECT 1 FROM pain_events pn WHERE pn.workout_id = workouts.id)`;
-/** Закрите за часом без оцінки, яку ще можна поставити: пройдене до кінця, активна програма, новіших тренувань немає. */
-const UNRATED = sql`(workouts.status = 'abandoned' AND ${PLAYED_THROUGH}
+/** Зупинене через 🛑: оцінки в нього не просимо. */
+const STOPPED = sql`EXISTS (SELECT 1 FROM pain_events ps WHERE ps.workout_id = workouts.id AND ps.level = 'sharp')`;
+/** Закрите за часом без оцінки, яку ще можна поставити: пройдене до кінця, не зупинене через 🛑, активна програма, новіших тренувань немає. */
+const UNRATED = sql`(workouts.status = 'abandoned' AND ${PLAYED_THROUGH} AND NOT ${STOPPED}
   AND EXISTS (SELECT 1 FROM program_days ud JOIN programs up ON up.id = ud.program_id WHERE ud.id = workouts.program_day_id AND up.active = 1)
   AND NOT EXISTS (SELECT 1 FROM workouts nw WHERE nw.user_id = workouts.user_id AND (nw.started_at, nw.id) > (workouts.started_at, workouts.id)))`;
 
@@ -1433,7 +1435,7 @@ export function createRepo(db: Db) {
     /** Позначки «болить» цього тренування користувача, за порядком; чуже - []. */
     async getWorkoutPain(userId: number, workoutId: number): Promise<PainEvent[]> {
       return db
-        .select({ exerciseId: painEvents.exerciseId, level: painEvents.level, setsDone: painEvents.setsDone })
+        .select({ exerciseId: painEvents.exerciseId, level: painEvents.level, setsDone: painEvents.setsDone, lighterKg: painEvents.lighterKg })
         .from(painEvents)
         .where(and(eq(painEvents.workoutId, workoutId), eq(painEvents.userId, userId)))
         .orderBy(asc(painEvents.id))
@@ -1469,11 +1471,11 @@ export function createRepo(db: Db) {
         ...swap,
         d1
           .prepare(
-            `INSERT INTO pain_events (user_id, workout_id, exercise_id, level, sets_done, created_at)
-             SELECT w.user_id, w.id, ?3, ?4, ?5, ?6 FROM workouts w WHERE w.id = ?2 AND w.user_id = ?1 AND w.status = 'active'${swapped}
+            `INSERT INTO pain_events (user_id, workout_id, exercise_id, level, sets_done, lighter_kg, created_at)
+             SELECT w.user_id, w.id, ?3, ?4, ?5, ?6, ?7 FROM workouts w WHERE w.id = ?2 AND w.user_id = ?1 AND w.status = 'active'${swapped}
              ON CONFLICT DO NOTHING`,
           )
-          .bind(userId, workoutId, e.exerciseId, e.level, e.setsDone, now),
+          .bind(userId, workoutId, e.exerciseId, e.level, e.setsDone, e.lighterKg, now),
       ]);
       return slot ? res[1]!.meta.changes === 1 : true;
     },

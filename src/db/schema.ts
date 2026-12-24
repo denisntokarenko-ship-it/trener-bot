@@ -288,6 +288,8 @@ export const painEvents = sqliteTable(
     level: text("level", { enum: ["mild", "sharp"] }).notNull(),
     /** Підходів вправи на момент позначки: вагу полегшуємо лише для наступних. */
     setsDone: integer("sets_done").notNull(),
+    /** Легша вага, яку людина обрала; NULL - не полегшувала. */
+    lighterKg: real("lighter_kg"),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [
@@ -295,6 +297,7 @@ export const painEvents = sqliteTable(
     index("pain_events_user").on(t.userId, t.createdAt),
     check("pain_events_level", sql`${t.level} IN ('mild', 'sharp')`),
     check("pain_events_sets_done", sql`${t.setsDone} BETWEEN 0 AND 10`),
+    check("pain_events_lighter_kg", sql`${t.lighterKg} IS NULL OR ${t.lighterKg} >= 0`),
   ],
 );
 

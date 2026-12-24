@@ -6,7 +6,7 @@ import { NOVELTY_ENABLED, STALE_AFTER_MS } from "../config";
 import { noveltyLevel, referenceExercises, shortPlan } from "../domain/novelty";
 import { nextDayCode } from "../domain/progression";
 import { MAX_WEIGHT_KG, parseCb, type Cb } from "./callbacks";
-import { lighterKg, sharedStress } from "../domain/pain";
+import { sharedStress } from "../domain/pain";
 import { chooseFresh, createNoveltyFlow } from "./novelty-flow";
 import { createPainFlow, isStopped, mildPain, type FlowDay } from "./pain-flow";
 import { position } from "./position";
@@ -213,11 +213,11 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     return warmupScreen(dayName(day), about.profile?.place === "home", workoutId, warmupPulse(age), canShorten, today);
   }
 
-  /** Вага наступного підходу: остання зроблена, інакше призначена; заболіло після неї - легша. */
+  /** Вага наступного підходу: остання зроблена, інакше призначена; заболіло після неї - та легша, яку людина обрала. */
   const nextWeight = (day: FlowDay, exercise: Exercise, last: WorkoutSetRow | undefined, prescribedKg: number): number => {
     const kg = last?.weightKg ?? prescribedKg;
     const hurt = mildPain(day, exercise.id);
-    return hurt && (last?.setNo ?? 0) <= hurt.setsDone ? (lighterKg(kg, exercise) ?? kg) : kg;
+    return hurt && (last?.setNo ?? 0) <= hurt.setsDone ? (hurt.lighterKg ?? kg) : kg;
   };
 
   /** Що з навантаженого цією вправою сьогодні вже боліло в іншій. */
@@ -243,9 +243,9 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     const lastWorked = rows.filter((r) => !r.skipped).at(-1);
     const weightKg = o.g !== undefined ? o.g / 10 : nextWeight(day, exercise, lastWorked, pres.weightKg);
     // Остання сесія випала як скорочена: «ціль та сама» — лише коли це правда, інакше без причини.
-    // Після болю призначення рахується без тієї сесії, тож «минулого разу» його не пояснює; повернення після перерви - пояснює.
+    // Після болю призначення рахується без тієї сесії, тож «минулого разу» його не пояснює; перерву пояснює окремий рядок (`easedFrom`).
     const why =
-      pres.afterPain && pres.reason !== "return" ? null : !pres.short || pres.reason === "return" ? pres.reason : pres.short.weightKg === pres.weightKg && pres.short.reps === pres.targetReps ? ("short" as const) : null;
+      pres.afterPain ? null : !pres.short || pres.reason === "return" ? pres.reason : pres.short.weightKg === pres.weightKg && pres.short.reps === pres.targetReps ? ("short" as const) : null;
     return {
       workoutId: w.id,
       dayName: dayName(day),
@@ -657,9 +657,9 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
   });
 
   return {
-    /** 🛑: надсилає Е2 раніше за будь-яку роботу з базою, тож іде повз спільні middleware (bot.ts). */
-    painStop: (ctx: Context): Promise<void> => pain.stop(ctx),
-    /** Кнопки `e:…` («Болить»), крім 🛑. */
+    /** [🩹 Болить] і 🛑: текст із 103 не чекає бази, тож іде повз спільні middleware (bot.ts). */
+    painUrgent: (ctx: Context): Promise<void> => pain.urgent(ctx),
+    /** Решта кнопок `e:…`. */
     painCallback: (ctx: Context): Promise<void> => pain.callback(ctx),
 
     /** Кнопки `z:…` (рівень новизни з картки). */

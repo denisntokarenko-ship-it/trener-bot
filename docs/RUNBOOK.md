@@ -136,6 +136,8 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 
 **Перевірка після деплою (тестовий акаунт):** `/trening` → [⋯ Ще] → [🩹 Болить] → [🛑] → окреме повідомлення з «103» → [↩️ Помилково] → екран вправи, `pain_events` = 0. Відпочинок, що йшов, гасне й не нагадує.
 
+**У логах:** `pain_send_failed` - Telegram не прийняв Е1/Е2 (номер спроби); `update failed` поруч і 500 вебхуку - людина не побачила нічого, Telegram повторить. `pain_step_failed` з `step: record` - текст дійшов, позначка ні. Кнопки [🩹 Болить] і [🛑] навмисно минають перевірку доступу й дедуп (`src/app.ts`).
+
 **Відкат коду** - на попередню версію (`npx wrangler versions list --env production`), базу не чіпати. Перед ним: `SELECT count(*) FROM workouts w JOIN pain_events p ON p.workout_id = w.id WHERE w.status = 'active'` - у цих людей після відкату старий екран знову дасть підходи після 🛑 і повну вагу. Стирати 60-денні позначки старий крон не вміє: якщо відкат надовго - `DELETE FROM pain_events WHERE created_at < <зараз − 60 днів, мс>` руками.
 
 **Це дані про здоров'я.** Рядки з `pain_events` не вставляй у звіти, задачі й чат; для перевірок бери лише `count(*)`. Бекап і Time Travel тримають їх довше за 60 днів.

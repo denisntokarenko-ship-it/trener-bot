@@ -9,6 +9,8 @@ export interface PainEvent {
   exerciseId: number;
   level: "mild" | "sharp";
   setsDone: number;
+  /** Вага, на яку погодились після болю; null - вагу не полегшували. */
+  lighterKg: number | null;
 }
 
 /** `stress` вправи; null - у каталозі невідомо. */

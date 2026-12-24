@@ -23,8 +23,10 @@ export interface PainCb {
 }
 
 export const isPainCb = (d: string): boolean => d.startsWith("e:");
-/** 🛑: відповідь на неї йде раніше за будь-яку роботу з базою - навіть коли решту кнопки не розібрати. */
+/** 🛑 - навіть коли решту кнопки не розібрати. */
 export const isPainStopCb = (d: string | undefined): boolean => d !== undefined && d.startsWith("e:r:");
+/** [🩹 Болить] і 🛑: відповідь - сталий текст із 103, тож ні бази, ні доступу вона не чекає. */
+export const isPainUrgentCb = (d: string | undefined): boolean => isPainStopCb(d) || (d !== undefined && d.startsWith("e:o:"));
 
 export function painCb(a: PainAction, c: PainCb): string {
   const data = ["e", a, c.w, c.p, c.e, c.n, c.r, c.g, ...(c.to === undefined ? [] : [c.to])].join(":");
@@ -82,5 +84,5 @@ export function painMild(c: PainCb, m: PainMild): Screen {
     if (m.lighterKg !== null) keyboard.text(painLighterBtn(m.lighterKg), painCb("l", c)).row();
   }
   keyboard.text(PAIN_BTN.endExercise, painCb("x", c)).row().text(PAIN_BTN.finish, painCb("f", c)).row().text(BTN.backToSet, back(c));
-  return { text: painMildText(m.exercise.nameUk, { again: m.again, noSofter: m.softer?.length === 0 }), keyboard };
+  return { text: painMildText(m.exercise.nameUk, { again: m.again, noSofter: m.softer?.length === 0, canEase: m.lighterKg !== null || (m.softer?.length ?? 0) > 0 }), keyboard };
 }

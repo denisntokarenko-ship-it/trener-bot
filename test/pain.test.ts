@@ -24,11 +24,16 @@ const E2 =
   "🛑 <b>На сьогодні досить.</b> Сядь або ляж, не вставай різко.\n\n" +
   "<b>Телефонуй 103</b> і не сідай за кермо, якщо болить або тисне в грудях, важко дихати, перекосило обличчя, плутається мова, ослабла чи оніміла одна сторона тіла або обидві ноги.\n\n" +
   "Сильний біль, оніміння, рука чи нога не рухається: до лікаря сьогодні.\n" +
-  "Запаморочення минуло - сьогодні більше не тренуйся; повертається - до лікаря.";
+  "Запаморочення минуло - сьогодні більше не тренуйся; не минає або повертається - до лікаря.";
 const E3 =
   "Тренування зупинено, підходи збережено. Цей день повториться наступного разу.\n" +
   "Повертайся, коли нічого не болить. Болить довше 3 днів - покажись лікарю.\n" +
   "Памʼятатиму про це 60 днів.";
+const E3_SHARP =
+  "Тренування зупинено, підходи збережено. Цей день повториться наступного разу.\n" +
+  "Щось із написаного вище про тебе - не чекай: 103 або лікар сьогодні. Повертайся, коли нічого не болить.\n" +
+  "Памʼятатиму про це 60 днів.";
+const ALERT = "🛑 Зупинись. Біль або тиск у грудях, важко дихати, перекосило обличчя, плутається мова: телефонуй 103. Інше сильне чи раптове: до лікаря сьогодні.";
 const E4 = "Після якої вправи стало неприємно?";
 const KEPT = "<i>Збережу лише позначку «боліло», на 60 днів. ШІ її не бачить.</i>";
 const e5 = (name: string, extra = ""): string => `🩹 «${name}»: через біль не продовжуй. Можна зробити легше або закінчити цю вправу.\n${extra}${KEPT}`;
@@ -69,7 +74,7 @@ async function doneA(o: { effort?: number; pain?: number; level?: "mild" | "shar
     for (let n = 1; n <= s.sets; n++)
       await repo.upsertSet(OWNER, { workoutId: w.id, programExerciseId: s.id, exerciseId: s.exercise.id, setNo: n, weightKg: o.kg?.(s.exercise.id, p.weightKg) ?? p.weightKg, reps: o.reps?.(p.targetReps, s.repMax) ?? p.targetReps, prescribedWeightKg: p.weightKg, prescribedReps: p.targetReps, skipped: false });
   }
-  if (o.pain) await repo.recordPain(OWNER, w.id, { exerciseId: o.pain, level: o.level ?? "mild", setsDone: 1 }, bot.now);
+  if (o.pain) await repo.recordPain(OWNER, w.id, { exerciseId: o.pain, level: o.level ?? "mild", setsDone: 1, lighterKg: null }, bot.now);
   await repo.finishWorkout(OWNER, w.id, o.effort ?? 3, bot.now);
   bot.now += 3 * DAY;
   return w.id;
@@ -192,14 +197,14 @@ describe("P8.2.1–P8.2.7 зупинитись", () => {
     const finish = bot.dataOf("🏁");
     const from = bot.tg.calls.length;
     await bot.tap(finish);
-    expect(bot.tg.calls.slice(from).filter((c) => c.method === "sendMessage").map((c) => c.payload.text)).toEqual([E3]);
+    expect(bot.tg.calls.slice(from).filter((c) => c.method === "sendMessage").map((c) => c.payload.text)).toEqual([E3_SHARP]);
     expect((await workouts())[0]).toMatchObject({ status: "abandoned", await_input: null });
     expect(await setRows()).toEqual(before);
     expect(await all("SELECT * FROM novelty_offers")).toEqual([]);
     expect(await all("SELECT * FROM challenges")).toEqual([]);
     await bot.tap(finish);
     expect(bot.answer()).toBe("Кнопка застаріла");
-    expect(texts("sendMessage").filter((t) => t === E3)).toHaveLength(1);
+    expect(texts("sendMessage").filter((t) => t === E3_SHARP)).toHaveLength(1);
     bot.now += 2 * DAY;
     await bot.say("/trening");
     expect(bot.view().text).not.toContain("оцінка");
@@ -264,12 +269,12 @@ describe("P8.2.1–P8.2.7 зупинитись", () => {
 describe("P8.2.4 Е2 приходить завжди", () => {
   let tg = fakeTelegram();
   let id = 9000;
-  const red = async (data: string, o: { env?: Env; from?: number; rest?: RestTimerPort; fetch?: typeof fetch } = {}): Promise<Response> => {
+  const red = async (data: string, o: { env?: Env; from?: number; rest?: RestTimerPort; fetch?: typeof fetch; id?: number; cold?: boolean } = {}): Promise<Response> => {
     const from = o.from ?? OWNER;
     const e = o.env ?? env;
-    const update = { update_id: id++, callback_query: { id: "cb", from: { id: from, is_bot: false, first_name: "Денис" }, chat_instance: "ci", data, message: { message_id: 7, date: 0, chat: { id: from, type: "private", first_name: "Денис" }, text: "екран" } } } as Update;
+    const update = { update_id: o.id ?? id++, callback_query: { id: "cb", from: { id: from, is_bot: false, first_name: "Денис" }, chat_instance: "ci", data, message: { message_id: 7, date: 0, chat: { id: from, type: "private", first_name: "Денис" }, text: "екран" } } } as Update;
     const f = o.fetch ?? tg.fetch;
-    return handleRequest(webhookRequest(update), e, telegramHandler(e, { fetch: f, botInfo, now: () => bot.now, noveltyEnabled: true, restTimer: o.rest }), undefined, { fetch: f });
+    return handleRequest(webhookRequest(update), e, telegramHandler(e, { fetch: f, botInfo: o.cold ? undefined : botInfo, now: () => bot.now, noveltyEnabled: true, restTimer: o.rest }), undefined, { fetch: f });
   };
   /** База, що відмовляє на запитах, які підпадають під `bad`. */
   const broken = (bad: (q: string) => boolean): Env => ({
@@ -316,9 +321,8 @@ describe("P8.2.4 Е2 приходить завжди", () => {
     expect(e2()).toHaveLength(1);
   });
 
-  it("база лежить, і Telegram не прийняв - 500, щоб він повторив доставку; інша кнопка - теж 500 без Е2", async () => {
-    const down = (async () => new Response("{}", { status: 502 })) as unknown as typeof fetch;
-    await expect(red(data, { env: broken(() => true), fetch: down })).rejects.toThrow("D1_ERROR");
+  it("база лежить, і Telegram не приймає нічого - 500, щоб він повторив доставку; інша кнопка - як і раніше, без Е2", async () => {
+    expect((await red(data, { env: broken(() => true), fetch: failing(99, 99) })).status).toBe(500);
     await expect(red(data.replace("e:r:", "e:m:"), { env: broken(() => true) })).rejects.toThrow("D1_ERROR");
     expect(tg.calls).toEqual([]);
   });
@@ -336,14 +340,189 @@ describe("P8.2.4 Е2 приходить завжди", () => {
     expect(await events()).toHaveLength(1);
   });
 
-  it("перша відправка впала - друга спроба доносить текст", async () => {
-    let first = true;
-    await red(data, { fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (first && String(input instanceof Request ? input.url : input).endsWith("sendMessage")) { first = false; throw new Error("network"); }
+  const method = (input: RequestInfo | URL): string => String(input instanceof Request ? input.url : input).split("/").at(-1)!;
+  /** Перші `sends` відправок тексту й перші `alerts` відповідей на натискання падають: мережа або `answer`. */
+  const failing = (sends: number, alerts = 0, answer: () => Response | Promise<Response> = () => { throw new Error("network"); }): typeof fetch =>
+    (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const m = method(input);
+      if (/^(sendMessage|editMessageText)$/.test(m) && sends-- > 0) return answer();
+      if (m === "answerCallbackQuery" && alerts-- > 0) return answer();
       return tg.fetch(input, init);
-    }) as typeof fetch });
+    }) as typeof fetch;
+  const status = (code: number, retry?: number) => () => new Response(JSON.stringify({ ok: false, error_code: code, description: "x", parameters: retry === undefined ? undefined : { retry_after: retry } }), { status: code });
+  const spyRest = () => {
+    const calls: string[] = [];
+    const rest: RestTimerPort = { arm: async () => void calls.push("arm"), cancel: async () => void calls.push("cancel"), screen: async () => undefined };
+    return { calls, rest };
+  };
+  const answers = () => tg.calls.filter((c) => c.method === "answerCallbackQuery").map((c) => c.payload);
+  const SHARP = [{ e: 1, level: "sharp", n: 1 }];
+
+  it("п.1 перша відправка впала - друга доносить текст, вікна немає", async () => {
+    await red(data, { fetch: failing(1) });
     expect(e2()).toHaveLength(1);
-    expect(await events()).toHaveLength(1);
+    expect(answers().map((a) => a.text)).toEqual([undefined]);
+    expect(await events()).toEqual(SHARP);
+  });
+
+  it("п.1 дві відправки впали - спливне вікно зі 103, тоді третя спроба; таймер і позначка є", async () => {
+    const { calls, rest } = spyRest();
+    expect((await red(data, { fetch: failing(2), rest })).status).toBe(200);
+    expect(answers()).toMatchObject([{ text: ALERT, show_alert: true }]); // рівно одна відповідь на натискання
+    expect(e2()).toHaveLength(1);
+    expect(other()).toEqual([]);
+    expect(await events()).toEqual(SHARP);
+    expect(calls).toEqual(["cancel"]);
+  });
+
+  it("п.1 текст не дійшов зовсім - вікно є, 200, позначка й таймер є, «щось пішло не так» немає", async () => {
+    const { calls, rest } = spyRest();
+    const sent: string[] = [];
+    const f = failing(99);
+    const r = await red(data, { rest, fetch: (async (i: RequestInfo | URL, init?: RequestInit) => { if (method(i) === "sendMessage") sent.push((JSON.parse(String(init!.body)) as { text: string }).text); return f(i, init); }) as typeof fetch });
+    expect(r.status).toBe(200);
+    expect(sent).toEqual([E2, E2, E2]);
+    expect(answers()).toMatchObject([{ text: ALERT, show_alert: true }]);
+    expect(await events()).toEqual(SHARP);
+    expect(calls).toEqual(["cancel"]);
+  });
+
+  it("п.1 не дійшло нічого - 500; повтор доставки шле Е2, але знятої 🛑 не повертає", async () => {
+    const tried: string[] = [];
+    const f = failing(99, 99);
+    const r = await red(data, { id: 777, fetch: (async (i: RequestInfo | URL, init?: RequestInit) => { if (method(i) === "sendMessage") tried.push((JSON.parse(String(init!.body)) as { text: string }).text); return f(i, init); }) as typeof fetch });
+    expect(r.status).toBe(500);
+    expect(tried).toEqual([E2, E2, E2]); // «Щось пішло не так» навіть не пробували
+    expect(tg.calls.filter((c) => c.method !== "editMessageReplyMarkup")).toEqual([]);
+    expect(await events()).toEqual(SHARP);
+    await bot.tap(data.replace("e:r:", "e:u:"));
+    expect(await events()).toEqual([]);
+    expect((await red(data, { id: 777 })).status).toBe(200);
+    expect(e2()).toHaveLength(1);
+    expect(await events()).toEqual([]);
+  });
+
+  it("п.1 429: чекаємо стільки, скільки просять; забагато - не чекаємо, а показуємо вікно", async () => {
+    let t = Date.now();
+    await red(data, { fetch: failing(1, 0, status(429, 1)) });
+    expect(Date.now() - t).toBeGreaterThanOrEqual(1000);
+    expect(e2()).toHaveLength(1);
+    t = Date.now();
+    await red(data, { fetch: failing(99, 0, status(429, 60)) });
+    expect(Date.now() - t).toBeLessThan(3000);
+    expect(answers().at(-1)).toMatchObject({ text: ALERT, show_alert: true });
+  });
+
+  it("п.1 бота заблоковано - одна спроба, без нескінченних повторів", async () => {
+    let n = 0;
+    expect((await red(data, { fetch: failing(99, 99, () => { n++; return status(403)(); }) })).status).toBe(200);
+    expect(n).toBeLessThanOrEqual(2); // текст і звичайна відповідь на натискання
+    expect(await events()).toEqual(SHARP);
+  });
+
+  it("п.1 відправка зависла - за 5 с друга спроба; позначка не чекає", async () => {
+    const p = red(data, { fetch: failing(1, 0, () => new Promise<Response>(() => undefined)) });
+    await vi.waitFor(async () => expect(await events()).toEqual(SHARP), { timeout: 3000 });
+    expect(e2()).toEqual([]);
+    await p;
+    expect(e2()).toHaveLength(1);
+  }, 15_000);
+
+  it("вікно: до 200 символів, без тегів, зі 103", () => {
+    expect([...ALERT].length).toBeLessThanOrEqual(200);
+    expect(ALERT).not.toMatch(/[<>&]/);
+  });
+
+  it("холодний ізолят: без getMe, одразу Е2", async () => {
+    await red(data, { cold: true });
+    expect(tg.calls[0]).toMatchObject({ method: "sendMessage", payload: { text: E2 } });
+    expect(tg.calls.some((c) => c.method === "getMe")).toBe(false);
+  });
+
+  it("п.5 [Помилково] одразу, поки відповідь на натискання ще висить: позначку знято назавжди", async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const p = red(data, { fetch: (async (i: RequestInfo | URL, init?: RequestInit) => { if (/answer|Markup/.test(method(i))) await gate; return tg.fetch(i, init); }) as typeof fetch });
+    await vi.waitFor(async () => expect([e2().length, await events()]).toEqual([1, SHARP]));
+    await bot.tap(data.replace("e:r:", "e:u:"));
+    open();
+    await p;
+    expect(await events()).toEqual([]);
+    expect(bot.view().text).toContain("Підхід 2/3");
+  });
+
+  it("п.6 доступу вже немає, база жива - Е2 є; у базу чужого не пишемо", async () => {
+    const before = await all("SELECT update_id FROM processed_updates ORDER BY update_id");
+    expect((await red(data, { from: STRANGER })).status).toBe(200);
+    expect(e2()).toHaveLength(1);
+    expect(await all("SELECT update_id FROM processed_updates ORDER BY update_id")).toEqual(before);
+    expect(await all("SELECT id FROM users")).toEqual([{ id: OWNER }]);
+    expect(await events()).toEqual([]);
+  });
+
+  /** База, що відповідає на все через `ms`. */
+  const slow = (ms: number): Env => ({
+    ...env,
+    DB: new Proxy(env.DB, {
+      get(t, k) {
+        const v = Reflect.get(t, k) as unknown;
+        if (k !== "prepare") return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+        const wrap = (s: D1PreparedStatement): D1PreparedStatement =>
+          new Proxy(s, {
+            get(a, b) {
+              const x = Reflect.get(a, b) as (...z: unknown[]) => unknown;
+              if (b === "bind") return (...z: unknown[]) => wrap(a.bind(...z));
+              return typeof x === "function" ? async (...z: unknown[]) => (await new Promise((r) => setTimeout(r, ms)), x.apply(a, z)) : x;
+            },
+          });
+        return (q: string) => wrap(t.prepare(q));
+      },
+    }),
+  });
+
+  it.each([["e:r:", "sendMessage", E2], ["e:o:", "editMessageText", E1]])("п.8 база відповідає по 600 мс: %s приходить одразу", async (a, m, text) => {
+    const t = Date.now();
+    const p = red(data.replace("e:r:", a), { env: slow(600) });
+    await vi.waitFor(() => expect(tg.calls.some((c) => c.method === m && c.payload.text === text)).toBe(true), { timeout: 500 });
+    expect(Date.now() - t).toBeLessThan(500);
+    await p;
+    expect(await events()).toEqual(a === "e:r:" ? SHARP : []);
+  }, 20_000);
+
+  it("п.7 Е1: Telegram не приймає - вікно зі 103; таймер знято", async () => {
+    const { calls, rest } = spyRest();
+    expect((await red(data.replace("e:r:", "e:o:"), { fetch: failing(99), rest })).status).toBe(200);
+    expect(answers()).toMatchObject([{ text: ALERT, show_alert: true }]);
+    expect(calls).toEqual(["cancel"]);
+  });
+
+  it("п.12 стара 🛑 вправи A, а людина вже на B з підходом: позначка на B", async () => {
+    await bot.tap(data.replace("e:r:", "e:u:")); // екран
+    for (let i = 0; i < 3; i++) await bot.press("✅");
+    expect(bot.view().text).toContain("Жим лежачи");
+    await red(data);
+    expect(await events()).toEqual([{ e: 2, level: "sharp", n: 1 }]);
+  });
+
+  it("п.11 стара 🛑, коли все зроблено: кнопки є й після /trening, повтору дня не обіцяємо, оцінки не просимо - далі день B", async () => {
+    await bot.tap(data.replace("e:r:", "e:u:"));
+    await bot.finish();
+    await bot.tap(data);
+    await bot.say("/trening");
+    expect(bot.view().text).toBe(E2);
+    await bot.press("🏁");
+    expect(bot.view().text).toBe(E3_SHARP.replace(" Цей день повториться наступного разу.", ""));
+    await bot.say("/trening");
+    expect(bot.view().text).not.toContain("оцінка");
+    expect((await all<{ code: string }>("SELECT d.code FROM workouts w JOIN program_days d ON d.id = w.program_day_id ORDER BY w.id")).map((r) => r.code)).toEqual(["A", "B"]);
+  });
+
+  it("m1, m10 відпочинок, поставлений уже після Е1, гасять і 🛑, і [🏁]", async () => {
+    const { calls, rest } = spyRest();
+    await red(data, { rest });
+    expect(calls).toEqual(["cancel"]);
+    await red(data.replace("e:r:", "e:z:"), { rest });
+    expect(calls).toEqual(["cancel", "cancel"]);
   });
 
   it("тренування закрите - Е2 є, його порожні кнопки прибрано, події немає", async () => {
@@ -371,14 +550,14 @@ describe("P8.2.4 Е2 приходить завжди", () => {
     expect((await workouts())[0]!.status).toBe("active");
   });
 
-  it("Е1 відкривається й тоді, коли база лежить після дедупу й профілю", async () => {
-    await red(data.replace("e:r:", "e:o:"), { env: broken((q) => /workouts|pain_events/.test(q)) });
+  it.each([["уся", () => true], ["після дедупу", (q: string) => !/processed_updates/.test(q)]] as [string, (q: string) => boolean][])("п.7 Е1 приходить, коли база лежить: %s", async (_n, bad) => {
+    expect((await red(data.replace("e:r:", "e:o:"), { env: broken(bad) })).status).toBe(200);
     expect(tg.calls.filter((c) => c.method === "editMessageText").map((c) => c.payload.text)).toEqual([E1]);
   });
 
   it("у журналі немає ні рівня, ні вправи, ні слова про біль у людини", async () => {
     await red(data, { env: broken((q) => /INSERT INTO pain_events/.test(q)) });
-    expect(warn.mock.calls).toEqual([["pain_stop_failed", { step: "record", error: "Error" }]]);
+    expect(warn.mock.calls).toEqual([["pain_step_failed", { step: "record", error: "Error" }]]);
   });
 });
 
@@ -504,6 +683,65 @@ describe("P8.2.8–P8.2.14 легше", () => {
     expect(bot.view().text).toContain("Підхід 2/3 · ціль <b>80 кг");
   });
 
+  const goal = (): string => bot.view().text.match(/ціль <b>(.+?) кг/)![1]!;
+  it.each([0, 1])("п.3 після %i підходів поставлено 30, [🪶] дає 20: жоден екран сам не показує більше", async (done) => {
+    await strong();
+    await bot.start();
+    for (let i = 0; i < done; i++) await bot.press("✅");
+    await bot.press("⚖️ Вага");
+    await bot.say("30");
+    await hurts();
+    await bot.press("🩹 Дискомфорт");
+    expect(labels()).toContain("🪶 Легша вага: 20 кг");
+    await bot.press("🪶");
+    expect(goal()).toBe("20");
+    await bot.say("/trening");
+    expect(goal()).toBe("20");
+    await bot.press("⚖️ Вага");
+    await bot.press("↩️ Скасувати");
+    expect(goal()).toBe("20");
+    await bot.press("Техніка");
+    expect(goal()).toBe("20");
+    // Змінила сама людина - її вага й лишається.
+    await bot.press("⚖️ Вага");
+    await bot.say("25");
+    await bot.press("✅");
+    expect(goal()).toBe("25");
+    await bot.say("/trening");
+    expect(goal()).toBe("25");
+  });
+
+  it("m6 [🪶] лишає обрані повтори", async () => {
+    await strong();
+    await bot.start();
+    await bot.press("+1");
+    await bot.press("+1");
+    await hurts();
+    await bot.press("🩹 Дискомфорт");
+    await bot.press("🪶");
+    expect(bot.view().text).toContain("ціль <b>40 кг × 8</b>");
+    expect(bot.view().text).not.toContain("Теж навантажує"); // m4: про саму вправу, що боліла, «теж» не кажемо
+  });
+
+  it("m11 🛑 на обраній заміні без підходів - позначка на заміні", async () => {
+    await bot.start();
+    await bot.press("🔁 Замінити");
+    await bot.press("Жим ногами");
+    await hurts();
+    await bot.press("🛑");
+    expect(await events()).toEqual([{ e: 7, level: "sharp", n: 0 }]);
+  });
+
+  it("п.9 легше нікуди: ні ваги, ні мʼякшої - «можна легше» не кажемо", async () => {
+    await run("UPDATE program_exercises SET exercise_id = 13 WHERE id = 1");
+    await bot.start();
+    await bot.press("✅");
+    await hurts();
+    await bot.press("🩹 Дискомфорт");
+    expect(bot.view().text).toBe(`🩹 «Підтягування»: через біль не продовжуй. Краще закінчити цю вправу.\n${KEPT}`);
+    expect(labels()).toEqual(["⏭ Закінчити вправу", "🏁 Завершити", "↩️ Назад"]);
+  });
+
   it("P8.2.12 найменша вага - [🪶] немає; вправа без ваги - теж", async () => {
     await bot.start();
     await hurts();
@@ -611,7 +849,7 @@ describe("P8.2.8–P8.2.14 легше", () => {
     expect(await events()).toEqual([]);
     const w = (await workouts())[0]!;
     // Та сама гонка вже в базі: підхід ліг між читанням і записом.
-    expect(await repo.recordPain(OWNER, w.id, { exerciseId: 1, level: "mild", setsDone: 0 }, bot.now, { id: 1, to: 7 })).toBe(false);
+    expect(await repo.recordPain(OWNER, w.id, { exerciseId: 1, level: "mild", setsDone: 0, lighterKg: null }, bot.now, { id: 1, to: 7 })).toBe(false);
     expect(await events()).toEqual([]);
     await repo.stopWorkout(OWNER, w.id, bot.now);
     const n = (await setRows()).length;
@@ -657,6 +895,48 @@ describe("сесія з болем поза прогресією", () => {
     expect(bot.view().text).not.toMatch(/вийшли всі|коротко|Вага та сама/);
   });
 
+  it("m5 біль, а тоді перерва: чому легше - пояснюємо перервою", async () => {
+    await strong();
+    await doneA();
+    await doneA({ pain: 1 });
+    bot.now += 30 * DAY;
+    await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, "A"))!.id, bot.now);
+    await bot.say("/trening");
+    expect(bot.view().text).toContain("Після перерви йдемо легше, поступово повертаємось до 50 кг");
+    const s = (await repo.getProgramDay(OWNER, "A"))!.slots[0]!;
+    expect((await prescribeSlot(repo, OWNER, s.exercise, s, bot.now, true)).reason).toBe("return");
+  });
+
+  it("m8, m9 новизна: сесія з болем випадає лише в тієї вправи, що боліла", async () => {
+    const ids = [await doneA(), await doneA({ pain: 2 }), await doneA()];
+    const sessions = (await repo.getNoveltyState(OWNER))!.sessions as unknown as ReadonlyMap<number, readonly { workoutId: number }[]>;
+    expect(sessions.get(2)!.map((s) => s.workoutId)).toEqual([ids[0], ids[2]]);
+    expect(sessions.get(1)!.map((s) => s.workoutId)).toEqual(ids);
+  });
+
+  it("m7 пізня оцінка тренування з болем: ні ±1 підходу, ні картки; без болю - підхід додали б", async () => {
+    const late = async (pain: boolean): Promise<unknown[]> => {
+      await bot.fresh();
+      await repo.setNovelty(OWNER, "some", T0);
+      await repo.upsertProfile(OWNER, { place: "gym", limits: "", level: "adv", sessionMin: 90 }, T0);
+      for (let i = 0; i < 4; i++) await doneA({ reps: (t) => t, effort: 2 });
+      const day = (await repo.getProgramDay(OWNER, "A"))!;
+      const { workout: w } = (await repo.startWorkout(OWNER, day.id, bot.now))!;
+      const before = await all("SELECT id, sets FROM program_exercises ORDER BY id");
+      await bot.say("/trening");
+      if (pain) await repo.recordPain(OWNER, w.id, { exerciseId: 5, level: "mild", setsDone: 0, lighterKg: null }, bot.now);
+      await bot.finish();
+      bot.now += 5 * 3_600_000;
+      await bot.say("/trening");
+      await bot.tap(`f:${w.id}:2`);
+      expect((await workouts()).at(-1)!.status).toBe("done");
+      const after = await all("SELECT id, sets FROM program_exercises ORDER BY id");
+      return after.filter((r, i) => JSON.stringify(r) !== JSON.stringify(before[i]));
+    };
+    expect(await late(false)).toHaveLength(1);
+    expect(await late(true)).toEqual([]);
+  });
+
   it("P8.2.18 тренування з болем і «важко» - не в серії; ±1 підходу, карток і виклику немає", async () => {
     await repo.setNovelty(OWNER, "some", T0);
     await run("UPDATE users SET novelty_offered_at = 1");
@@ -668,7 +948,7 @@ describe("сесія з болем поза прогресією", () => {
     // Відкрите тренування через бота: дійти до оцінки з позначкою.
     await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, "A"))!.id, bot.now);
     const w = (await workouts()).at(-1)!;
-    await repo.recordPain(OWNER, w.id, { exerciseId: 5, level: "mild", setsDone: 0 }, bot.now);
+    await repo.recordPain(OWNER, w.id, { exerciseId: 5, level: "mild", setsDone: 0, lighterKg: null }, bot.now);
     await bot.say("/trening");
     await bot.finish();
     const from = bot.tg.calls.length;
@@ -696,7 +976,7 @@ describe("сесія з болем поза прогресією", () => {
     for (let i = 0; i < 8; i++) await doneA();
     await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, "A"))!.id, bot.now);
     const w = (await workouts()).at(-1)!;
-    await repo.recordPain(OWNER, w.id, { exerciseId: 5, level: "mild", setsDone: 0 }, bot.now);
+    await repo.recordPain(OWNER, w.id, { exerciseId: 5, level: "mild", setsDone: 0, lighterKg: null }, bot.now);
     await bot.say("/trening");
     await bot.finish();
     await bot.tap(`f:${w.id}:3`);
@@ -732,9 +1012,9 @@ describe("дані й приватність", () => {
   it("чужі позначки не читаються, не пишуться й не стираються", async () => {
     await bot.start();
     const w = (await workouts())[0]!.id;
-    await repo.recordPain(OWNER, w, { exerciseId: 1, level: "sharp", setsDone: 0 }, bot.now);
+    await repo.recordPain(OWNER, w, { exerciseId: 1, level: "sharp", setsDone: 0, lighterKg: null }, bot.now);
     expect(await repo.getWorkoutPain(222, w)).toEqual([]);
-    await repo.recordPain(222, w, { exerciseId: 2, level: "mild", setsDone: 0 }, bot.now);
+    await repo.recordPain(222, w, { exerciseId: 2, level: "mild", setsDone: 0, lighterKg: null }, bot.now);
     await repo.forgetSharpPain(222, w);
     expect(await repo.purgePain(222, bot.now + DAY)).toBe(0);
     expect(await repo.stopWorkout(222, w, bot.now)).toBe(false);
@@ -744,7 +1024,7 @@ describe("дані й приватність", () => {
 
   it("закрите тренування позначки не приймає", async () => {
     const w = await doneA();
-    await repo.recordPain(OWNER, w, { exerciseId: 1, level: "mild", setsDone: 0 }, bot.now);
+    await repo.recordPain(OWNER, w, { exerciseId: 1, level: "mild", setsDone: 0, lighterKg: null }, bot.now);
     expect(await events()).toEqual([]);
   });
 
