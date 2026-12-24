@@ -120,6 +120,13 @@
       "when": 1795425988697,
       "tag": "0016_exercise_pool",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798070400000,
+      "tag": "0017_workout_slots",
+      "breakpoints": true
     }
   ]
 }

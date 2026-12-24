@@ -111,6 +111,7 @@ export const TABLES = [
   "reminders_sent",
   "cron_state",
   "body_weights",
+  "workout_slots",
   "workout_sets",
   "start_weights",
   "onboarding_state",

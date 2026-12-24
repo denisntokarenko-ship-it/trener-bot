@@ -13,7 +13,7 @@ import { ageFromBirthYear, warmupPulse } from "../domain/warmup";
 import { unitsOf } from "../domain/units";
 import { PROGRESS_BACK_CB, PROGRESS_RECENT_CB, fullProgressText, programText, progressKeyboard, progressText, recentKeyboard, weightModel } from "./progress-view";
 import { PROGRESS_EMPTY, WEIGHT_STALE, lateRatingText, recordReps, recordWeight, weightEcho, withRestHint } from "./texts";
-import { restDueAt, restHhmm, type RestTimerPort, type ScreenView } from "../domain/rest";
+import { restDueAt, restHhmm, slotOrder, type RestTimerPort, type ScreenView } from "../domain/rest";
 import {
   ANSWER,
   NOT_UNDERSTOOD,
@@ -151,10 +151,17 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     return sub ? { slot, rows, exercise: sub } : null;
   }
 
+  /**
+   * Кнопка пише лише в поточний слот. Викликається останньою, після «Записано» й перевірки номера: поки порядок слотів
+   * сталий, вона нічого не міняє, а після перестановки стара кнопка інакше записала б підхід не в ту вправу, що на екрані.
+   */
+  const isCurrent = (day: ProgramDay, sets: readonly WorkoutSetRow[], slot: Slot): boolean => position(day, sets)?.slot.id === slot.id;
+
   async function model(userId: number, w: Workout, day: ProgramDay, sets: readonly WorkoutSetRow[], o: ScreenOpts): Promise<ScreenModel | null> {
     const pos = position(day, sets);
     if (!pos) return null;
-    const { slot, rows, index } = pos;
+    const { slot, rows } = pos;
+    const order = slotOrder(day.slots, slot.id);
     const first = rows[0];
     const exercise = first
       ? first.exerciseId === slot.exercise.id
@@ -167,8 +174,8 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     return {
       workoutId: w.id,
       dayName: dayName(day),
-      slotIndex: index,
-      slotCount: day.slots.length,
+      slotIndex: order.index,
+      slotCount: order.count,
       programExerciseId: slot.id,
       sets: slot.sets,
       exercise,
@@ -264,7 +271,8 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       dayName: dayName(day),
       // Оцінка наступного дня: час між стартом і оцінкою — не тривалість тренування.
       minutes: (w.finishedAt ?? now()) - w.startedAt > STALE_AFTER_MS ? null : Math.floor(((w.finishedAt ?? now()) - w.startedAt) / 60000),
-      setsTotal: day.slots.reduce((a, s) => a + s.sets, 0),
+      // Рядки самого тренування, а не програма: інакше повторний показ після зміни підходів показав би «14 з 15».
+      setsTotal: sets.length,
       setsDone: worked.length,
       setsSkipped: sets.length - worked.length,
       volumeKg: worked.reduce((a, s) => a + (s.weightKg ?? 0) * (s.reps ?? 0), 0),
@@ -313,7 +321,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       await dropKeyboard(ctx);
       return ANSWER.finished;
     }
-    const day = await repo.getProgramDay(userId, workout.dayCode);
+    const day = await repo.getWorkoutDay(userId, workout);
     if (!day) {
       await dropKeyboard(ctx);
       return ANSWER.finished;
@@ -358,6 +366,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         const v = await resolve(userId, day, sets, cb.p, cb.e);
         if (!v || v.exercise.equipment === "bodyweight") return current(ANSWER.stale);
         if (cb.n !== v.rows.length + 1) return current(ANSWER.staleShowCurrent);
+        if (!isCurrent(day, sets, v.slot)) return current(ANSWER.stale);
         const state: AwaitState = { p: cb.p, e: cb.e, n: cb.n, r: cb.r, m: messageId ?? 0 };
         await repo.setAwaitInput(userId, workout.id, JSON.stringify(state));
         const prompt = weightPrompt(v.exercise, workout.id);
@@ -372,7 +381,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         return undefined;
       case "x": {
         const v = await resolve(userId, day, sets, cb.p, cb.e);
-        if (!v || v.rows.length > 0) return current(ANSWER.stale);
+        if (!v || v.rows.length > 0 || !isCurrent(day, sets, v.slot)) return current(ANSWER.stale);
         const m = await model(userId, workout, day, sets, { exercise: v.exercise, g: cb.g, r: cb.r });
         if (!m) return current(ANSWER.stale);
         const view: ScreenView = { p: cb.p, n: m.setNo, e: cb.e, g: cb.g, r: cb.r };
@@ -382,7 +391,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       }
       case "y": {
         const v = await resolve(userId, day, sets, cb.p, cb.e);
-        if (!v || v.rows.length > 0 || v.exercise.id === v.slot.exercise.id) return current(ANSWER.stale);
+        if (!v || v.rows.length > 0 || v.exercise.id === v.slot.exercise.id || !isCurrent(day, sets, v.slot)) return current(ANSWER.stale);
         const view: ScreenView = { p: cb.p, n: 1, e: cb.e };
         await track(view);
         await edit(ctx, await screen(userId, workout, day, sets, { exercise: v.exercise }), view);
@@ -393,6 +402,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         const v = await resolve(userId, day, sets, cb.p, cb.e);
         if (!v) return current(ANSWER.stale);
         if (cb.n !== v.rows.length + 1) return current(ANSWER.staleShowCurrent);
+        if (!isCurrent(day, sets, v.slot)) return current(ANSWER.stale);
         const cues = cb.a === "t" && cb.t === 1;
         const view: ScreenView = { p: cb.p, n: cb.n, e: cb.e, g: cb.g, r: cb.r, cues };
         await track(view);
@@ -435,6 +445,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       return current(same ? ANSWER.recorded : ANSWER.staleShowCurrent);
     }
     if (setNo !== rows.length + 1 || setNo > slot.sets) return current(ANSWER.staleShowCurrent);
+    if (!isCurrent(day, sets, slot)) return current(ANSWER.stale);
     const pres = await prescribe(userId, exercise, slot, memo);
     const row: WorkoutSetRow = {
       programExerciseId: slot.id,
@@ -450,7 +461,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     const next = position(day, after);
     // ✅, що закриває останній слот (далі екран оцінки), знімає таймер до запису в D1.
     if (!next) await cancelRest(userId);
-    const ok = await repo.upsertSet(userId, { workoutId: workout.id, ...toInput(row) });
+    const ok = await repo.upsertSet(userId, { workoutId: workout.id, position: slot.position, ...toInput(row) });
     if (!ok) return current(ANSWER.stale);
     // Новий рядок, далі є слот: відпочинок «підхід» або «між вправами» (✅ завершило слот).
     const messageId = ctx.callbackQuery?.message?.message_id;
@@ -474,6 +485,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     if (!v) return current(ANSWER.stale);
     const { slot, rows, exercise } = v;
     if (cb.n === rows.length + 1 && cb.n <= slot.sets) {
+      if (!isCurrent(day, sets, slot)) return current(ANSWER.stale);
       const pres = await prescribe(userId, exercise, slot, memo);
       // Пропуск не запускає відпочинку й знімає поточний — до запису пропуску (phase-5.md, 3.1).
       await cancelRest(userId);
@@ -489,7 +501,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
           prescribedWeightKg: pres.weightKg,
           prescribedReps: pres.targetReps,
         };
-        if (!(await repo.upsertSet(userId, { workoutId: workout.id, ...toInput(row) }))) return current(ANSWER.stale);
+        if (!(await repo.upsertSet(userId, { workoutId: workout.id, position: slot.position, ...toInput(row) }))) return current(ANSWER.stale);
         added.push(row);
       }
       await edit(ctx, await screen(userId, workout, day, [...sets, ...added], { memo }));
@@ -563,7 +575,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       if (!workout) {
         // Останнє пройдено до кінця, та оцінку забуто: спершу вона, інакше тренування випало б зі звіту.
         const unrated = await repo.getUnratedWorkout(userId);
-        const unratedDay = unrated ? await repo.getProgramDay(userId, unrated.dayCode) : null;
+        const unratedDay = unrated ? await repo.getWorkoutDay(userId, unrated) : null;
         if (unrated && unratedDay) {
           const tz = (await repo.getUserTz(userId)) ?? "Europe/Kyiv";
           await ctx.reply(lateRatingText(dayName(unratedDay), localDate(unrated.startedAt, tz)), { reply_markup: ratingKeyboard(unrated.id) });
@@ -587,7 +599,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         fresh = started.created;
       }
       if (workout.awaitInput) await repo.setAwaitInput(userId, workout.id, null);
-      const day = await repo.getProgramDay(userId, workout.dayCode);
+      const day = await repo.getWorkoutDay(userId, workout);
       if (!day) {
         await ctx.reply(NO_PROGRAM);
         return;
@@ -640,7 +652,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         await ctx.reply(hint ? `${NOT_UNDERSTOOD}\n${hint}` : NOT_UNDERSTOOD);
         return;
       }
-      const day = await repo.getProgramDay(userId, workout.dayCode);
+      const day = await repo.getWorkoutDay(userId, workout);
       const sets = await repo.getWorkoutSets(userId, workout.id);
       const v = day ? await resolve(userId, day, sets, state.p, state.e) : null;
       if (!day || !v) {
@@ -649,7 +661,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         return;
       }
       // Підказку відкрито для підходу, який уже записано (✅ на іншому екрані): застаріло, як у кнопці «Вага» (рев'ю RS, В3).
-      if (state.n !== v.rows.length + 1) {
+      if (state.n !== v.rows.length + 1 || !isCurrent(day, sets, v.slot)) {
         await repo.setAwaitInput(userId, workout.id, null);
         await ctx.reply(WEIGHT_STALE);
         const current = await screen(userId, workout, day, sets);

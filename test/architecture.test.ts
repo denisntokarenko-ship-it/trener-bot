@@ -5,6 +5,8 @@ const botFiles = import.meta.glob("../src/bot/**/*.ts", { query: "?raw", import:
 
 const aiFiles = import.meta.glob("../src/ai/**/*.ts", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
+const srcFiles = import.meta.glob("../src/**/*.ts", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
 const FORBIDDEN = [/from\s+["']drizzle-orm(\/[^"']*)?["']/, /from\s+["'][./]*\/?db\/client["']/, /import\(\s*["']drizzle-orm/];
 
 describe("архітектура", () => {
@@ -37,5 +39,14 @@ describe("архітектура", () => {
     expect(offenders.map(([path]) => path)).toEqual([]);
     expect(LITERAL.test('const x = "День A";')).toBe(true); // позитивний контроль
     expect(LITERAL.test("`День ${d.code}`")).toBe(false);
+  });
+
+  it("P7.2: підходи слота міняє лише оператор, перед яким той самий batch заморозив знімки", () => {
+    const CHANGE = /UPDATE\s+[`"]?program_exercises[`"]?\s+SET\s[^`]*\bsets\s*=|\.update\(programExercises\)/g;
+    const FROZEN = /prepare\(FREEZE_SLOT\([^\n]*\n\s*d1\.prepare\(`UPDATE program_exercises SET sets = /g;
+    const count = (re: RegExp) => Object.fromEntries(Object.entries(srcFiles).flatMap(([path, src]) => (src.match(re) ? [[path, src.match(re)!.length]] : [])));
+    expect(count(CHANGE)).toEqual({ "../src/db/repo.ts": 1 });
+    expect(count(FROZEN)).toEqual(count(CHANGE));
+    expect("UPDATE program_exercises SET exercise_id = ?, sets = 3".match(CHANGE)).toHaveLength(1); // позитивний контроль
   });
 });

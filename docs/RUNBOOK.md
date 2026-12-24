@@ -96,6 +96,10 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 
 **Факт 2026-12-24:** бекап `prod-20261224-111107`, bookmark `00000d4a-00000000-0000514b-454bdf6676ae127194f7abe908a150e1`; до `30, 30, 1, 60`, після `56, 56, 1, 115`, `pool IS NULL` 0; вправи 1–30, `sets` (240), `program_exercises` (113), `workouts` (24) без змін. Прод `a0143951` (`82f901b`), ціль відкату коду `085a7a4e`.
 
+## Реліз 7.3a — знімок тренування (міграція `0017_workout_slots`)
+
+Одразу при мержі: перевір, що активних тренувань немає (`SELECT count(*) FROM workouts WHERE status = 'active'` = 0; є - знімка в них не буде, і це теж працює) → `npm run backup:prod` → bookmark → `npm run db:migrate:prod` → `npm run deploy:prod`. **Порядок обов'язковий:** новий код без таблиці падає на `/trening`, `/progres` і нагадуваннях; старий код на новій схемі працює. Міграція створює лише порожню таблицю: після неї `workout_slots` = 0, решта лічильників ті самі. Після першого тренування - рядків стільки, скільки слотів у дні. Відкат коду - `wrangler rollback` без змін у базі: тренування без знімка читаються за програмою.
+
 ## Відкат через Time Travel
 
 - Time Travel тримає історію **30 днів на Paid** (7 на Free). Акаунт `d156e789…` — Paid за словами людини (2026-11-22); API підписок токеном wrangler не читається (Authentication error), тариф у Billing не звірено агентом. Bookmark — точка в часі; restore повертає БД цілком у цей стан.

@@ -1,0 +1,124 @@
+test = "npx vitest run test/workout-snapshot.test.ts test/workout-snapshot-flow.test.ts --reporter=dot"
+timeout = 300
+
+[[mutant]]
+id = "M20"
+file = "src/db/repo.ts"
+old = '''COALESCE(sl.sets, pe.sets) AS planned_sets, COALESCE(sl.plan_sets, pe.sets) AS plan_sets,'''
+new = '''pe.sets AS planned_sets, pe.sets AS plan_sets,'''
+why = "історія рахує підходи за поточною програмою"
+match = "P7.2.1"
+
+[[mutant]]
+id = "M21"
+file = "src/db/repo.ts"
+old = '''            d1.prepare(FREEZE_SLOT(ACCEPTED_UNAPPLIED)).bind(peId, id, userId),
+'''
+new = ''''''
+why = "зміна підходів без замороження минулих тренувань"
+match = "P7.2.2"
+
+[[mutant]]
+id = "M22"
+file = "src/db/repo.ts"
+old = '''            d1.prepare(FREEZE_SLOT(ACCEPTED_UNAPPLIED)).bind(peId, id, userId),
+            d1.prepare(`UPDATE program_exercises SET sets = ?, rep_min = ?, rep_max = ? WHERE id = ? AND ${ACCEPTED_UNAPPLIED}`).bind(sets, repMin, repMax, peId, id, userId),'''
+new = '''            d1.prepare(`UPDATE program_exercises SET sets = ?, rep_min = ?, rep_max = ? WHERE id = ? AND ${ACCEPTED_UNAPPLIED}`).bind(sets, repMin, repMax, peId, id, userId),
+            d1.prepare(FREEZE_SLOT(ACCEPTED_UNAPPLIED)).bind(peId, id, userId),'''
+why = "заморожено вже нову кількість"
+match = "P7.2.2"
+
+[[mutant]]
+id = "M46"
+file = "src/db/repo.ts"
+old = '''.leftJoin(workoutSlots, and('''
+new = '''.innerJoin(workoutSlots, and('''
+why = "тренування без знімка лишається без дня"
+match = "P7.2.6"
+
+[[mutant]]
+id = "M47"
+file = "src/bot/workout-flow.ts"
+old = '''position(day, sets)?.slot.id === slot.id;'''
+new = '''position(day, sets)?.slot.id === slot.id || true;'''
+why = "стара кнопка пише не в ту вправу, що на екрані"
+match = "P7.2.7"
+
+[[mutant]]
+id = "M57"
+file = "src/bot/workout-flow.ts"
+old = '''    const setNo = cb.n;
+'''
+new = '''    const setNo = cb.n;
+    if (!isCurrent(day, sets, slot)) return current(ANSWER.stale);
+'''
+why = "повтор ✅ закритого слота — «застаріла» замість «Записано»"
+match = "P7.2.7"
+
+[[mutant]]
+id = "M58"
+file = "src/db/repo.ts"
+old = '''COALESCE(sl.position, pe.position) = ${s.position ?? null})'''
+new = '''1 = 1)'''
+why = "запис у переставлений слот"
+match = "P7.2.11"
+
+[[mutant]]
+id = "M59"
+file = "src/db/repo.ts"
+old = '''< COALESCE((SELECT sl.sets FROM workout_slots sl WHERE sl.workout_id = workouts.id AND sl.program_exercise_id = pe.id), pe.sets)))`;'''
+new = '''< pe.sets))`;'''
+why = "скорочене тренування ніколи не пройдене"
+match = "P7.2.9"
+
+[[mutant]]
+id = "M60"
+file = "src/db/repo.ts"
+old = '''SELECT s.workout_id, pe.id, pe.position, MIN(s.exercise_id), pe.sets'''
+new = '''SELECT s.workout_id, pe.id, pe.position, pe.exercise_id, pe.sets'''
+why = "заморожено вправу програми, а не виконану"
+match = "P7.2.10"
+
+[[mutant]]
+id = "M61"
+file = "src/bot/workout-flow.ts"
+old = '''    const day = await repo.getWorkoutDay(userId, workout);
+    if (!day) {'''
+new = '''    const day = await repo.getProgramDay(userId, workout.dayCode);
+    if (!day) {'''
+why = "підсумок старого тренування — за днем нового плану"
+match = "P7.2.12"
+
+[[mutant]]
+id = "M69"
+file = "src/db/repo.ts"
+old = '''!x.session.cut || all[i - 1]?.session.cut)'''
+new = '''!x.session.cut)'''
+why = "хто щоразу тренується коротко, стоїть на місці"
+match = "P7.2.13"
+
+[[mutant]]
+id = "M69b"
+file = "src/db/repo.ts"
+old = '''const read = cut === "skip" ? 2 * n + 2 : n;'''
+new = '''const read = n;'''
+why = "скорочені сесії витісняють повні з вікна"
+match = "вікно n"
+
+[[mutant]]
+id = "M69c"
+file = "src/bot/prescribe.ts"
+old = '''PRESCRIPTION_SESSIONS, "skip")'''
+new = '''PRESCRIPTION_SESSIONS)'''
+why = "скорочене тренування збиває призначення"
+match = "скорочене тренування після повного"
+
+[[mutant]]
+id = "M20b"
+file = "src/db/repo.ts"
+old = '''AND w.started_at = ?2
+'''
+new = '''AND ?2 > 0
+'''
+why = "повторний старт дописує знімок чужому тренуванню"
+match = "Г18"
