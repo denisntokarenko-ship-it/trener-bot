@@ -134,6 +134,8 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 
 `npx wrangler d1 migrations list DB --remote --env production`: незастосована лише `0021`. Далі: `npm run backup:prod` → bookmark → лічильники → `npm run db:migrate:prod` → `npm run deploy:prod` → `/health`. **Порядок «міграція → деплой» обов'язковий:** новий код без таблиці падає на `/trening`, `/prohrama`, кнопках вправи й ранковому нагадуванні. Старий код на новій схемі працює. Міграція створює лише порожню таблицю: `SELECT count(*) FROM pain_events` = 0, `workouts`, `workout_sets`, `program_exercises` ті самі.
 
+**Факт 2026-12-24:** бекап `prod-20261224-212355`, bookmark `00000d84-00000000-0000514b-1221e24ed77d8aa741151236b8d206e7`; до й після: `workouts` 24, `workout_sets` 240, `program_exercises` 113 (сума 272740), відкритих тренувань 0; `pain_events` 0. Прод `371f06b6-f42b-468a-a85e-03401b733431` (`91880a1`), `/health` ok; попередня версія - `c69d1c64-d7d1-4f4d-b073-436df842518c`. Живу перевірку нижче не зроблено.
+
 **Перевірка після деплою (тестовий акаунт):** `/trening` → [⋯ Ще] → [🩹 Болить] → [🛑] → окреме повідомлення з «103» → [↩️ Помилково] → екран вправи, `pain_events` = 0. Відпочинок, що йшов, гасне й не нагадує.
 
 **У логах:** `pain_send_failed` - Telegram не прийняв Е1/Е2 (номер спроби); `update failed` поруч і 500 вебхуку - людина не побачила нічого, Telegram повторить. `pain_step_failed` з `step: record` - текст дійшов, позначка ні. Кнопки [🩹 Болить] і [🛑] навмисно минають перевірку доступу й дедуп (`src/app.ts`).
