@@ -369,7 +369,7 @@
 ```
 Завдання 7.3d. Ворота: 7.3c ✅ і рев'ю 7.3c ✅ у docs/PROGRESS.md на origin/main. Інакше зупинись.
 Гілка від свіжого origin/main: phase-7/03d-workout-control.
-Прочитай docs/spec/phase-7-workout.md, docs/spec/phase-7-snapshot.md, у docs/spec/phase-7.md - розділи 1 і 8 (dayMinutes), docs/spec/00-common.md, src/bot/workout-flow.ts, src/bot/workout-view.ts, src/domain/rest.ts.
+Прочитай docs/spec/phase-7-workout.md, docs/spec/phase-7-snapshot.md, у docs/spec/phase-7.md - «Головне правило» з вимикачем, розділи 1 і 8 (dayMinutes), у docs/spec/phase-7-criteria.md - P7.3.7, P7.9, P7.10, docs/spec/00-common.md, src/bot/workout-flow.ts, src/bot/workout-view.ts, src/domain/rest.ts.
 
 Робиш за спекою: [⋯ Ще] і «Зробити пізніше»; «Коротше» на екрані розминки; shortPlan чистою функцією, з чергуванням опор. Кнопки - лише за NOVELTY_ENABLED (workoutControls(), P7.3.7). Нової міграції немає. Чинні кнопки не переїжджають (тест-еталон клавіатури).
 Гонки Г13-Г17. Мутанти docs/mutants/7.3d.toml: М35-М43, М64-М66.
