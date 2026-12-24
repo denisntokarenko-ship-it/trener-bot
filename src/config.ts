@@ -146,6 +146,8 @@ export const REST_EARLY_MS = 1000;
 export const NOVELTY_ENABLED = false;
 /** Після стількох `done`-тренувань один раз пропонуємо рівень новизни: новачок спершу вчить техніку. */
 export const NOVELTY_OFFER_AFTER = 6;
+/** Картки про одну вправу мовчать, доки після попереднього рішення блоку не минуло стількох `done`. */
+export const CARD_MIN_DONE = 3;
 
 // --- Фаза 6: гостьові запрошення (docs/spec/phase-6.md, розділ 3). ---
 

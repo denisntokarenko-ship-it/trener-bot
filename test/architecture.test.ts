@@ -45,7 +45,7 @@ describe("архітектура", () => {
     const CHANGE = /UPDATE\s+[`"]?program_exercises[`"]?\s+SET\s[^`]*\bsets\s*=|\.update\(programExercises\)/g;
     const FROZEN = /prepare\(FREEZE_SLOT\([^\n]*\n\s*d1\.prepare\(`UPDATE program_exercises SET sets = /g;
     const count = (re: RegExp) => Object.fromEntries(Object.entries(srcFiles).flatMap(([path, src]) => (src.match(re) ? [[path, src.match(re)!.length]] : [])));
-    expect(count(CHANGE)).toEqual({ "../src/db/repo.ts": 1 });
+    expect(count(CHANGE)).toEqual({ "../src/db/repo.ts": 2 });
     expect(count(FROZEN)).toEqual(count(CHANGE));
     expect("UPDATE program_exercises SET exercise_id = ?, sets = 3".match(CHANGE)).toHaveLength(1); // позитивний контроль
   });

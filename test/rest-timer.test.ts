@@ -1331,7 +1331,7 @@ describe("нагадування — новий екран вправи замі
   });
 
   it("P7.3.7 правило «28 днів» у нагадуванні таймера — лише з увімкненою новизною", async () => {
-    await repo.setNovelty(OWNER, "some");
+    await repo.setNovelty(OWNER, "some", nowMs);
     await env.DB.prepare("UPDATE program_exercises SET rep_min = 6, rep_max = 10 WHERE id = 3").run();
     const day = (await repo.getProgramDay(OWNER, "A"))!;
     for (let d = 30; d > 0; d -= 3) {

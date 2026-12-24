@@ -231,6 +231,29 @@ export const workoutSlots = sqliteTable(
   ],
 );
 
+/** Картки новизни з кнопками (docs/spec/phase-7.md, розділи 6 і 10); один `pending` на людину. */
+export const noveltyOffers = sqliteTable(
+  "novelty_offers",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id").notNull().references(() => users.id),
+    programId: integer("program_id").notNull().references(() => programs.id),
+    kind: text("kind", { enum: ["block", "harder", "easier", "swap"] }).notNull(),
+    programExerciseId: integer("program_exercise_id").references(() => programExercises.id),
+    payloadJson: text("payload_json").notNull(),
+    status: text("status", { enum: ["pending", "a", "b", "keep", "expired"] }).notNull(),
+    createdAt: integer("created_at").notNull(),
+    decidedAt: integer("decided_at"),
+  },
+  (t) => [
+    check("novelty_offers_kind", sql`${t.kind} IN ('block', 'harder', 'easier', 'swap')`),
+    check("novelty_offers_status", sql`${t.status} IN ('pending', 'a', 'b', 'keep', 'expired')`),
+    check("novelty_offers_payload", sql`length(${t.payloadJson}) <= 1024 AND json_valid(${t.payloadJson})`),
+    check("novelty_offers_slot", sql`(${t.kind} = 'block') = (${t.programExerciseId} IS NULL)`),
+    uniqueIndex("novelty_offers_one_pending").on(t.userId).where(sql`status = 'pending'`),
+  ],
+);
+
 // --- Фаза 1b: профіль, анкета, стартові ваги (docs/spec/phase-1b.md, §2). Час — UTC мс. ---
 
 const GOALS_SQL = "'lose_fat', 'muscle', 'recomp', 'strength', 'health', 'other'";

@@ -385,6 +385,11 @@ describe("P7.6 застій, стеля, повернення", () => {
     expect(stall([[60, [6, 6, 5]], [60, [6, 5, 5]], [50, [6, 6, 6]], [50, [7, 7, 7]]])).toBe(null);
     expect(stall([[60, [8, 8, 8]], [60, [8, 8, 8]], [60, [8, 8, 8]]])).toBe(null);
     expect(stall([[4, [8]], [6, [6]], [4, [8]], [6, [6]], [4, [8]]])).toBe("circle");
+    // Відкати є, але вага росте: новий максимум, вищий рівень відкату чи вже знову вгорі — не коло.
+    expect(stall([[40, [6]], [45, [6]], [40, [6]], [45, [6]], [40, [6]], [45, [6]], [50, [6]]])).toBe(null);
+    expect(stall([[40, [6]], [45, [6]], [42, [6]], [47, [6]], [44, [6]]])).toBe(null);
+    expect(stall([[40, [6]], [45, [6]], [40, [6]], [45, [6]], [40, [6]], [45, [6]]])).toBe(null);
+    expect(stall([[45, [6]], [50, [6]], [45, [6]], [50, [6]], [40, [6]]])).toBe("circle"); // відкотилась ще нижче
     // Одне падіння — ще не коло; вага більша — це ріст, а не застій.
     expect(stall([[4, [8]], [6, [6]], [4, [8]]])).toBe(null);
     expect(stall([[60, [8, 8, 8]], [65, [6, 6, 6]], [70, [6, 6, 6]], [75, [6, 6, 6]]])).toBe(null);
@@ -401,7 +406,16 @@ describe("P7.6 застій, стеля, повернення", () => {
     expect(swapOffer({ ...input, level: "off" })).toBe(null);
     // Заміну вже робили — спершу та, якої ще не було.
     const seen: WorkoutRecord[] = [{ startedAt: T0, slots: [{ slotId: 9, fresh: null, rows: [{ exerciseId: 7, skipped: false }] }] }];
+    const mid = card(d, s, { ...NOVICE, level: "mid" }, { justDone: new Set([1]), history: seen });
+    expect(swapOffer(mid)!.to).toBe(idOf("barbell-front-squat"));
+    // Тренажер уже пробували або він у програмі — тоді гантель: між двома вправами по колу не ганяємо.
     expect(swapOffer({ ...input, history: seen })!.to).toBe(idOf("goblet-squat"));
+    expect(swapOffer(card(day([[1, 3, 6, 10], [7, 3, 6, 10]]), s, NOVICE, { justDone: new Set([1]) }))!.to).toBe(idOf("goblet-squat"));
+    // Вправу поставила картка — застій доводять лише сесії після неї; картка іншого слота чи вправи ні до чого.
+    const placedAt = (n: number) => ({ ...input, placed: [{ slotId: 1, to: 1, at: T0 + n * 3 * DAY }] });
+    expect(swapOffer(placedAt(0))).toBe(null);
+    expect(swapOffer(placedAt(-1))).not.toBe(null);
+    expect(swapOffer({ ...input, placed: [{ slotId: 2, to: 1, at: T0 + 30 * DAY }, { slotId: 1, to: 7, at: T0 + 30 * DAY }] })).not.toBe(null);
   });
 
   it("P7.6.1 опору не міняють на ізоляцію, навіть коли інших кандидатів немає", () => {

@@ -1,0 +1,318 @@
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot"
+timeout = 300
+
+[[mutant]]
+id = "M29"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.6"
+old = '''              NO_ACTIVE_WORKOUT(user),
+'''
+new = ''''''
+why = "заміна посеред тренування"
+match = "P7.5.6"
+
+[[mutant]]
+id = "M30"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.7"
+old = '''...pairs.flatMap(([slot, from, to]) => ['''
+new = '''...pairs.slice(0, 1).flatMap(([slot, from, to]) => ['''
+why = "перевірено лише перший слот варіанта"
+match = "P7.5.7"
+
+[[mutant]]
+id = "M31"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.8"
+old = '''&& fitsProfile(catalog.get(to)!, plan)'''
+new = ''''''
+why = "обмеження й рівень після картки не звіряються"
+match = "P7.5.8"
+
+[[mutant]]
+id = "M31b"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.8"
+old = '''                fitsUser(int(to), user),
+'''
+new = ''''''
+why = "оператор рішення не знає обмежень"
+match = "P7.5.8"
+
+[[mutant]]
+id = "M32"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.10"
+old = '''FROM novelty_offers WHERE id = ? AND user_id = ?`).bind(id, userId).first<OfferRow>()'''
+new = '''FROM novelty_offers WHERE id = ? AND ? > 0`).bind(id, userId).first<OfferRow>()'''
+why = "чужа картка видна (рішення все одно тримає UPDATE)"
+match = "P7.5.10"
+
+[[mutant]]
+id = "M33"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.7.6"
+old = '''` AND pe.sets = ${int(from)}`)}'''
+new = '''"")}'''
+why = "±1 поверх уже зміненої кількості"
+match = "P7.7.6"
+
+[[mutant]]
+id = "M33b"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.7.6"
+old = '''} AND ${NO_ACTIVE_WORKOUT(int(userId))} AND ${WANTS'''
+new = '''} AND ${WANTS'''
+why = "підходи міняються посеред нового тренування"
+match = "P7.7.6"
+
+[[mutant]]
+id = "M33c"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.2.1"
+old = '''        d1.prepare(FREEZE_SLOT(allowed)).bind(slotId),
+'''
+new = '''        d1.prepare("SELECT 1"),
+'''
+why = "+1 перераховує минулі сесії"
+match = "P7.2.1"
+
+[[mutant]]
+id = "M48"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t бюджет"
+old = '''    if (level === "off") return NOTHING;
+'''
+new = ''''''
+why = "без згоди бот однаково читає й рахує новизну (записів не дає ще й SQL)"
+match = "бюджет D1"
+
+[[mutant]]
+id = "M90"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5.10"
+old = '''    if (inBlock < CARD_MIN_DONE)'''
+new = '''    if (inBlock < 0)'''
+why = "картка застою одразу після рішення блоку"
+match = "P7.5.10"
+
+[[mutant]]
+id = "M91"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.3.4"
+old = '''...(level === "off" ? [d1'''
+new = '''...(level === null ? [d1'''
+why = "«Без змін» лишає картку живою"
+match = "P7.3.4"
+
+[[mutant]]
+id = "M92"
+file = "src/bot/novelty-flow.ts"
+old = '''      await repo.deleteNoveltyOffer(userId, id);
+'''
+new = ''''''
+why = "недоставлена картка з'їдає нагоду"
+match = "не дійшла"
+
+[[mutant]]
+id = "M93"
+file = "src/bot/workout-flow.ts"
+old = '''after?.notes) });
+          return rated'''
+new = '''after?.notes) });
+          await after?.sendCard(ctx);
+          return rated'''
+why = "забута оцінка дає картку"
+match = "забута оцінка"
+
+[[mutant]]
+id = "M94"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t P7.5"
+old = '''o.id = ? AND o.user_id = ? AND o.status = ? AND o.decided_at = ?)'''
+new = '''o.id = ? AND o.user_id = ? AND (o.status = ? OR 1) AND (o.decided_at = ? OR 1))'''
+why = "заміна без прийнятого рішення"
+match = "P7.5"
+
+[[mutant]]
+id = "R10"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t видалили"
+old = '''/not modified|message to edit not found/i'''
+new = '''/not modified/i'''
+why = "кнопка на видаленому повідомленні пише збій у лог"
+match = "видалили"
+
+[[mutant]]
+id = "C1"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty.test.ts --reporter=dot -t P7.6.1"
+old = '''return low !== undefined && low <= before! && weights.at(-1) === low ?'''
+new = '''return low !== undefined ?'''
+why = "замінити опору, яка щойно побила рекорд"
+match = "P7.6.1"
+
+[[mutant]]
+id = "C1b"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty.test.ts --reporter=dot -t P7.6.1"
+old = '''low <= before! && '''
+new = ''''''
+why = "відкати, кожен вищий за попередній, названо колом"
+match = "P7.6.1"
+
+[[mutant]]
+id = "C2"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t опорі"
+old = '''if (change.to > change.from) input.justDone'''
+new = '''if (change.to > 99) input.justDone'''
+why = "в одному повідомленні +1 підхід і заміна тієї самої вправи"
+match = "щойно отримала"
+
+[[mutant]]
+id = "C3"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t новий"
+old = '''"EXISTS (SELECT 1 FROM programs p WHERE p.id = novelty_offers.program_id AND p.user_id = novelty_offers.user_id AND p.active = 1)",'''
+new = ''''''
+why = "картка старого плану міняє вже неактивну програму"
+match = "новий план"
+
+[[mutant]]
+id = "C4"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t скороченого"
+old = '''const quiet = state.recent.at(-1)?.shortened !== false;'''
+new = '''const quiet = false;'''
+why = "картка після короткого тренування"
+match = "після скороченого"
+
+[[mutant]]
+id = "C5"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t скороченого"
+old = '''
+               AND NOT EXISTS (SELECT 1 FROM workout_slots sl WHERE sl.workout_id = ?4 AND sl.sets < sl.plan_sets)`,'''
+new = ''' AND ?4 > 0`,'''
+why = "пропозиція рівня після короткого тренування"
+match = "після скороченого"
+
+[[mutant]]
+id = "C6"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t підсумок"
+old = '''          await after.cancel();'''
+new = ''''''
+why = "підсумок не дійшов, а рівня вже не спитають"
+match = "підсумок не дійшов"
+
+[[mutant]]
+id = "C7"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t порожній"
+old = '''&& o.createdAt >= since ?'''
+new = '''?'''
+why = "застій, про який питали колись, більше не згадується ніколи"
+match = "порожній блок"
+
+[[mutant]]
+id = "C7b"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t черга"
+old = '''&& o.createdAt >= since ?'''
+new = '''&& o.createdAt > since ?'''
+why = "той самий застій двічі в одному блоці"
+match = "черга йде далі"
+
+[[mutant]]
+id = "C8"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t черга"
+old = '''      blockEmpty = true;
+    }'''
+new = '''      return { card: null, blockEmpty: true };
+    }'''
+why = "порожній блок з'їдає картку застою"
+match = "черга йде далі"
+
+[[mutant]]
+id = "C9"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t скорочена"
+old = '''sessions: new Map([...byExercise].map(([id, list]) => [id, skipCut(list)])),'''
+new = '''sessions: new Map([...byExercise].map(([id, list]) => [id, list.map((x) => x.session)])),'''
+why = "скорочена сесія — «застій»"
+match = "скорочена сесія"
+
+[[mutant]]
+id = "C10"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t рахував"
+old = '''AND p.active = 1 AND ${WANTS_NOVELTY("p.user_id")}`'''
+new = '''AND p.active = 1`'''
+why = "картка після «Без змін»"
+match = "поки бот рахував"
+
+[[mutant]]
+id = "C11"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t рахував"
+old = ''' AND ${WANTS_NOVELTY(int(userId))}`;'''
+new = '''`;'''
+why = "±1 після «Без змін»"
+match = "поки бот рахував"
+
+[[mutant]]
+id = "C12"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t порожній"
+old = '''AND status = 'pending' AND ?3 = 'pending'"'''
+new = '''AND status = 'pending' AND ?3 <> ''"'''
+why = "порожній блок гасить картку, нічого не показавши"
+match = "порожній блок"
+
+[[mutant]]
+id = "C13"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty.test.ts --reporter=dot -t P7.6.1"
+old = '''LOADABLE.has(ex.equipment) ?'''
+new = '''LOADABLE.has("-") ?'''
+why = "присідання зі штангою → гоблет, хоч є тренажер"
+match = "P7.6.1"
+
+[[mutant]]
+id = "C14"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t днях"
+old = '''.length > 1 ? program'''
+new = '''.length > 9 ? program'''
+why = "дві однакові вправи без підпису дня"
+match = "видно, де який день"
+
+[[mutant]]
+id = "C15"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty.test.ts --reporter=dot -t P7.6.1"
+old = '''const reason = stallReason(input.sessions, ex, slot, since);'''
+new = '''const reason = stallReason(input.sessions, ex, slot);'''
+why = "повернуту вправу знову міняють після одного тренування"
+match = "P7.6.1"
+
+[[mutant]]
+id = "C16"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t повернула"
+old = '''const card: CardInput = { ...input, placed, offered'''
+new = '''const card: CardInput = { ...input, offered'''
+why = "потік не передає, коли вправу поставила картка"
+match = "повернула картка"
+
+[[mutant]]
+id = "C17"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty.test.ts --reporter=dot -t P7.6.1"
+old = '''LOADABLE.has(e.equipment) && !seen.has(e.id)'''
+new = '''LOADABLE.has(e.equipment)'''
+why = "дві вправи по колу, третьої не пропонують ніколи"
+match = "P7.6.1"

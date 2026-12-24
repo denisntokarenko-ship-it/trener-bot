@@ -408,6 +408,8 @@ export const weightEcho = (kg: number, u: ExerciseUnits = NO_UNITS): string => `
 // --- Тренування: підсумок ---
 
 export interface SummaryTextModel {
+  /** «➕ / ➖ підходів наступного разу» (phase-7.md, розділ 8). */
+  notes?: string[];
   dayName: string;
   /** null — оцінку поставлено пізніше, тривалість невідома. */
   minutes: number | null;
@@ -435,6 +437,7 @@ export function summaryText(m: SummaryTextModel): string {
     `Складність: <b>${m.effort}/5</b>`,
   ];
   if (m.records.length > 0) lines.push("", "🏆 <b>Рекорди</b>", ...m.records.map((r) => `• ${r}`));
+  if (m.notes?.length) lines.push("", ...m.notes);
   // Пізня оцінка: людина прийшла тренуватись, тож підказуємо, як почати.
   lines.push("", `${NEXT_WORKOUT}: <b>${esc(m.nextDayName)}</b>${m.minutes === null ? " — /trening" : ""}`);
   return clip(lines.join("\n"));
@@ -1003,6 +1006,65 @@ export const noveltySettingsText = (level: Novelty): string =>
     "<b>Без змін</b> - програма як є.",
     "<i>Базові вправи лишаються завжди. Що частіше нове, то повільніше ростуть допоміжні. Діє з наступного тренування.</i>",
   ].join("\n");
+
+// --- Картки після оцінки (phase-7.md, розділи 6, 7 і 11) ---
+
+export const OFFER_BTN = {
+  a: "Взяти А", b: "Взяти Б", keepBlock: "Лишити як є", take: "Спробувати", back: "Повернути", keep: "Лишити",
+} as const;
+export const OFFER_MSG = {
+  already: "Вже вибрано",
+  active: "Спершу закінчи тренування",
+  changed: "Програма вже змінилась",
+  expired: "Ця пропозиція вже неактуальна",
+} as const;
+export const OFFER_KEPT = "👌 Лишаємо як є.";
+
+const workoutsWord = (n: number): string => {
+  const [d, dd] = [n % 10, n % 100];
+  return dd > 10 && dd < 15 ? "тренувань" : d === 1 ? "тренування" : d >= 2 && d <= 4 ? "тренування" : "тренувань";
+};
+type SwapNames = readonly { from: string; to: string }[];
+const swapList = (swaps: SwapNames): string => swaps.map((s) => `${esc(s.from)} → <b>${esc(s.to)}</b>`).join("; ");
+export const offerAppliedText = (swaps: SwapNames): string => `✅ Програму оновлено: ${swapList(swaps)}. Уся історія на місці.`;
+
+/** `grown` — що виросло за блок; вага тіла — в повторах. */
+export function blockOfferText(m: { workouts: number; grown: readonly { name: string; first: number; last: number; bodyweight: boolean }[]; a: SwapNames; b: SwapNames }): string {
+  const grown = m.grown.map((g) => `${esc(g.name)} ${fmtKg(g.first)} → ${fmtKg(g.last)} ${g.bodyweight ? "повт." : "кг"}`);
+  return clip(
+    [
+      `🔄 <b>${m.workouts} ${workoutsWord(m.workouts)} позаду</b>`,
+      ...(grown.length ? [`Виросло: ${grown.join(" · ")}`] : []),
+      "Оновимо допоміжні вправи? Базові лишаються.",
+      "<i>Чому: ці вправи ти робиш найдовше без змін.</i>",
+      `<b>А:</b> ${swapList(m.a)}`,
+      ...(m.b.length ? [`<b>Б:</b> ${swapList(m.b)}`] : []),
+    ].join("\n"),
+  );
+}
+
+/** Картка про одну вправу; `easier` — порада з розбору нової вправи, як почати легше. */
+export function offerText(why: Why, from: string, to: string, bodyweight: boolean, easier: string | null): string {
+  const [a, b] = [`<b>${esc(from)}</b>`, `<b>${esc(to)}</b>`];
+  switch (why.code) {
+    case "ceiling":
+      return [`💪 ${a}: верхня межа вже двічі. Готовий важчий варіант - ${b}.`, ...(easier ? [`Легше почати: ${esc(easier)}`] : []), `<i>Чому: двічі поспіль ${why.sets} × ${why.repMax}.</i>`].join("\n");
+    case "easier":
+      return [`↩️ ${a} поки заважко. Повернути ${b}?`, `<i>Чому: двічі не вийшло ${why.repMin} повторів.</i>`].join("\n");
+    case "stall": {
+      const reason = bodyweight ? "4 тренування без зростання повторів" : why.kind === "flat" ? `4 тренування без зростання, зараз ${fmtKg(why.weightKg)} кг` : `вага вдруге відкотилась, зараз ${fmtKg(why.weightKg)} кг`;
+      return [`🔁 ${a} - давно без зростання. Можна змінити на ${b}.`, `<i>Чому: ${reason}.</i>`].join("\n");
+    }
+    default:
+      return `🔁 ${a} → ${b}`;
+  }
+}
+
+/** Рядок підсумку про зміну підходів базової. */
+export const setsChangeLine = (name: string, from: number, to: number): string => {
+  const next = `${esc(name)}: наступного разу ${to} ${to >= 5 ? "підходів" : "підходи"}`;
+  return to > from ? `➕ ${next}` : `➖ ${next}, щоб відновитись`;
+};
 
 /** Рядок у /prohrama. */
 export const noveltyProgramLine = (level: Exclude<Novelty, "off">): string =>

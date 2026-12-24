@@ -258,7 +258,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     }
   }
 
-  async function summary(userId: number, w: Workout, day: WorkoutDay, sets: readonly WorkoutSetRow[]): Promise<string> {
+  async function summary(userId: number, w: Workout, day: WorkoutDay, sets: readonly WorkoutSetRow[], notes: string[] = []): Promise<string> {
     const worked = sets.filter((s) => !s.skipped);
     const program = await repo.getActiveProgram(userId);
     const records: string[] = [];
@@ -299,6 +299,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       volumeKg: worked.reduce((a, s) => a + (s.weightKg ?? 0) * (s.reps ?? 0), 0),
       effort: w.effort ?? 0,
       records,
+      notes,
       nextDayName: nextDay ? dayLabel(nextDay) : dayLabel(day),
     };
     return summaryText(model);
@@ -359,7 +360,9 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         const rated = await repo.finishWorkout(userId, workout.id, cb.q, now());
         const done = await repo.getWorkout(userId, workout.id);
         if (done?.status === "done") {
-          await edit(ctx, { text: await summary(userId, done, day, sets) });
+          // Пізня оцінка: підходи за прогресом міняємо, карток не шлемо — людина прийшла тренуватись, а не вирішувати.
+          const after = rated ? await novelty.afterRating(userId, done, sets, true) : null;
+          await edit(ctx, { text: await summary(userId, done, day, sets, after?.notes) });
           return rated ? undefined : ANSWER.ratedAlready;
         }
       }
@@ -440,8 +443,14 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         await cancelRest(userId);
         if (!(await repo.finishWorkout(userId, workout.id, cb.q, now()))) return ANSWER.ratedAlready;
         const done = (await repo.getWorkout(userId, workout.id)) ?? workout;
-        await edit(ctx, { text: await summary(userId, done, day, sets) });
-        await novelty.offerLevel(ctx);
+        const after = await novelty.afterRating(userId, done, sets, false);
+        try {
+          await edit(ctx, { text: await summary(userId, done, day, sets, after.notes) });
+        } catch (e) {
+          await after.cancel();
+          throw e;
+        }
+        await after.sendCard(ctx);
         return undefined;
       }
     }
