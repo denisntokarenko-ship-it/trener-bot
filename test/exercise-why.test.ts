@@ -145,7 +145,7 @@ describe("P5.3.4 кнопка на екрані вправи", () => {
     const pullUp = (await repo.getExercise(13))!;
     const base: ScreenModel = {
       workoutId: 5, dayName: "Все тіло B", slotIndex: 2, slotCount: 5, programExerciseId: 77, sets: 3, exercise: pullUp,
-      setNo: 1, weightKg: 0, reps: 6, calibration: false, easedFrom: null, done: [], canSwap: true, showCues: false,
+      setNo: 1, weightKg: 0, reps: 6, calibration: false, easedFrom: null, last: [], reason: null, done: [], canSwap: true, showCues: false,
     };
     for (const m of [base, { ...base, calibration: true }]) {
       const all = screenKeyboard(m).inline_keyboard.flat() as Button[];
