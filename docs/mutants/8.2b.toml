@@ -343,8 +343,8 @@ match = "P8.2.19"
 id = "M12a"
 file = "src/db/repo.ts"
 test = '''npx vitest run test/pain.test.ts --reporter=dot -t "М12"'''
-old = '''WHERE pn.user_id = ${userId} AND pn.exercise_id = ${exerciseId} AND w.status'''
-new = '''WHERE pn.exercise_id = ${exerciseId} AND w.status'''
+old = '''WHERE pn.user_id = ${userId} AND pn.exercise_id = ${exerciseId} AND w6.status'''
+new = '''WHERE pn.exercise_id = ${exerciseId} AND w6.status'''
 why = '''чужий біль полегшує мою вагу'''
 match = "М12"
 
