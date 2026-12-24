@@ -568,6 +568,33 @@ describe("P2.8–P2.10 підтвердження плану", () => {
     expect((await repo.getActiveProgram(OWNER))?.name).not.toContain("План:");
   });
 
+  it.each([
+    ["08:00", "07:30", "🔔 Нагадаю у дні тренувань о 08:00 і про вагу щодня о 07:30. Змінити чи вимкнути — /nalashtuvannia"],
+    ["18:15", null, "🔔 Нагадаю у дні тренувань о 18:15. Змінити"],
+    [null, "07:30", "🔔 Нагадаю про вагу щодня о 07:30. Змінити"],
+    [null, null, null],
+  ])("після прийняття плану — чесно про нагадування: тренування %s, вага %s", async (remindTime, weighTime, want) => {
+    await ownerWithProgram();
+    await repo.updateUserSettings(OWNER, { remindTime, weighTime });
+    await repo.upsertOnboarding(OWNER, { status: "active", step: "activity" }, 1);
+    await repo.upsertProfile(OWNER, { goal: "muscle" }, 1);
+    await say("/start");
+    await press("▶️ Продовжити");
+    await press("⏭");
+    await press("✅ Прийняти");
+    expect(lastText()).toContain("Активовано");
+    if (want) expect(lastText()).toContain(want);
+    else expect(lastText()).not.toContain("🔔");
+  });
+
+  it.each(["voice", "video_note"])("%s → підказка писати текстом, а не «обери команду»", async (kind) => {
+    const u = textUpdate(updateId++, OWNER, "x") as unknown as { message: Record<string, unknown> };
+    delete u.message.text;
+    u.message[kind] = { file_id: "f", file_unique_id: "u", duration: 1, length: 1 };
+    await send(u as unknown as Update);
+    expect(lastText()).toBe("🎙 Голосових поки не розумію. Напиши те саме текстом, і відповість ШІ-тренер.");
+  });
+
   it("[✅ Прийняти]: стара програма active = 0, нова одна active = 1; історія не змінилась; повторне [✅] — застаріла", async () => {
     await ownerWithProgram();
     const day = (await repo.getProgramDay(OWNER, "A"))!;

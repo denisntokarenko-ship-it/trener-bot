@@ -121,13 +121,14 @@ export const BOT_PROFILES = {
 
 export function greeting(firstName: string): string {
   const list = BOT_COMMANDS.map((c) => `/${c.command} — ${c.description}`).join("\n");
-  return `👋 <b>Привіт, ${esc(firstName)}!</b>\nЯ записую твої тренування й підказую ваги.\n\n${list}`;
+  return `👋 <b>Привіт, ${esc(firstName)}!</b>\nЯ записую твої тренування й підказую ваги.\n\n📷 Надішли фото їжі — оціню калорії й білок.\n💬 Напиши запитання — відповість ШІ-тренер.\n\n${list}`;
 }
 
 // --- Помилки й загальні відповіді ---
 
 export const SOMETHING_WRONG = "❌ Щось пішло не так. Спробуй ще раз.";
 export const NOT_UNDERSTOOD = "🤔 Не зрозумів. Обери команду з меню: /trening, /prohrama або /progres.";
+export const VOICE_NOT_UNDERSTOOD = "🎙 Голосових поки не розумію. Напиши те саме текстом, і відповість ШІ-тренер.";
 export const NO_PROGRAM = "❌ Програму не знайдено. Пройди анкету: /start.";
 export const NO_WORKOUTS = "📈 Тренувань ще немає.\nПочни перше: /trening";
 
@@ -259,7 +260,7 @@ export function screenText(m: ScreenTextModel): string {
     `Підхід ${m.setNo}/${m.sets} · ціль <b>${load} × ${m.reps}${repsTail(u)}</b>`,
   ];
   if (m.calibration && m.setNo === 1 && !isBodyweight(m.exercise)) {
-    lines.push("<i>Калібрування: підбери робочу вагу кнопкою ⚖️</i>");
+    lines.push("<i>Калібрування: підбери робочу вагу кнопкою ⚖️ — таку, щоб лишалось 1–2 повтори в запасі</i>");
   }
   const bodyweight = isBodyweight(m.exercise);
   if (m.last.length > 0) lines.push(`<i>${lastTimeLine(m.last, bodyweight)}</i>`);
@@ -346,11 +347,13 @@ export const restRemind2Set = (nameUk: string, n: number, k: number): string => 
 export const restRemind2Next = (nameUk: string, i: number, m: number): string => `⏰ Нагадую ще раз: чекає ${esc(nameUk)} (вправа ${i}/${m})`;
 
 export const swapTitle = (name: string): string => `🔁 Чим замінити <b>${esc(name)}</b>?`;
-export const RATING_TEXT = "✅ <b>Готово!</b> Наскільки було важко?\n<i>1 — легко, 5 — на межі.</i>";
+/** Запас повторів — зрозуміла мірка для оцінки: 5 тримає вагу ще на раз (phase-1.md, правило 5). */
+const EFFORT_HINT = "<i>1 — легко, 3 — лишалось 1–2 повтори в запасі, 5 — на межі.</i>";
+export const RATING_TEXT = `✅ <b>Готово!</b> Наскільки було важко?\n${EFFORT_HINT}`;
 
 /** Забута оцінка минулого тренування; `date` — локальна дата `YYYY-MM-DD`. */
 export const lateRatingText = (dayName: string, date: string): string =>
-  `Минуле тренування записано повністю, лишилась тільки оцінка:\n🏋️ <b>${esc(dayName)}</b> · ${date.slice(8, 10)}.${date.slice(5, 7)}\n\nНаскільки було важко?\n<i>1 — легко, 5 — на межі.</i>`;
+  `Минуле тренування записано повністю, лишилась тільки оцінка:\n🏋️ <b>${esc(dayName)}</b> · ${date.slice(8, 10)}.${date.slice(5, 7)}\n\nНаскільки було важко?\n${EFFORT_HINT}`;
 
 const weightHint = (e: Pick<Exercise, "weightStepKg" | "minWeightKg">): string =>
   `Крок ${fmtKg(e.weightStepKg)} кг, від ${fmtKg(e.minWeightKg)} кг`;
@@ -582,7 +585,7 @@ export const ENUMS: Record<EnumStep, EnumQuestion> = {
     ],
   },
   sex: {
-    n: 8, field: "sex", title: "👤 Стать", hint: "Потрібна для норми калорій у наступних версіях.", cols: 2,
+    n: 8, field: "sex", title: "👤 Стать", hint: "Потрібна для норми калорій.", cols: 2,
     opts: [
       { value: "m", stored: "m", text: "Чоловік", emoji: "👨" },
       { value: "f", stored: "f", text: "Жінка", emoji: "👩" },
@@ -989,6 +992,13 @@ export function settingsText(s: { days: readonly number[]; remindTime: string | 
 /** Рядок після активації плану з іншим числом днів: дні нагадувань скинуто. */
 export const settingsDaysReset = (n: number, days: readonly number[]): string =>
   `📅 Дні нагадувань скинув під ${n} трен. на тиждень: ${days.map((d) => WEEKDAYS_UK[d - 1]).join(", ")}. Змінити — /nalashtuvannia`;
+
+/** Після прийняття плану: про що й коли бот нагадуватиме. Обидва вимкнено — порожньо. */
+export function remindersSetLine(s: { remindTime: string | null; weighTime: string | null } | null): string {
+  if (!s) return "";
+  const parts = [s.remindTime ? `у дні тренувань о ${s.remindTime}` : "", s.weighTime ? `про вагу щодня о ${s.weighTime}` : ""].filter(Boolean);
+  return parts.length > 0 ? `\n🔔 Нагадаю ${parts.join(" і ")}. Змінити чи вимкнути — /nalashtuvannia` : "";
+}
 
 // --- Фаза 3: норма КБЖУ, питання про прогалини профілю, /yizha (docs/spec/phase-3.md, розділ 3) ---
 
