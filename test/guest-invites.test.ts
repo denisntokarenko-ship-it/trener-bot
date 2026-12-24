@@ -27,6 +27,12 @@ const MIN = 60_000;
 const H = 60 * MIN;
 const DAY = 24 * H;
 const NOW = U - 10 * DAY;
+/** Найближчий до межі день тижня (0 — неділя) до неї (`dir` −1) чи після, о `hour` за Києвом: дату гостей ще продовжуватимуть. */
+function nearLimit(weekday: number, dir: 1 | -1, hour: number): number {
+  let midnight = dir < 0 ? U - DAY : U;
+  while (new Date(midnight + 12 * H).getUTCDay() !== weekday) midnight += dir * DAY;
+  return midnight + hour * H;
+}
 const MEMBER = 111;
 const MEMBER2 = 222;
 const G1 = 333;
@@ -596,8 +602,8 @@ describe("P6.3 одна функція доступу й межа дати", () 
 
   describe("крон", () => {
     // Пн 2026-12-28 08:00 Київ (UTC+2) — до межі; Пн 2027-01-04 08:00 — після.
-    const MON_BEFORE = Date.UTC(2026, 11, 28, 6, 0, 0);
-    const MON_AFTER = Date.UTC(2027, 0, 4, 6, 0, 0);
+    const MON_BEFORE = nearLimit(1, -1, 8);
+    const MON_AFTER = nearLimit(1, 1, 8);
     let ctg = fakeTelegram();
     beforeEach(async () => {
       ctg = fakeTelegram();
@@ -654,8 +660,8 @@ describe("P6.3 одна функція доступу й межа дати", () 
         .bind(w.meta.last_row_id, slot.id, slot.exercise.id)
         .run();
     }
-    const SUN_BEFORE = Date.UTC(2026, 11, 27, 17, 0, 0); // Нд 2026-12-27 19:00 Київ
-    const SUN_AFTER = Date.UTC(2027, 0, 3, 17, 0, 0); // Нд 2027-01-03 19:00 Київ
+    const SUN_BEFORE = nearLimit(0, -1, 19);
+    const SUN_AFTER = nearLimit(0, 1, 19);
 
     it.each([
       ["до межі: звіт і виклик Anthropic є (позитивний контроль)", SUN_BEFORE, U, true],
