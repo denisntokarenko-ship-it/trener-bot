@@ -379,8 +379,8 @@ describe("P4.2.4 пропозиції, кнопки", () => {
     const slot = dayA.slots[0]!;
     ai = fakeAi(msg([use("tu1", "propose_change", { kind: "change_sets_reps", program_exercise_id: slot.id, sets: 3, rep_min: 6, rep_max: 8, reason: "сила" })]), say_("пропоную"));
     await say("зроби 6–8");
-    const was = await prescribeSlot(repo, OWNER, slot.exercise, slot);
-    const will = await prescribeSlot(repo, OWNER, slot.exercise, { ...slot, repMin: 6, repMax: 8 });
+    const was = await prescribeSlot(repo, OWNER, slot.exercise, slot, NOON);
+    const will = await prescribeSlot(repo, OWNER, slot.exercise, { ...slot, repMin: 6, repMax: 8 }, NOON);
     expect(will.weightKg).toBeGreaterThan(was.weightKg); // зміна діапазону сама піднімає вагу
     const card = String(cardCalls()[0]!.payload.text);
     expect(card).toContain(proposalWeightsLine(prescriptionText(was, false), prescriptionText(will, false)));
