@@ -1,0 +1,46 @@
+test = "npx vitest run test/catalog.test.ts --reporter=dot"
+timeout = 300
+
+# Мутанти 7.1 зі спеки (docs/spec/phase-7-catalog.md, розділ 3).
+
+[[mutant]]
+id = "M1"
+file = "scripts/seed-core.ts"
+old = '''...EXTRA.map((e) => ({ ...e, pattern: null })),'''
+new = '''...EXTRA.map((e) => ({ ...e, pattern: e.pool === "squat" ? ("squat" as const) : null })),'''
+why = "нова вправа (присідання 31–34) має pattern — план анкети її бачить"
+match = "P7.1.2"
+
+[[mutant]]
+id = "M1m"
+file = "migrations/0016_exercise_pool.sql"
+old = '''NULL, 'compound', 'gym', 2, 'knee,back,wrist', 0, 'squat')'''
+new = ''''squat', 'compound', 'gym', 2, 'knee,back,wrist', 0, 'squat')'''
+why = "те саме в міграції: рядок не дорівнює сиду"
+match = "P7.1.3"
+
+[[mutant]]
+id = "M2"
+file = "src/domain/novelty.ts"
+old = '''  "chin-up": "pull-up",'''
+new = '''  "chin-up": "dips",'''
+why = "HARDER веде в чужий пул (vpull → hpush)"
+match = "P7.1.4"
+
+[[mutant]]
+id = "M3"
+file = "src/domain/exercise-why.ts"
+old = '''  "toes-to-bar": "Живіт, згиначі стегна й найширші. Найдовша амплітуда для преса з власною вагою.",
+'''
+new = ''''''
+why = "вправа 52 без WHY_UK"
+match = "P7.1.1"
+
+[[mutant]]
+id = "M19"
+file = "src/domain/video-source.ts"
+old = '''  "overhead-triceps": { url: yt("vUAxjyq0U4E"), channel: "Trident Physical Therapy", lang: "en", physio: true, team: true },
+'''
+new = ''''''
+why = "відео без джерела: посилання в БД є, а рядка про фізіотерапевта немає"
+match = "P7.1.5"

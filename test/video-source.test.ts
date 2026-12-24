@@ -11,24 +11,30 @@ import { env, htmlProblems, resetDb } from "./helpers";
 
 /** Вправи, для яких доброго відео від фізіотерапевта немає: зняти позначку можна лише разом із новим посиланням. */
 const NOT_PHYSIO = ["hanging-knee-raise"];
+/** Вправи 31–56 без надійного відео (null, рядок у «Борг»): прибрати звідси можна лише разом із посиланням. */
+const NO_VIDEO = ["dumbbell-sumo-squat", "close-grip-bench-press", "chin-up"];
+/** Посилання вправ 1–30: їх несе в прод scripts/ops/video-urls.sql, а 31–56 — міграція 0016. */
+const OLD_VIDEOS = Object.fromEntries(CATALOG.filter((e) => e.id <= 30).map((e) => [e.slug, VIDEOS[e.slug]]));
 
 describe("V дані джерел відео", () => {
-  it("V1 у кожної з 30 вправ каталогу є джерело; без фізіотерапевта — лише явно позначені", () => {
+  it("V1 у кожної з 56 вправ каталогу є джерело, крім явно без відео; без фізіотерапевта — лише явно позначені", () => {
     const slugs = CATALOG.map((e) => e.slug).sort();
-    expect(slugs).toHaveLength(30);
-    expect(Object.keys(VIDEO_SOURCES).sort()).toEqual(slugs);
+    expect(slugs).toHaveLength(56);
+    expect(Object.keys(VIDEOS).sort()).toEqual(slugs);
+    expect(slugs.filter((s) => VIDEOS[s] === null).sort()).toEqual([...NO_VIDEO].sort());
+    expect(Object.keys(VIDEO_SOURCES).sort()).toEqual(slugs.filter((s) => !NO_VIDEO.includes(s)));
     const unconfirmed = Object.entries(VIDEO_SOURCES).filter(([, v]) => !v.physio).map(([slug]) => slug);
     expect(unconfirmed).toEqual(NOT_PHYSIO);
     for (const v of Object.values(VIDEO_SOURCES)) expect(v.channel.trim().length).toBeGreaterThan(0);
   });
 
   it("V2 посилання канонічні (watch?v=) й унікальні", () => {
-    const urls = Object.values(VIDEOS);
+    const urls = Object.values(VIDEOS).filter((u): u is string => u !== null);
     for (const url of urls) {
       expect(isVideoUrl(url)).toBe(true);
       expect(url).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=/);
     }
-    expect(new Set(urls).size).toBe(30);
+    expect(new Set(urls).size).toBe(53);
   });
 
   it.each(Object.keys(VIDEO_SOURCES))("V3 %s: джерело описує саме посилання з сиду", (slug) => {
@@ -55,11 +61,11 @@ const TABLE = research
 const LANG: Readonly<Record<string, string>> = { uk: "укр.", ru: "рос.", en: "англ." };
 
 describe("V таблиця docs/research/exercise-videos.md", () => {
-  it("V9 усі 30: посилання, канал, мова й позначка фаху — ті самі, що в коді", () => {
+  it("V9 усі 53: посилання, канал, мова й позначка фаху — ті самі, що в коді", () => {
     const fromCode = Object.entries(VIDEO_SOURCES).map(([slug, v]) => ({ slug, url: v.url, channel: v.channel, lang: LANG[v.lang], physio: v.physio }));
     const fromDoc = TABLE.map((r) => ({ slug: r.slug, url: r.url, channel: r.channel, lang: r.lang, physio: r.proof !== "не підтверджено" }));
     const bySlug = (a: { slug: string }, b: { slug: string }) => a.slug.localeCompare(b.slug);
-    expect(fromDoc).toHaveLength(30);
+    expect(fromDoc).toHaveLength(53);
     expect(fromDoc.sort(bySlug)).toEqual(fromCode.sort(bySlug));
   });
 
@@ -77,18 +83,18 @@ describe("V scripts/ops/video-urls.sql", () => {
     const pairs = statements.map((l) => l.match(/^UPDATE exercises SET video_url = '([^']+)' WHERE slug = '([a-z-]+)';$/));
     expect(statements).toHaveLength(30);
     expect(pairs.every((m) => m !== null)).toBe(true);
-    expect(Object.fromEntries(pairs.map((m) => [m![2]!, m![1]!]))).toEqual(VIDEOS);
+    expect(Object.fromEntries(pairs.map((m) => [m![2]!, m![1]!]))).toEqual(OLD_VIDEOS);
   });
 
   it("V12 на наявній БД міняє лише video_url, повторний прогін нічого не додає", async () => {
     await resetDb();
     await env.DB.batch(seedStatements(1).map((s) => env.DB.prepare(s)));
-    await env.DB.prepare("UPDATE exercises SET video_url = NULL").run();
+    await env.DB.prepare("UPDATE exercises SET video_url = NULL WHERE id <= 30").run();
     const rest = async () => (await env.DB.prepare("SELECT * FROM exercises ORDER BY id").all()).results.map((r) => ({ ...r, video_url: null }));
     const before = await rest();
     for (let run = 0; run < 2; run++) await env.DB.batch(statements.map((s) => env.DB.prepare(s)));
-    const rows = (await env.DB.prepare("SELECT slug, video_url FROM exercises").all<{ slug: string; video_url: string }>()).results;
-    expect(Object.fromEntries(rows.map((r) => [r.slug, r.video_url]))).toEqual(VIDEOS);
+    const rows = (await env.DB.prepare("SELECT slug, video_url FROM exercises WHERE id <= 30").all<{ slug: string; video_url: string }>()).results;
+    expect(Object.fromEntries(rows.map((r) => [r.slug, r.video_url]))).toEqual(OLD_VIDEOS);
     expect(await rest()).toEqual(before);
   });
 });

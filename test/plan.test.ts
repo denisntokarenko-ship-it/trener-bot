@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { CATALOG } from "../scripts/seed-core";
-import { DEFAULTS, GOALS, GOAL_PARAMS, buildPlan, splitFor, type Goal, type Level, type Plan, type PlanCatalogItem, type PlanProfile } from "../src/domain/plan";
+import { DEFAULTS, GOALS, GOAL_PARAMS, buildPlan, splitFor, type Goal, type Level, type Pattern, type Plan, type PlanCatalogItem, type PlanProfile } from "../src/domain/plan";
 import { isVideoUrl } from "../src/domain/video";
 
-const catalog: PlanCatalogItem[] = CATALOG.map((e) => ({
+const catalog: PlanCatalogItem[] = CATALOG.filter((e): e is typeof e & { pattern: Pattern } => e.pattern !== null).map((e) => ({
   id: e.id,
   pattern: e.pattern,
   kind: e.kind,
@@ -204,9 +204,9 @@ describe("EMPTY_DAY (P2.12)", () => {
 });
 
 describe("каталог і відео (§3, §9)", () => {
-  it("30 вправ з id 1–30; нові (19–30) мають ≥ 1 заміну", () => {
-    expect(CATALOG).toHaveLength(30);
-    expect(CATALOG.map((e) => e.id)).toEqual(Array.from({ length: 30 }, (_, i) => i + 1));
+  it("56 вправ з id 1–56; нові (19–56) мають ≥ 1 заміну", () => {
+    expect(CATALOG).toHaveLength(56);
+    expect(CATALOG.map((e) => e.id)).toEqual(Array.from({ length: 56 }, (_, i) => i + 1));
     for (const e of CATALOG.filter((x) => x.id >= 19)) expect(e.substitutes.length, e.slug).toBeGreaterThanOrEqual(1);
   });
   it("рев'ю 1b.1: face-pull — перевірене відео (V), не відхилене; підказка leg-curl не прив'язана до лави (відео — згинання сидячи)", () => {
@@ -215,12 +215,12 @@ describe("каталог і відео (§3, §9)", () => {
     expect(by.get("face-pull")!.videoUrl).toBe("https://www.youtube.com/watch?v=ljgqer1ZpXg");
     expect(by.get("leg-curl")!.cues.join(" ")).not.toContain("лави");
   });
-  it("заміни нових вправ — той самий pattern, і слаги існують", () => {
+  it("заміни нових вправ — той самий пул (для 1–30 = pattern), і слаги існують", () => {
     const by = new Map(CATALOG.map((e) => [e.slug, e]));
     for (const e of CATALOG.filter((x) => x.id >= 19)) {
       for (const s of e.substitutes) {
         expect(by.get(s), `${e.slug} → ${s}`).toBeDefined();
-        expect(by.get(s)!.pattern, `${e.slug} → ${s}`).toBe(e.pattern);
+        expect(by.get(s)!.pool, `${e.slug} → ${s}`).toBe(e.pool);
       }
     }
   });

@@ -20,12 +20,12 @@ async function counts(): Promise<Record<string, number>> {
 beforeEach(resetDb);
 
 describe("сид (P1.1.1–2)", () => {
-  it("чиста БД + профіль власника → 30 вправ, заміни за таблицею, одна активна програма A/B зі слотами", async () => {
+  it("чиста БД + профіль власника → 56 вправ, заміни за таблицею, одна активна програма A/B зі слотами", async () => {
     await repo.upsertUser(111, "Денис", 0);
     await seed();
 
     const ex = await env.DB.prepare("SELECT id, slug, equipment, weight_step_kg, min_weight_kg, muscle_group, video_url FROM exercises ORDER BY id").all();
-    expect(ex.results).toHaveLength(30);
+    expect(ex.results).toHaveLength(56);
     expect(ex.results).toEqual(
       CATALOG.map((e) => ({ id: e.id, slug: e.slug, equipment: e.equipment, weight_step_kg: e.stepKg, min_weight_kg: e.minKg, muscle_group: e.group, video_url: e.videoUrl })),
     );
@@ -56,7 +56,7 @@ describe("сид (P1.1.1–2)", () => {
     const first = await counts();
     await seed(2_000);
     expect(await counts()).toEqual(first);
-    expect(first).toMatchObject({ exercises: 30, exercise_substitutes: 60, programs: 1, program_days: 2, program_exercises: 10 });
+    expect(first).toMatchObject({ exercises: 56, exercise_substitutes: 115, programs: 1, program_days: 2, program_exercises: 10 });
   });
 
   it("повторний сид оновлює крок вправи (хибне припущення → правка сида), програму не чіпає", async () => {
@@ -72,7 +72,7 @@ describe("сид (P1.1.1–2)", () => {
 
   it("без профілю в users сид кладе каталог, програми не створює", async () => {
     await seed();
-    expect(await count("exercises")).toBe(30);
+    expect(await count("exercises")).toBe(56);
     expect(await count("programs")).toBe(0);
   });
 
@@ -238,10 +238,10 @@ describe("заміни 8 вправ (борг [4.2])", () => {
     const run = () => env.DB.batch(migration0010.split("--> statement-breakpoint").map((s) => env.DB.prepare(s)));
     await run();
     for (const [slug, expected] of Object.entries(GYM_WEEK_SUBS)) expect(await subsOf(slug), slug).toEqual([...expected].sort());
-    expect(await count("exercise_substitutes")).toBe(60);
+    expect(await count("exercise_substitutes")).toBe(115);
 
     await run(); // повтор — без дублів і без помилки PK
-    expect(await count("exercise_substitutes")).toBe(60);
+    expect(await count("exercise_substitutes")).toBe(115);
   });
 
   it("міграція 0010 на порожньому каталозі (свіжа БД до сиду) нічого не вставляє і не падає", async () => {

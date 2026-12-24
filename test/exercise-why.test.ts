@@ -12,9 +12,9 @@ import { OWNER, botInfo, env, fakeTelegram, outgoingProblems, resetDb, textUpdat
 const WHY_BTN = "❓ Чому ця вправа?";
 
 describe("P5.3 тексти WHY_UK", () => {
-  it("P5.3.1 ключі WHY_UK = slug каталогу (30), без зайвих і пропущених", () => {
+  it("P5.3.1 ключі WHY_UK = slug каталогу (56), без зайвих і пропущених", () => {
     const slugs = CATALOG.map((e) => e.slug).sort();
-    expect(slugs).toHaveLength(30);
+    expect(slugs).toHaveLength(56);
     expect(Object.keys(WHY_UK).sort()).toEqual(slugs);
   });
 

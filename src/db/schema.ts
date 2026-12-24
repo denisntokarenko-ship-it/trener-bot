@@ -61,6 +61,8 @@ export const exercises = sqliteTable(
     stress: text("stress"),
     // Міграція 0011: одностороння вправа — повтори рахуються на кожну сторону (decisions.md, «Одиниці»). CHECK — і в SQL міграції.
     unilateral: integer("unilateral", { mode: "boolean" }).notNull().default(false),
+    // Міграція 0016 (Фаза 7): пул замін і новизни; CHECK — у SQL міграції. Вправи 31–56 мають pattern NULL і пул.
+    pool: text("pool", { enum: ["squat", "hinge", "hpush", "vpush", "hpull", "vpull", "core", "delt", "legacc", "arms"] }),
   },
   (t) => [
     check("exercises_unilateral", sql`${t.unilateral} IN (0, 1)`),

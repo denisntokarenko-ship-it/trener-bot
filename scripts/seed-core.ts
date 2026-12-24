@@ -7,6 +7,7 @@
 import type { Equipment, MuscleGroup } from "../src/db/repo.ts";
 import { DAY_TITLES } from "../src/domain/plan.ts";
 import type { ExerciseKind, Limit, Pattern } from "../src/domain/plan.ts";
+import type { Pool } from "../src/domain/novelty.ts";
 import { isVideoUrl } from "../src/domain/video.ts";
 import { VIDEOS } from "./seed-videos.ts";
 
@@ -22,8 +23,10 @@ export interface CatalogEntry {
   cues: [string, string, string];
   /** Слаги замін «чим замінити цю вправу», у порядку з таблиці каталогу. */
   substitutes: string[];
-  /** Метадані для генератора плану (phase-1b.md §3). */
-  pattern: Pattern;
+  /** Метадані для генератора плану (phase-1b.md §3); null — вправа 31–56, план анкети її не бачить. */
+  pattern: Pattern | null;
+  /** Пул замін і новизни (phase-7-catalog.md): для 1–30 = pattern. */
+  pool: Pool;
   kind: ExerciseKind;
   place: "gym" | "both";
   minLevel: 1 | 2 | 3;
@@ -34,10 +37,14 @@ export interface CatalogEntry {
   unilateral: boolean;
 }
 
-type BaseEntry = Omit<CatalogEntry, "pattern" | "kind" | "place" | "minLevel" | "stress" | "videoUrl" | "unilateral">;
+type BaseEntry = Omit<CatalogEntry, "pattern" | "pool" | "kind" | "place" | "minLevel" | "stress" | "videoUrl" | "unilateral">;
 
 /** Односторонні вправи каталогу (міграція 0011 заповнює ті самі слаги). «Мертвий жук» — чергування, не одностороння. */
-export const UNILATERAL_SLUGS: ReadonlySet<string> = new Set(["dumbbell-lunge", "dumbbell-row"]);
+export const UNILATERAL_SLUGS: ReadonlySet<string> = new Set([
+  "dumbbell-lunge", "dumbbell-row",
+  // 0016 (каталог 31–56)
+  "bulgarian-split-squat", "dumbbell-step-up", "single-leg-glute-bridge", "single-arm-cable-row", "single-arm-pulldown", "single-arm-press", "cable-woodchop",
+]);
 
 // Таблиця «Каталог і програма» в docs/spec/phase-1.md. Кроки блоків і тренажерів — припущення (open-questions.md).
 /** Метадані існуючих 18 вправ (phase-1b.md §3): pattern, place, min_level, stress; kind = accessory для 5, 10, 18. */
@@ -121,7 +128,7 @@ const BASE: BaseEntry[] = [
 ];
 
 /** Нові вправи 19–30 (phase-1b.md §3): кроки за правилом спеки, підказки — безпека спершу. */
-const NEW: Omit<CatalogEntry, "videoUrl" | "unilateral">[] = [
+const NEW: Omit<CatalogEntry, "videoUrl" | "unilateral" | "pool">[] = [
   { id: 19, slug: "push-up", nameUk: "Віджимання від підлоги", equipment: "bodyweight", stepKg: 0, minKg: 0, group: "chest", pattern: "hpush", kind: "accessory", place: "both", minLevel: 1, stress: ["wrist", "shoulder"],
     cues: ["Тіло рівне, прес і сідниці напружені", "Лікті під кутом близько 45°, не розводь їх убік", "Опускайся до грудей, відштовхуйся без ривка"],
     substitutes: ["dumbbell-bench-press", "machine-chest-press"] },
@@ -160,13 +167,96 @@ const NEW: Omit<CatalogEntry, "videoUrl" | "unilateral">[] = [
     substitutes: ["face-pull", "dumbbell-lateral-raise"] },
 ];
 
-/** Каталог 1–30: старі 18 (BASE + META) і нові 12 (NEW). videoUrl — зі scripts/seed-videos.ts; хибний формат — виняток. */
+/** Вправи 31–56 (phase-7-catalog.md): `pattern` немає (план анкети їх не бачить), пул — `pool`. */
+const EXTRA: Omit<CatalogEntry, "videoUrl" | "unilateral" | "pattern">[] = [
+  { id: 31, slug: "barbell-front-squat", nameUk: "Фронтальні присідання", equipment: "barbell", stepKg: 5, minKg: 20, group: "legs", pool: "squat", kind: "compound", place: "gym", minLevel: 2, stress: ["knee", "back", "wrist"],
+    cues: ["Лікті високо, гриф на плечах, не тримай руками", "Корпус вертикальний, коліна за носками", "Вставай, тиснучи всією стопою"],
+    substitutes: ["barbell-squat", "leg-press", "goblet-squat"] },
+  { id: 32, slug: "bulgarian-split-squat", nameUk: "Болгарські присідання", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "legs", pool: "squat", kind: "accessory", place: "gym", minLevel: 2, stress: ["knee"],
+    cues: ["Лава стійка, спирайся на передню стопу", "Опускайся прямо вниз, коліно за носком", "Задню ногу не штовхай, вставай передньою"],
+    substitutes: ["dumbbell-lunge", "dumbbell-step-up", "goblet-squat"] },
+  { id: 33, slug: "dumbbell-step-up", nameUk: "Підйоми на лаву", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "legs", pool: "squat", kind: "accessory", place: "gym", minLevel: 1, stress: ["knee"],
+    cues: ["Лава стійка, стопа на ній повністю", "Штовхайся опорною ногою, не другою", "Спускайся повільно, не падай униз"],
+    substitutes: ["dumbbell-lunge", "bulgarian-split-squat", "goblet-squat"] },
+  { id: 34, slug: "dumbbell-sumo-squat", nameUk: "Присідання сумо", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "legs", pool: "squat", kind: "compound", place: "both", minLevel: 1, stress: ["knee"],
+    cues: ["Спина рівна, гантель тримай двома руками", "Коліна в бік носків, не всередину", "Сідай прямо між пʼятами, не нахиляйся"],
+    substitutes: ["goblet-squat", "leg-press"] },
+  { id: 35, slug: "barbell-hip-thrust", nameUk: "Підйом таза зі штангою", equipment: "barbell", stepKg: 5, minKg: 20, group: "legs", pool: "hinge", kind: "compound", place: "gym", minLevel: 2, stress: ["back"],
+    cues: ["Лава нерухома, гриф із накладкою", "Не прогинай поперек угорі, підверни таз", "Гомілки вертикальні, стискай сідниці"],
+    substitutes: ["glute-bridge", "barbell-romanian-deadlift"] },
+  { id: 36, slug: "single-leg-glute-bridge", nameUk: "Місток на одній нозі", equipment: "bodyweight", stepKg: 0, minKg: 0, group: "legs", pool: "hinge", kind: "accessory", place: "both", minLevel: 1, stress: [],
+    cues: ["Поперек не прогинай, живіт напружений", "Тисни пʼятою, таз рівний", "Опускайся повільно, без поштовху"],
+    substitutes: ["glute-bridge", "dumbbell-romanian-deadlift"] },
+  { id: 37, slug: "close-grip-bench-press", nameUk: "Жим вузьким хватом", equipment: "barbell", stepKg: 5, minKg: 20, group: "chest", pool: "hpush", kind: "compound", place: "gym", minLevel: 2, stress: ["shoulder", "wrist"],
+    cues: ["Хват на ширині плечей, запʼястя прямі", "Лікті вздовж корпуса, гриф до низу грудей", "Тисни без ривка від грудей"],
+    substitutes: ["barbell-bench-press", "dumbbell-bench-press"] },
+  { id: 38, slug: "decline-push-up", nameUk: "Віджимання, ноги на лаві", equipment: "bodyweight", stepKg: 0, minKg: 0, group: "chest", pool: "hpush", kind: "accessory", place: "gym", minLevel: 2, stress: ["wrist", "shoulder"],
+    cues: ["Лава стійка, тіло рівне, прес напружений", "Лікті під кутом близько 45°", "Груди донизу, таз не піднімай"],
+    substitutes: ["push-up", "dips"] },
+  { id: 39, slug: "dumbbell-floor-press", nameUk: "Жим гантелей з підлоги", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "chest", pool: "hpush", kind: "compound", place: "both", minLevel: 1, stress: ["shoulder"],
+    cues: ["Лягай із гантелями біля грудей, без ривка", "Торкайся підлоги тихо задньою частиною руки", "Тисни вгору, гантелі не стукай"],
+    substitutes: ["dumbbell-bench-press", "push-up"] },
+  { id: 40, slug: "chest-supported-row", nameUk: "Тяга гантелей на лаві", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "back", pool: "hpull", kind: "compound", place: "gym", minLevel: 1, stress: [],
+    cues: ["Груди притиснуті до лави весь підхід", "Тягни лікті назад, зводь лопатки", "Опускай гантелі повільно й повністю"],
+    substitutes: ["dumbbell-row", "seated-cable-row"] },
+  { id: 41, slug: "wide-grip-cable-row", nameUk: "Тяга блока, широкий хват", equipment: "cable", stepKg: 5, minKg: 5, group: "back", pool: "hpull", kind: "compound", place: "gym", minLevel: 1, stress: [],
+    cues: ["Корпус рівний, не розгойдуйся", "Тягни до верху живота, лікті вбік", "Повертай вагу повільно"],
+    substitutes: ["seated-cable-row", "chest-supported-row"] },
+  { id: 42, slug: "single-arm-cable-row", nameUk: "Тяга блока однією рукою", equipment: "cable", stepKg: 5, minKg: 5, group: "back", pool: "hpull", kind: "accessory", place: "gym", minLevel: 1, stress: [],
+    cues: ["Перевір карабін, коліна злегка зігнуті", "Корпус не крути, веди лікоть назад", "Відпускай вагу повільно"],
+    substitutes: ["dumbbell-row", "seated-cable-row"] },
+  { id: 43, slug: "two-dumbbell-row", nameUk: "Тяга двох гантелей", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "back", pool: "hpull", kind: "compound", place: "both", minLevel: 1, stress: ["back"],
+    cues: ["Спина рівна весь підхід, коліна зігнуті", "Тягни лікті вздовж боків до пояса", "Корпус нерухомий, опускай повільно"],
+    substitutes: ["dumbbell-row", "barbell-row"] },
+  { id: 44, slug: "close-grip-pulldown", nameUk: "Верхній блок вузько", equipment: "cable", stepKg: 5, minKg: 5, group: "back", pool: "vpull", kind: "compound", place: "gym", minLevel: 1, stress: [],
+    cues: ["Не відхиляйся назад, стегна під валиками", "Тягни до верху грудей, лікті вниз", "Повертай рукоять повільно"],
+    substitutes: ["lat-pulldown", "chin-up"] },
+  { id: 45, slug: "single-arm-pulldown", nameUk: "Верхній блок, одна рука", equipment: "cable", stepKg: 5, minKg: 5, group: "back", pool: "vpull", kind: "compound", place: "gym", minLevel: 1, stress: [],
+    cues: ["Сиди стійко, перевір карабін", "Спершу опусти плече, тоді лікоть", "Підіймай руку повільно"],
+    substitutes: ["lat-pulldown", "close-grip-pulldown"] },
+  { id: 46, slug: "straight-arm-pulldown", nameUk: "Тяга прямими руками", equipment: "cable", stepKg: 5, minKg: 5, group: "back", pool: "vpull", kind: "accessory", place: "gym", minLevel: 1, stress: ["shoulder"],
+    cues: ["Бери легку вагу, живіт напружений", "Лікті майже прямі, веди руки до стегон", "Повертай повільно, не вище лоба"],
+    substitutes: ["lat-pulldown", "close-grip-pulldown"] },
+  { id: 47, slug: "chin-up", nameUk: "Зворотні підтягування", equipment: "bodyweight", stepKg: 0, minKg: 0, group: "back", pool: "vpull", kind: "compound", place: "gym", minLevel: 2, stress: ["shoulder", "wrist"],
+    cues: ["Виси з активними плечима, без ривків", "Тягнись грудьми до перекладини", "Опускайся повільно майже до прямих рук"],
+    substitutes: ["pull-up", "close-grip-pulldown"] },
+  { id: 48, slug: "arnold-press", nameUk: "Жим Арнольда", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "shoulders", pool: "vpush", kind: "compound", place: "gym", minLevel: 2, stress: ["shoulder"],
+    cues: ["Спина на спинці, поперек не прогинай", "Крути долоні плавно під час жиму", "Опускай тим самим шляхом, без кидка"],
+    substitutes: ["seated-dumbbell-press", "dumbbell-overhead-press"] },
+  { id: 49, slug: "single-arm-press", nameUk: "Жим однією рукою стоячи", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "shoulders", pool: "vpush", kind: "compound", place: "both", minLevel: 1, stress: ["shoulder", "back"],
+    cues: ["Прес і сідниці напружені, без нахилу", "Тисни вгору біля вуха", "Опускай гантель під контролем"],
+    substitutes: ["dumbbell-overhead-press", "seated-dumbbell-press"] },
+  { id: 50, slug: "lying-leg-raise", nameUk: "Підйом ніг лежачи", equipment: "bodyweight", stepKg: 0, minKg: 0, group: "core", pool: "core", kind: "accessory", place: "both", minLevel: 1, stress: ["back"],
+    cues: ["Поперек притиснутий весь рух", "Опускай ноги лише до відриву попереку", "Без маху, повільно вниз"],
+    substitutes: ["dead-bug", "hanging-knee-raise"] },
+  { id: 51, slug: "cable-woodchop", nameUk: "Дроворуб на блоці", equipment: "cable", stepKg: 5, minKg: 5, group: "core", pool: "core", kind: "accessory", place: "gym", minLevel: 1, stress: ["back"],
+    cues: ["Легка вага, крутися грудьми, не попереком", "Ноги стійко, задня стопа повертається", "Назад повільно, не давай смикнути"],
+    substitutes: ["cable-crunch", "dead-bug"] },
+  { id: 52, slug: "toes-to-bar", nameUk: "Ноги до перекладини", equipment: "bodyweight", stepKg: 0, minKg: 0, group: "core", pool: "core", kind: "accessory", place: "gym", minLevel: 3, stress: ["shoulder", "back"],
+    cues: ["Без махів, лопатки опущені", "Підверни таз, тоді веди ноги", "Опускайся повільно, не падай"],
+    substitutes: ["hanging-leg-raise", "hanging-knee-raise"] },
+  { id: 53, slug: "dumbbell-calf-raise", nameUk: "Підйоми на носки", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "legs", pool: "legacc", kind: "accessory", place: "both", minLevel: 1, stress: [],
+    cues: ["Тримайся за опору, стій стійко", "Опускай пʼяти повільно, без пружини", "Вгорі затримайся на мить"],
+    substitutes: ["leg-curl", "leg-extension"] },
+  { id: 54, slug: "dumbbell-curl", nameUk: "Біцепс з гантелями", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "shoulders", pool: "arms", kind: "accessory", place: "both", minLevel: 1, stress: ["wrist"],
+    cues: ["Корпус не гойдай, лікті біля боків", "Згинай без ривка, долоні вперед", "Опускай повільно, не кидай"],
+    substitutes: ["triceps-pushdown", "overhead-triceps"] },
+  { id: 55, slug: "triceps-pushdown", nameUk: "Трицепс на блоці", equipment: "cable", stepKg: 5, minKg: 5, group: "shoulders", pool: "arms", kind: "accessory", place: "gym", minLevel: 1, stress: [],
+    cues: ["Лікті біля ребер, не рухай плечі", "Тисни вниз до прямих рук, без ривка", "Повертай вагу повільно"],
+    substitutes: ["overhead-triceps", "dumbbell-curl"] },
+  { id: 56, slug: "overhead-triceps", nameUk: "Трицепс з-за голови", equipment: "dumbbell", stepKg: 2, minKg: 2, group: "shoulders", pool: "arms", kind: "accessory", place: "both", minLevel: 1, stress: ["shoulder"],
+    cues: ["Перевір замки гантелі, бери легку вагу", "Лікті вгору, поперек не прогинай", "Опускай за голову повільно"],
+    substitutes: ["triceps-pushdown", "dumbbell-curl"] },
+];
+
+/** Каталог 1–56: старі 18 (BASE + META), 12 (NEW) і 26 (EXTRA, міграція 0016). videoUrl — зі scripts/seed-videos.ts; хибний формат — виняток. */
 export const CATALOG: CatalogEntry[] = [
   ...BASE.map((e): Omit<CatalogEntry, "videoUrl" | "unilateral"> => {
     const [pattern, place, minLevel, stress] = META[e.id]!;
-    return { ...e, pattern, kind: ACCESSORY_IDS.has(e.id) ? "accessory" : "compound", place, minLevel, stress };
+    return { ...e, pattern, pool: pattern, kind: ACCESSORY_IDS.has(e.id) ? "accessory" : "compound", place, minLevel, stress };
   }),
-  ...NEW,
+  ...NEW.map((e) => ({ ...e, pool: e.pattern! })),
+  ...EXTRA.map((e) => ({ ...e, pattern: null })),
 ].map((e) => {
   const videoUrl = VIDEOS[e.slug] ?? null;
   if (videoUrl !== null && !isVideoUrl(videoUrl)) throw new Error(`Хибне video_url для ${e.slug}`);
@@ -226,12 +316,12 @@ export function seedStatements(now: number): string[] {
 
   for (const e of CATALOG) {
     out.push(
-      "INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral) " +
-        `VALUES (${num(e.id)}, ${q(e.slug)}, ${q(e.nameUk)}, ${q(e.equipment)}, ${num(e.stepKg)}, ${num(e.minKg)}, ${q(e.group)}, ${q(e.cues.join("\n"))}, ${e.videoUrl === null ? "NULL" : q(e.videoUrl)}, ${q(e.pattern)}, ${q(e.kind)}, ${q(e.place)}, ${num(e.minLevel)}, ${q(e.stress.join(","))}, ${e.unilateral ? 1 : 0}) ` +
+      "INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) " +
+        `VALUES (${num(e.id)}, ${q(e.slug)}, ${q(e.nameUk)}, ${q(e.equipment)}, ${num(e.stepKg)}, ${num(e.minKg)}, ${q(e.group)}, ${q(e.cues.join("\n"))}, ${e.videoUrl === null ? "NULL" : q(e.videoUrl)}, ${e.pattern === null ? "NULL" : q(e.pattern)}, ${q(e.kind)}, ${q(e.place)}, ${num(e.minLevel)}, ${q(e.stress.join(","))}, ${e.unilateral ? 1 : 0}, ${q(e.pool)}) ` +
         "ON CONFLICT (slug) DO UPDATE SET name_uk = excluded.name_uk, equipment = excluded.equipment, " +
         "weight_step_kg = excluded.weight_step_kg, min_weight_kg = excluded.min_weight_kg, " +
         "muscle_group = excluded.muscle_group, cues_uk = excluded.cues_uk, video_url = excluded.video_url, " +
-        "pattern = excluded.pattern, kind = excluded.kind, place = excluded.place, min_level = excluded.min_level, stress = excluded.stress, unilateral = excluded.unilateral",
+        "pattern = excluded.pattern, kind = excluded.kind, place = excluded.place, min_level = excluded.min_level, stress = excluded.stress, unilateral = excluded.unilateral, pool = excluded.pool",
     );
   }
 

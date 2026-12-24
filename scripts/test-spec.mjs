@@ -397,6 +397,28 @@ check('6.0-В', 'мутанти М10, М12, М13 ведуть на критер�
   }
 });
 
+// ---------- Фаза 7 (борг [7.0]): посилання на критерії й мутанти в зрізах phase-7*.md ----------
+
+const phase7 = ['', '-catalog', '-challenge', '-criteria', '-snapshot', '-workout'].map((s) => read(`docs/spec/phase-7${s}.md`)).join('\n');
+// Історія P7.N — розділ «### P7.N» у будь-якому зрізі; критерії — пронумеровані пункти «1. **Given** …» чи «1. **Без новизни** …».
+const known7 = new Set(
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].flatMap((n) =>
+    (section(phase7, `### P7.${n} `).match(/^\d+(?=\. \*\*(?:Given|Без новизни))/gm) ?? []).map((x) => `P7.${n}.${x}`)),
+);
+const refs7 = (text) => text.match(/P7\.\d+\.\d+/g) ?? [];
+
+check('7.0-П', 'посилання P7.N.M у спеці Фази 7 і промптах ведуть на наявні критерії', () => {
+  const found = refs7(phase7 + read('docs/prompts/phase-7.md'));
+  assert(found.length >= 40, `посилань ${found.length} < 40`);
+  for (const x of found) assert(known7.has(x), `критерію ${x} немає`);
+});
+
+check('7.0-М', 'мутанти М1…М69 усі описані, кожен веде на критерій', () => {
+  const pairs = [...phase7.matchAll(/М(\d+) [^·\n]*? → (P7\.\d+\.\d+)/g)];
+  const numbers = new Set(pairs.map((m) => Number(m[1])));
+  for (let n = 1; n <= 69; n++) assert(numbers.has(n), `мутант М${n} без критерію`);
+});
+
 for (const r of results) {
   console.log(`${r.ok ? '✅' : '❌'} ${r.id} — ${r.name}${r.ok ? '' : `\n     ${r.why}`}`);
 }

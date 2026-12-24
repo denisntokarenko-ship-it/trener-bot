@@ -37,9 +37,31 @@ const DUMBBELL = [
   "dumbbell-lateral-raise",
   "incline-dumbbell-press",
   "dumbbell-reverse-fly",
+  // 0016 (каталог 31–56)
+  "bulgarian-split-squat",
+  "dumbbell-step-up",
+  "dumbbell-sumo-squat",
+  "dumbbell-floor-press",
+  "chest-supported-row",
+  "two-dumbbell-row",
+  "arnold-press",
+  "single-arm-press",
+  "dumbbell-calf-raise",
+  "dumbbell-curl",
+  "overhead-triceps",
 ].sort();
 /** Односторонні: слаг → іменник сторони. «Мертвий жук» — чергування, тут його немає навмисно. */
-const UNILATERAL: Record<string, string> = { "dumbbell-lunge": "ногу", "dumbbell-row": "руку" };
+const UNILATERAL: Record<string, string> = {
+  "dumbbell-lunge": "ногу",
+  "dumbbell-row": "руку",
+  "bulgarian-split-squat": "ногу",
+  "dumbbell-step-up": "ногу",
+  "single-leg-glute-bridge": "ногу",
+  "single-arm-cable-row": "руку",
+  "single-arm-pulldown": "руку",
+  "single-arm-press": "руку",
+  "cable-woodchop": "сторону",
+};
 
 const toExercise = (e: CatalogEntry): Exercise => ({
   id: e.id,
@@ -112,7 +134,9 @@ describe("екран вправи: кожна гантельна й одност
   });
 
   it.each(Object.entries(UNILATERAL))("%s: повтори «на кожну %s»", (slug, noun) => {
-    expect(screen(bySlug(slug))).toContain(`ціль <b>20 кг на гантель × 10 на кожну ${noun}</b>`);
+    const e = bySlug(slug);
+    const weight = e.equipment === "dumbbell" ? "20 кг на гантель" : e.equipment === "bodyweight" ? "власна вага" : "20 кг";
+    expect(screen(e)).toContain(`ціль <b>${weight} × 10 на кожну ${noun}</b>`);
   });
 
   it("двостороння гантельна вправа: «на кожну» немає", () => {
@@ -218,7 +242,7 @@ describe("підсумок, нагадування, /prohrama, /progres, кар�
 describe("БД: колонка unilateral і міграція 0011", () => {
   beforeEach(resetDb);
 
-  it("сид кладе unilateral = 1 лише для двох вправ; repo.getExercise віддає булеве поле", async () => {
+  it("сид кладе unilateral = 1 лише для вправ зі списку; repo.getExercise віддає булеве поле", async () => {
     await env.DB.batch(seedStatements(0).map((s) => env.DB.prepare(s)));
     const rows = await env.DB.prepare("SELECT slug FROM exercises WHERE unilateral = 1 ORDER BY slug").all<{ slug: string }>();
     expect(rows.results.map((r) => r.slug)).toEqual(Object.keys(UNILATERAL).sort());
@@ -242,13 +266,14 @@ describe("БД: колонка unilateral і міграція 0011", () => {
   it("міграція 0011 на копії таблиці «як на проді»: усі 0 → 1 лише у двох слагів; інших таблиць не чіпає", async () => {
     // Колонки нема на проді до 0011: будуємо таблицю без неї, у ній слаги каталогу, і проганяємо SQL міграції з підміною імені.
     await env.DB.prepare("CREATE TABLE ex_prod (id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE)").run();
-    await env.DB.batch(CATALOG.map((e) => env.DB.prepare("INSERT INTO ex_prod (id, slug) VALUES (?, ?)").bind(e.id, e.slug)));
+    // 0011 старша за каталог 0016: на проді тоді були лише вправи 1–30, нові йдуть міграцією 0016 уже зі своєю ознакою.
+    await env.DB.batch(CATALOG.filter((e) => e.id <= 30).map((e) => env.DB.prepare("INSERT INTO ex_prod (id, slug) VALUES (?, ?)").bind(e.id, e.slug)));
     const sql = migration0011.replaceAll("`exercises`", "`ex_prod`");
     expect(sql).not.toBe(migration0011);
     await env.DB.batch(sql.split("--> statement-breakpoint").map((s) => env.DB.prepare(s)));
     const rows = await env.DB.prepare("SELECT slug, unilateral FROM ex_prod ORDER BY id").all<{ slug: string; unilateral: number }>();
     expect(rows.results).toHaveLength(30);
-    expect(rows.results.filter((r) => r.unilateral === 1).map((r) => r.slug).sort()).toEqual(Object.keys(UNILATERAL).sort());
+    expect(rows.results.filter((r) => r.unilateral === 1).map((r) => r.slug).sort()).toEqual(["dumbbell-lunge", "dumbbell-row"]);
     expect(rows.results.filter((r) => r.unilateral === 0)).toHaveLength(28);
     // Записані підходи й стартові ваги міграція не зачіпає: у її SQL цих таблиць немає (змінюється лише підпис).
     expect(migration0011.replace(/^--.*$/gm, "")).not.toMatch(/workout_sets|start_weights|program_exercises/);
