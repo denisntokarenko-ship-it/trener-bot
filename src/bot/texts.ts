@@ -1101,6 +1101,7 @@ export const PROPOSAL_EXPIRED = "Застаріло";
 export const PROPOSAL_BUSY = "Заверши тренування й натисни ще раз";
 export const PROPOSAL_TARGET_TODAY = "Сьогодні норму вже змінено — натисни завтра";
 export const PROPOSAL_DUPLICATE = "Така вправа вже є в цьому дні";
+export const PROPOSAL_UNFIT = "Ця вправа не підходить твоїм обмеженням або місцю тренувань";
 export const PROPOSAL_STALE = "Програма вже змінилась — попроси ще раз";
 
 /** Картка пропозиції: підсумок збирає код з payload; пояснення моделі — лише показ (esc). `extra` — рядок про наслідок для ваг, порахований кодом. */
