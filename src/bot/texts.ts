@@ -206,6 +206,8 @@ export interface ScreenTextModel {
   novelty?: { base: string; why: Why; surveyedKg: number | null } | null;
   /** Що з навантаженого цією вправою сьогодні вже боліло в іншій; порожньо чи немає - рядка немає. */
   strain?: readonly Limit[];
+  /** Минулого разу ця вправа боліла й спокійної ще не було; `lighter` - ціль на екрані справді легша, ніж була б. */
+  painBefore?: { sharp: boolean; lighter: boolean } | null;
 }
 
 const isBodyweight = (e: Pick<Exercise, "equipment">): boolean => e.equipment === "bodyweight";
@@ -319,6 +321,7 @@ export function screenText(m: ScreenTextModel): string {
   const why = m.setNo === 1 ? reasonLine(m, bodyweight, u) : null;
   if (why) lines.push(`<i>${why}</i>`);
   if (m.easedFrom && m.setNo === 1) lines.push(`<i>${returnLine(m.easedFrom, isBodyweight(m.exercise), u)}</i>`);
+  if (m.painBefore && m.setNo === 1) lines.push(painBeforeLine(m.painBefore));
   if (m.strain?.length) lines.push(painStrainLine(m.strain));
   // Під поясненнями цілі й перед технікою: це перше, що людина зробить.
   if (m.ramp?.length) lines.push(`<i>${rampLine(m.ramp, u)}</i>`);
@@ -363,13 +366,14 @@ export const GUIDE_STOP =
 
 // --- Тренування: екран розминки (перед першою вправою нового тренування) ---
 
-export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse, canShorten = false, today: readonly string[] = []): string {
+export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse, canShorten = false, today: readonly string[] = [], stoppedLast = false): string {
   const cardio = home
     ? "швидка ходьба або стрибки на місці"
     : "доріжка, велосипед або скакалка";
   const bpm = pulse.byAge ? `пульс ${pulse.min}–${pulse.max} уд/хв` : `пульс ≈ ${pulse.min}–${pulse.max} уд/хв`;
   return [
     `🔥 <b>Розминка</b> · <i>${esc(dayName)}</i>`,
+    ...(stoppedLast ? ["🩹 Минулого разу зупинились через самопочуття. Не минуло - тренування почекає."] : []),
     `<b>Кардіо, 5–7 хв:</b> ${cardio}. ${bpm}; дихання частішає, але можеш говорити реченнями.`,
     "<b>Суглоби, 2–3 хв:</b> кола плечима й тазом, 10 присідань без ваги, 10 ягідичних містків.",
     ...(today.length > 0 ? [`⏱ Сьогодні коротко, до ${SHORT_WORKOUT_MIN} хв: <b>${today.map(esc).join(", ")}</b>`] : canShorten ? ["Мало часу чи сил? Зробимо головне."] : []),
@@ -443,23 +447,20 @@ export const painStopText = (): string =>
 /** Спливне вікно, коли сам текст Telegram не приймає; ліміт - 200 символів, без тегів. */
 export const PAIN_ALERT = "🛑 Зупинись. Біль або тиск у грудях, важко дихати, перекосило обличчя, плутається мова: телефонуй 103. Інше сильне чи раптове: до лікаря сьогодні.";
 
-/**
- * Е3. Після 🛑 (`sharp`) - без «3 днів»: Е2 вище каже «103» або «до лікаря сьогодні». `repeats` - день не дороблено.
- * Без «щоб почати легше»: наступне призначення полегшує лише 8.2b.
- */
+/** Е3. Після 🛑 (`sharp`) - без «3 днів»: Е2 вище каже «103» або «до лікаря сьогодні». `repeats` - день не дороблено. */
 export const painDoneText = (o: { sharp: boolean; repeats: boolean }): string =>
   [
     `Тренування зупинено, підходи збережено.${o.repeats ? " Цей день повториться наступного разу." : ""}`,
     o.sharp
       ? "Щось із написаного вище про тебе - не чекай: 103 або лікар сьогодні. Повертайся, коли нічого не болить."
       : "Повертайся, коли нічого не болить. Болить довше 3 днів - покажись лікарю.",
-    `Памʼятатиму про це ${PAIN_KEEP_DAYS} днів.`,
+    `Памʼятатиму про це ${PAIN_KEEP_DAYS} днів, щоб почати легше.`,
   ].join("\n");
 
 /** Е4. */
 export const painWhichText = (): string => "Після якої вправи стало неприємно?";
-/** Подію записано на попередню вправу, на екрані - поточна. */
-export const withPainNote = (screen: string): string => clip(`${screen}\n🩹 Записав.`);
+/** Подію записано на попередню вправу `name`, на екрані - поточна. */
+export const withPainNote = (screen: string, name: string): string => clip(`${screen}\n🩹 Записав. Наступного разу ${esc(quoted(name))} почнемо легше.`);
 
 /** Е5. */
 export const painMildText = (name: string, o: { again: boolean; noSofter: boolean; canEase: boolean }): string =>
@@ -478,6 +479,19 @@ export const PAIN_ANSWER = {
 
 /** Знахідний відмінок: «навантажує спину» (`LIMIT_LABELS` - називний). */
 const STRAINED: Record<Limit, string> = { knee: "коліна", back: "спину", shoulder: "плечі", wrist: "запʼястя" };
+/** Вправа з незакритою позначкою (phase-8-pain.md, розділ 3). Легше нікуди - про «легше» не кажемо. */
+const painBeforeLine = ({ sharp, lighter }: { sharp: boolean; lighter: boolean }): string =>
+  `🩹 Минулого разу тут ${sharp ? "зупинились" : "було неприємно"}${lighter ? ", починаємо легше" : ""}. ${sharp ? "Не минуло - пропусти й покажись лікарю." : "Заболить - зупинись."}`;
+
+/** Картка програми після повторного болю (phase-8-pain.md, розділ 3); `softer` null - мʼякшої заміни немає. */
+export const painCardText = (name: string, softer: { to: string; less: readonly Limit[] } | null): string => {
+  const head = `🩹 ${esc(quoted(name))}: неприємно вже не вперше за ${PAIN_KEEP_DAYS} днів.`;
+  return softer
+    ? `${head} Замінити в програмі на ${esc(quoted(softer.to))}? Вона менше навантажує ${softer.less.map((x) => STRAINED[x]).join(", ")}.\nБолить і поза залом - покажись лікарю.`
+    : `${head}\nМʼякшої заміни в мене немає. Покажи техніку тренеру, а болить і поза залом - лікарю.`;
+};
+export const PAIN_CARD_BTN = { yes: "✅ Замінити", no: "Лишити як є" } as const;
+
 const painStrainLine = (l: readonly Limit[]): string => `🩹 Теж навантажує ${l.map((x) => STRAINED[x]).join(", ")}. Неприємно - пропусти.`;
 
 /** Запас повторів — зрозуміла мірка для оцінки: 5 тримає вагу ще на раз (phase-1.md, правило 5). */

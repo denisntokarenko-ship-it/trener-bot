@@ -194,7 +194,7 @@ async function exerciseHistory(c: ToolContext, input: unknown): Promise<ToolResu
   if (found) {
     slot = { program_exercise_id: found.slot.id, day: found.day.title ?? found.day.code };
     const p = await prescribeSlot(c.repo, c.userId, found.slot.exercise, found.slot, c.now);
-    next = { weight_kg: p.weightKg, reps: p.targetReps, reason: p.reason, ...(p.easedFrom ? { eased_after_break_from: { weight_kg: p.easedFrom.weightKg, reps: p.easedFrom.targetReps } } : {}) };
+    next = { weight_kg: p.weightKg, reps: p.targetReps, reason: p.pain?.lighter && !p.easedFrom ? "deload" : p.reason, ...(p.easedFrom ? { eased_after_break_from: { weight_kg: p.easedFrom.weightKg, reps: p.easedFrom.targetReps } } : {}) };
   }
   // Одиниці чисел (decisions.md, «Одиниці»): без них модель не відрізнить вагу однієї гантелі від суми двох.
   const u = unitsOf(exercise);

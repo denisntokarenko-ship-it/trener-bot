@@ -267,7 +267,7 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
         if (!before) return current(ANSWER.stale);
         await repo.recordPain(userId, w.id, event("mild", before.exerciseId, sets), now());
         const r = await show({ exercise, g: cb.g, r: cb.r });
-        await kit.edit(ctx, { ...r, text: withPainNote(r.text) });
+        await kit.edit(ctx, { ...r, text: withPainNote(r.text, (await repo.getExercise(before.exerciseId))!.nameUk) });
         return undefined;
       }
       case "v": {

@@ -264,6 +264,12 @@ describe("P7.5 оновлення блоку", () => {
 
   const variants = (program: Program, level: Novelty, profile = NOVICE, history: WorkoutRecord[] = []) => blockVariants({ level, program, catalog, profile, history });
 
+  it("P8.2.19 вправу з позначкою «боліло» у блоці не пропонуємо", () => {
+    const { a, b } = blockVariants({ level: "some", program: AB, catalog, profile: NOVICE, history: [], hurt: new Set([44]) });
+    expect([...a, ...b].map((s) => s.to)).not.toContain(44);
+    expect(a.length).toBeGreaterThan(0);
+  });
+
   it("P7.5.2 приклад розділу 6: А — 44 і 16, Б — 45 і 40; опори й arms не зачеплені", () => {
     const { a, b } = variants(AB, "some");
     expect(a).toEqual([{ slotId: 3, from: 3, to: 44 }, { slotId: 8, from: 8, to: 16 }]);
@@ -338,6 +344,8 @@ describe("P7.5 оновлення блоку", () => {
     // Той самий крок нижче опор їх не зачіпає.
     const low = day([[idOf("barbell-squat"), 3], [idOf("lat-pulldown"), 3], [P, 3]]);
     expect(ladderOffer(card(low, sets, ADV, { justDone: new Set([P]) }), [])!.to).toBe(idOf("dips"));
+    // P8.2.19: брусся боліли - важчим варіантом їх не пропонуємо.
+    expect(ladderOffer(card(low, sets, ADV, { justDone: new Set([P]), hurt: new Set([idOf("dips")]) }), [])).toBe(null);
   });
 
   it("P7.5.3 один кандидат — лише А; жодного — обидва порожні", () => {

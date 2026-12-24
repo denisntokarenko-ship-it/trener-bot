@@ -1,0 +1,367 @@
+# «Болить», 8.2b: docs/spec/phase-8-pain.md, розділ 7 (М7-М13), дрібниці другого рев'ю 8.2a (a-e) і власні.
+test = "npx vitest run test/pain.test.ts --reporter=dot"
+timeout = 300
+
+[[mutant]]
+id = "a1"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "а: e:r:"'''
+old = '''
+    try {
+      await shown;
+    } finally {
+      await within(tail, PAIN_WAIT_MS);'''
+new = '''
+    try {
+      await shown;
+    } finally {
+      await tail;'''
+why = '''🛑 чекає завислих таймера й бази'''
+match = "а: e:r:"
+
+[[mutant]]
+id = "a2"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "а: e:o:"'''
+old = '''
+    } finally {
+      await wait();
+    }'''
+new = '''
+    } finally {
+      await tail;
+    }'''
+why = '''[🩹] чекає завислих таймера й бази'''
+match = "а: e:o:"
+
+[[mutant]]
+id = "a3"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "а: e:r:"'''
+old = '''
+    const tail = Promise.all([rest, strip]);
+    kit.waitUntil(tail);'''
+new = '''    const tail = Promise.all([rest, strip]);'''
+why = '''решту після відповіді ніхто не тримає'''
+match = "а: e:r:"
+
+[[mutant]]
+id = "b1"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "не гасить відпочинку"'''
+old = '''if (await within(step("seen"'''
+new = '''if (false && await within(step("seen"'''
+why = '''повтор [🩹] гасить відпочинок і малює Е1 поверх'''
+match = "не гасить відпочинку"
+
+[[mutant]]
+id = "b2"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "Е1 не дійшов зовсім"'''
+old = '''const mark = text.then(() => step("mark", () => repo.markUpdateProcessed(ctx.update.update_id, now())), () => undefined);'''
+new = '''const mark = step("mark", () => repo.markUpdateProcessed(ctx.update.update_id, now()));'''
+why = '''недоставлений Е1 повтор уже не малює'''
+match = "Е1 не дійшов зовсім"
+
+[[mutant]]
+id = "c1"
+file = "src/bot/pain-send.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "429 двічі"'''
+old = '''    if (attempt === 3) {'''
+new = '''
+    if (attempt > 1) await new Promise((r) => setTimeout(r, pauseMs(last)));
+    if (attempt === 3) {'''
+why = '''вікно зі 103 після паузи'''
+match = "429 двічі"
+
+[[mutant]]
+id = "d1"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "завислу спробу"'''
+old = '''kit.edit(ctx, painAsk(cb), signal)'''
+new = '''kit.edit(ctx, painAsk(cb))'''
+why = '''спробу Е1 не обривають'''
+match = "завислу спробу"
+
+[[mutant]]
+id = "e1"
+file = "src/app.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "без getMe не лягає"'''
+old = '''(known || !urgent) && bot.isInited()'''
+new = '''bot.isInited()'''
+why = '''бот без getMe лягає в кеш'''
+match = "без getMe не лягає"
+
+[[mutant]]
+id = "M7"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "посеред вправи з легшою"'''
+old = '''  const sets = done.filter((s) => s.weightKg === top);'''
+new = '''  const sets = done;'''
+why = '''P - вага, на яку вже полегшили (80 % від 80 %)'''
+match = "посеред вправи з легшою"
+
+[[mutant]]
+id = "M7b"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "усі сесії з болем"'''
+old = '''  const sore = all.find((x) => x.pain);'''
+new = '''  const sore = all.filter((x) => x.pain).at(-1);'''
+why = '''P - з останньої сесії з болем: вага щоразу падає'''
+match = "усі сесії з болем"
+
+[[mutant]]
+id = "M8"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.17"'''
+old = '''
+  const calm = all.filter((x) => !x.pain);
+  calm.forEach'''
+new = '''
+  const calm = [...all];
+  calm.forEach'''
+why = '''сесія з болем в історії'''
+match = "P8.2.17"
+
+[[mutant]]
+id = "M9"
+file = "src/domain/pain.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.16"'''
+old = '''if (verifying) continue;'''
+new = '''if (false) continue;'''
+why = '''перевірна рахується'''
+match = "P8.2.16"
+
+[[mutant]]
+id = "M9b"
+file = "src/domain/pain.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.16"'''
+old = '''if (asked && took && !took.failure) {'''
+new = '''if (asked && took) {'''
+why = '''провал на легшій вазі вважаємо перевірною'''
+match = "P8.2.16"
+
+[[mutant]]
+id = "M9c"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.16"'''
+old = '''if (marks.some((m) => m.at > prev && m.at < x.session.startedAt)) x.session'''
+new = '''if (prev === -1) x.session'''
+why = '''спокійну після болю не позначено'''
+match = "P8.2.16"
+
+[[mutant]]
+id = "M9d"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "правил росту"'''
+old = '''return ex && slot ? dropVerifying(sessions, ex, slot) : sessions;'''
+new = '''return sessions;'''
+why = '''правила росту бачать перевірну'''
+match = "правил росту"
+
+[[mutant]]
+id = "M10"
+file = "src/bot/prescribe.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "перерва дає 35"'''
+old = '''const usual = nextPrescription(sessions, exercise, slot, start);'''
+new = '''const usual = p;'''
+why = '''80 % поверх перерви'''
+match = "перерва дає 35"
+
+[[mutant]]
+id = "R1"
+file = "src/domain/pain.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.16"'''
+old = '''marks.filter((m) => lastCalmAt === null || m.at > lastCalmAt)'''
+new = '''marks.slice()'''
+why = '''подія не закривається спокійною сесією'''
+match = "P8.2.16"
+
+[[mutant]]
+id = "R2"
+file = "src/bot/prescribe.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.15"'''
+old = '''if (isBelow(eased, p)) target'''
+new = '''if (false) target'''
+why = '''після болю вага повна'''
+match = "P8.2.15"
+
+[[mutant]]
+id = "R3"
+file = "src/bot/prescribe.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "біль, а тоді перерва"'''
+old = '''if (isBelow(eased, p)) target'''
+new = '''if (!isBelow(p, eased)) target'''
+why = '''рівна перерві полегшена з'їдає пояснення перерви'''
+match = "біль, а тоді перерва"
+
+[[mutant]]
+id = "R4"
+file = "src/bot/workout-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "більшу вагу"'''
+old = '''pres.pain.lighter && weightKg <= pres.weightKg'''
+new = '''pres.pain.lighter'''
+why = '''«починаємо легше» над більшою вагою людини'''
+match = "більшу вагу"
+
+[[mutant]]
+id = "R5"
+file = "src/bot/texts.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.15 після mild"'''
+old = '''if (m.painBefore && m.setNo === 1)'''
+new = '''if (m.painBefore)'''
+why = '''рядок про біль на кожному підході'''
+match = "P8.2.15 після mild"
+
+[[mutant]]
+id = "R6"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.15 після mild"'''
+old = '''WHERE pn.workout_id = w.id AND pn.level = 'sharp') AS stopped'''
+new = '''WHERE pn.workout_id = w.id) AS stopped'''
+why = '''розмінка попереджає і після дискомфорту'''
+match = "P8.2.15 після mild"
+
+[[mutant]]
+id = "R7"
+file = "src/bot/texts.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.5"'''
+old = ''' днів, щоб почати легше.'''
+new = ''' днів.'''
+why = '''Е3 без «щоб почати легше»'''
+match = "P8.2.5"
+
+[[mutant]]
+id = "R8"
+file = "src/bot/texts.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.14 Е4"'''
+old = '''🩹 Записав. Наступного разу ${esc(quoted(name))} почнемо легше.'''
+new = '''🩹 Записав.'''
+why = '''Е4 без обіцянки'''
+match = "P8.2.14 Е4"
+
+[[mutant]]
+id = "M11"
+file = "src/domain/pain.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "обидві події в одному"'''
+old = '''x.workouts.add(m.workoutId);'''
+new = '''x.workouts.add(x.workouts.size);'''
+why = '''дві події одного тренування = дві'''
+match = "обидві події в одному"
+
+[[mutant]]
+id = "C1"
+file = "src/domain/pain.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "правило 4"'''
+old = '''x.workouts.size >= 2 && x.last > since'''
+new = '''x.workouts.size >= 2'''
+why = '''картка без нового болю'''
+match = "правило 4"
+
+[[mutant]]
+id = "C2"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "правило 4"'''
+old = '''WHERE user_id = ${userId} AND status = 'done' AND started_at < ${before}'''
+new = '''WHERE user_id = ${userId} AND status IN ('done', 'abandoned') AND started_at < ${before}'''
+why = '''кинуте з болем ховає картку'''
+match = "правило 4"
+
+[[mutant]]
+id = "C3"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "новизна false"'''
+old = '''o.anyLevel ? "" : ` AND ${WANTS_NOVELTY("p.user_id")}`'''
+new = '''` AND ${WANTS_NOVELTY("p.user_id")}`'''
+why = '''картка лише з увімкненою новизною'''
+match = "новизна false"
+
+[[mutant]]
+id = "C4"
+file = "src/bot/pain-card.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "мʼякшої немає - кажемо"'''
+old = '''list.filter((c) => isSofter(stress.get(c.id) ?? null, current))'''
+new = '''list'''
+why = '''пропонуємо не мʼякшу'''
+match = "мʼякшої немає - кажемо"
+
+[[mutant]]
+id = "C5"
+file = "src/bot/workout-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.20 друга"'''
+old = '''const card = parseCardCb(ctx.callbackQuery?.data ?? "");'''
+new = '''const card = parseCardCb("");'''
+why = '''кнопки картки не працюють'''
+match = "P8.2.20 друга"
+
+[[mutant]]
+id = "C6"
+file = "src/bot/pain-card.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.20 друга"'''
+old = '''payload: { a: slots.map((s) => [s.id, id, best.id]), b: [] }'''
+new = '''payload: { a: slots.map((s) => [s.id, id, id]), b: [] }'''
+why = '''✅ міняє вправу на ту саму'''
+match = "P8.2.20 друга"
+
+[[mutant]]
+id = "N1"
+file = "src/domain/novelty.ts"
+test = '''npx vitest run test/pain.test.ts test/novelty.test.ts --reporter=dot -t "P8.2.19"'''
+old = ''' && !ctx.hurt?.has(e.id)'''
+new = ''''''
+why = '''вправу з болем пропонують свіжою, у блоці, заміні'''
+match = "P8.2.19"
+
+[[mutant]]
+id = "N2"
+file = "src/domain/novelty.ts"
+test = '''npx vitest run test/novelty.test.ts --reporter=dot -t "P7.5.12"'''
+old = '''!next || input.hurt?.has(next.id) ||'''
+new = '''!next ||'''
+why = '''вправу з болем пропонують важчим варіантом'''
+match = "P7.5.12"
+
+[[mutant]]
+id = "N3"
+file = "src/bot/novelty-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "стара картка"'''
+old = ''' && !context.hurt.has(to)'''
+new = ''''''
+why = '''стара картка ставить вправу, що відтоді заболіла'''
+match = "стара картка"
+
+[[mutant]]
+id = "N4"
+file = "src/bot/novelty-flow.ts"
+test = '''npx vitest run test/pain.test.ts test/novelty-flow.test.ts --reporter=dot -t "P8.2.19"'''
+old = '''history: state.history, hurt: state.hurt,'''
+new = '''history: state.history,'''
+why = '''картки після оцінки не знають про біль'''
+match = "P8.2.19"
+
+[[mutant]]
+id = "M12a"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "М12"'''
+old = '''WHERE pn.user_id = ${userId} AND pn.exercise_id = ${exerciseId} AND w.status'''
+new = '''WHERE pn.exercise_id = ${exerciseId} AND w.status'''
+why = '''чужий біль полегшує мою вагу'''
+match = "М12"
+
+[[mutant]]
+id = "M12b"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "М12"'''
+old = '''SELECT DISTINCT exercise_id FROM pain_events WHERE user_id = ?").bind(userId)'''
+new = '''SELECT DISTINCT exercise_id FROM pain_events WHERE user_id > ?").bind(0)'''
+why = '''чужий біль прибирає вправу з новизни'''
+match = "М12"
+
+[[mutant]]
+id = "M13"
+file = "src/ai/tools.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "ШІ: відповіді"'''
+old = '''? "deload" : p.reason'''
+new = '''? "pain" : p.reason'''
+why = '''слід болю в JSON для ШІ'''
+match = "ШІ: відповіді"
