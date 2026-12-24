@@ -370,6 +370,12 @@ describe("G6 потік", () => {
     expect(await personal("h:7")).toBe("в іншому дні плану: «Все тіло B», вправа 2 з 5, 3 × 8–12.");
   });
 
+  it("заміну, що не підходить обмеженням людини, рядок не обіцяє", async () => {
+    await repo.upsertProfile(OWNER, { limits: "knee" }, 0);
+    await trening();
+    expect(await personal("h:7")).toBe("в іншому дні плану: «Все тіло B», вправа 2 з 5, 3 × 8–12.");
+  });
+
   it("слот — той, на якому людина, а не перший підхожий", async () => {
     await env.DB.prepare("INSERT INTO exercise_substitutes (exercise_id, substitute_id) VALUES (2, 11)").run();
     await trening();

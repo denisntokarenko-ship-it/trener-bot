@@ -402,3 +402,11 @@ old = '''        answer = undefined; //'''
 new = '''        //'''
 why = "збій відправки названо «Кнопка застаріла»"
 match = "збій відправки розбору"
+
+[[mutant]]
+id = "G49"
+file = "src/bot/why-flow.ts"
+old = '''repo.getSubstitutes(userId, pos'''
+new = '''repo.getSubstitutes(0, pos'''
+why = "обмеження людини не враховано: рядок радить вправу, яку бот не дасть обрати"
+match = "не підходить обмеженням"
