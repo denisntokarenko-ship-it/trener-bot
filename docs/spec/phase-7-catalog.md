@@ -18,7 +18,7 @@
 
 | id | slug | Назва | обладн. | group | pool | kind | place | lvl | stress | одност. |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 31 | barbell-front-squat | Фронтальні присідання | barbell | legs | squat | comp | gym | 2 | knee,back,wrist | |
+| 31 | barbell-front-squat | Фронтальні присідання | barbell | legs | squat | comp | gym | 2 | knee,back,wrist,shoulder | |
 | 32 | bulgarian-split-squat | Болгарські присідання | dumbbell | legs | squat | acc | gym | 2 | knee | так |
 | 33 | dumbbell-step-up | Підйоми на лаву | dumbbell | legs | squat | acc | gym | 1 | knee | так |
 | 34 | dumbbell-sumo-squat | Присідання сумо | dumbbell | legs | squat | comp | both | 1 | knee | |
@@ -28,11 +28,11 @@
 | 38 | decline-push-up | Віджимання, ноги на лаві | bodyweight | chest | hpush | acc | gym | 2 | wrist,shoulder | |
 | 39 | dumbbell-floor-press | Жим гантелей з підлоги | dumbbell | chest | hpush | comp | both | 1 | shoulder | |
 | 40 | chest-supported-row | Тяга гантелей на лаві | dumbbell | back | hpull | comp | gym | 1 | | |
-| 41 | wide-grip-cable-row | Тяга блока, широкий хват | cable | back | hpull | comp | gym | 1 | | |
-| 42 | single-arm-cable-row | Тяга блока однією рукою | cable | back | hpull | acc | gym | 1 | | так |
+| 41 | wide-grip-cable-row | Тяга блока, широкий хват | cable | back | hpull | comp | gym | 1 | shoulder | |
+| 42 | single-arm-cable-row | Тяга блока однією рукою | cable | back | hpull | acc | gym | 1 | back | так |
 | 43 | two-dumbbell-row | Тяга двох гантелей | dumbbell | back | hpull | comp | both | 1 | back | |
 | 44 | close-grip-pulldown | Верхній блок вузько | cable | back | vpull | comp | gym | 1 | | |
-| 45 | single-arm-pulldown | Верхній блок, одна рука | cable | back | vpull | comp | gym | 1 | | так |
+| 45 | single-arm-pulldown | Верхній блок, одна рука | cable | back | vpull | comp | gym | 1 | shoulder | так |
 | 46 | straight-arm-pulldown | Тяга прямими руками | cable | back | vpull | acc | gym | 1 | shoulder | |
 | 47 | chin-up | Зворотні підтягування | bodyweight | back | vpull | comp | gym | 2 | shoulder,wrist | |
 | 48 | arnold-press | Жим Арнольда | dumbbell | shoulders | vpush | comp | gym | 2 | shoulder | |
@@ -43,11 +43,11 @@
 | 53 | dumbbell-calf-raise | Підйоми на носки | dumbbell | legs | legacc | acc | both | 1 | | |
 | 54 | dumbbell-curl | Біцепс з гантелями | dumbbell | shoulders | arms | acc | both | 1 | wrist | |
 | 55 | triceps-pushdown | Трицепс на блоці | cable | shoulders | arms | acc | gym | 1 | | |
-| 56 | overhead-triceps | Трицепс з-за голови | dumbbell | shoulders | arms | acc | both | 1 | shoulder | |
+| 56 | overhead-triceps | Трицепс з-за голови | dumbbell | shoulders | arms | acc | both | 1 | shoulder,wrist | |
 
 Обладнання - лише зі списку залу (`decisions.md`): стійка, штанга, лава, гантелі, бруси, блоки, турнік.
 
-**Драбина ваги тіла** - константа `HARDER` за `slug` у `src/domain/novelty.ts` (не стовпець: SQL її не читає, а FK таблиці на саму себе ламає відновлення дампу): `push-up → decline-push-up → dips` · `glute-bridge → single-leg-glute-bridge → barbell-hip-thrust` · `dead-bug → lying-leg-raise → hanging-knee-raise → hanging-leg-raise → toes-to-bar` · `chin-up → pull-up`.
+**Драбина ваги тіла** - константа `HARDER` за `slug` у `src/domain/novelty.ts` (не стовпець: SQL її не читає, а FK таблиці на саму себе ламає відновлення дампу): `push-up → decline-push-up → dips` · `glute-bridge → single-leg-glute-bridge` (до штанги драбина не веде: це інше обладнання) · `dead-bug → lying-leg-raise → hanging-knee-raise → hanging-leg-raise → toes-to-bar` · `chin-up → pull-up`.
 
 ## 2. Історія
 

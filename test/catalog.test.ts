@@ -162,7 +162,7 @@ describe("P7.1.4 драбина ваги тіла HARDER", () => {
   const bySlug = new Map(CATALOG.map((e) => [e.slug, e]));
 
   it("кожен slug існує, пул пари той самий, вправи з вагою тіла або штанга/гантелі в кінці, циклів немає", () => {
-    expect(Object.keys(HARDER).length).toBe(9);
+    expect(Object.keys(HARDER).length).toBe(8);
     for (const [from, to] of Object.entries(HARDER)) {
       expect(bySlug.has(from), from).toBe(true);
       expect(bySlug.has(to), to).toBe(true);

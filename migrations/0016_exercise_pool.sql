@@ -5,9 +5,9 @@ ALTER TABLE exercises ADD pool text CONSTRAINT exercises_pool CHECK (pool IS NUL
 --> statement-breakpoint
 UPDATE exercises SET pool = pattern WHERE pool IS NULL;
 --> statement-breakpoint
-INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 31, 'barbell-front-squat', 'Фронтальні присідання', 'barbell', 5, 20, 'legs', 'Лікті високо, гриф на плечах, не тримай руками
+INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 31, 'barbell-front-squat', 'Фронтальні присідання', 'barbell', 5, 20, 'legs', 'Лікті високо, гриф на плечах, пальці лиш притримують
 Корпус вертикальний, коліна за носками
-Вставай, тиснучи всією стопою', 'https://www.youtube.com/watch?v=7pyxT5hqmQY', NULL, 'compound', 'gym', 2, 'knee,back,wrist', 0, 'squat' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
+Вставай, тиснучи всією стопою', 'https://www.youtube.com/watch?v=7pyxT5hqmQY', NULL, 'compound', 'gym', 2, 'knee,back,wrist,shoulder', 0, 'squat' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 32, 'bulgarian-split-squat', 'Болгарські присідання', 'dumbbell', 2, 2, 'legs', 'Лава стійка, спирайся на передню стопу
 Опускайся прямо вниз, коліно за носком
@@ -47,11 +47,11 @@ INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_
 --> statement-breakpoint
 INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 41, 'wide-grip-cable-row', 'Тяга блока, широкий хват', 'cable', 5, 5, 'back', 'Корпус рівний, не розгойдуйся
 Тягни до верху живота, лікті вбік
-Повертай вагу повільно', 'https://www.youtube.com/watch?v=jmcr5PmSXnw', NULL, 'compound', 'gym', 1, '', 0, 'hpull' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
+Повертай вагу повільно', 'https://www.youtube.com/watch?v=jmcr5PmSXnw', NULL, 'compound', 'gym', 1, 'shoulder', 0, 'hpull' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 42, 'single-arm-cable-row', 'Тяга блока однією рукою', 'cable', 5, 5, 'back', 'Перевір карабін, коліна злегка зігнуті
 Корпус не крути, веди лікоть назад
-Відпускай вагу повільно', 'https://www.youtube.com/watch?v=aaXDVnLQOQc', NULL, 'accessory', 'gym', 1, '', 1, 'hpull' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
+Відпускай вагу повільно', 'https://www.youtube.com/watch?v=CneYkLqb_JY', NULL, 'accessory', 'gym', 1, 'back', 1, 'hpull' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 43, 'two-dumbbell-row', 'Тяга двох гантелей', 'dumbbell', 2, 2, 'back', 'Спина рівна весь підхід, коліна зігнуті
 Тягни лікті вздовж боків до пояса
@@ -59,11 +59,11 @@ INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_
 --> statement-breakpoint
 INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 44, 'close-grip-pulldown', 'Верхній блок вузько', 'cable', 5, 5, 'back', 'Не відхиляйся назад, стегна під валиками
 Тягни до верху грудей, лікті вниз
-Повертай рукоять повільно', 'https://www.youtube.com/watch?v=raO-DmVGjyk', NULL, 'compound', 'gym', 1, '', 0, 'vpull' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
+Повертай руківʼя повільно', 'https://www.youtube.com/watch?v=raO-DmVGjyk', NULL, 'compound', 'gym', 1, '', 0, 'vpull' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 45, 'single-arm-pulldown', 'Верхній блок, одна рука', 'cable', 5, 5, 'back', 'Сиди стійко, перевір карабін
 Спершу опусти плече, тоді лікоть
-Підіймай руку повільно', 'https://www.youtube.com/watch?v=PvD4rAkGi9o', NULL, 'compound', 'gym', 1, '', 1, 'vpull' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
+Підіймай руку повільно', 'https://www.youtube.com/watch?v=PvD4rAkGi9o', NULL, 'compound', 'gym', 1, 'shoulder', 1, 'vpull' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 46, 'straight-arm-pulldown', 'Тяга прямими руками', 'cable', 5, 5, 'back', 'Бери легку вагу, живіт напружений
 Лікті майже прямі, веди руки до стегон
@@ -73,7 +73,7 @@ INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_
 Тягнись грудьми до перекладини
 Опускайся повільно майже до прямих рук', NULL, NULL, 'compound', 'gym', 2, 'shoulder,wrist', 0, 'vpull' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
 --> statement-breakpoint
-INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 48, 'arnold-press', 'Жим Арнольда', 'dumbbell', 2, 2, 'shoulders', 'Спина на спинці, поперек не прогинай
+INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 48, 'arnold-press', 'Жим Арнольда', 'dumbbell', 2, 2, 'shoulders', 'Сиди рівно, поперек не прогинай
 Крути долоні плавно під час жиму
 Опускай тим самим шляхом, без кидка', 'https://www.youtube.com/watch?v=eFRUKB0pGKk', NULL, 'compound', 'gym', 2, 'shoulder', 0, 'vpush' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
 --> statement-breakpoint
@@ -83,15 +83,15 @@ INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_
 --> statement-breakpoint
 INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 50, 'lying-leg-raise', 'Підйом ніг лежачи', 'bodyweight', 0, 0, 'core', 'Поперек притиснутий весь рух
 Опускай ноги лише до відриву попереку
-Без маху, повільно вниз', 'https://www.youtube.com/watch?v=gdYnPbQcbtk', NULL, 'accessory', 'both', 1, 'back', 0, 'core' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
+Без маху, повільно вниз', 'https://www.youtube.com/watch?v=fybBaPbateY', NULL, 'accessory', 'both', 1, 'back', 0, 'core' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 51, 'cable-woodchop', 'Дроворуб на блоці', 'cable', 5, 5, 'core', 'Легка вага, крутися грудьми, не попереком
-Ноги стійко, задня стопа повертається
+Ноги стійко, стопа біля блока повертається
 Назад повільно, не давай смикнути', 'https://www.youtube.com/watch?v=vI-oFsfZi0M', NULL, 'accessory', 'gym', 1, 'back', 1, 'core' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 52, 'toes-to-bar', 'Ноги до перекладини', 'bodyweight', 0, 0, 'core', 'Без махів, лопатки опущені
 Підверни таз, тоді веди ноги
-Опускайся повільно, не падай', 'https://www.youtube.com/watch?v=qHfkG2A-kDo', NULL, 'accessory', 'gym', 3, 'shoulder,back', 0, 'core' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
+Опускайся повільно, не падай', NULL, NULL, 'accessory', 'gym', 3, 'shoulder,back', 0, 'core' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 53, 'dumbbell-calf-raise', 'Підйоми на носки', 'dumbbell', 2, 2, 'legs', 'Тримайся за опору, стій стійко
 Опускай пʼяти повільно, без пружини
@@ -107,7 +107,7 @@ INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_
 --> statement-breakpoint
 INSERT INTO exercises (id, slug, name_uk, equipment, weight_step_kg, min_weight_kg, muscle_group, cues_uk, video_url, pattern, kind, place, min_level, stress, unilateral, pool) SELECT 56, 'overhead-triceps', 'Трицепс з-за голови', 'dumbbell', 2, 2, 'shoulders', 'Перевір замки гантелі, бери легку вагу
 Лікті вгору, поперек не прогинай
-Опускай за голову повільно', 'https://www.youtube.com/watch?v=vUAxjyq0U4E', NULL, 'accessory', 'both', 1, 'shoulder', 0, 'arms' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
+Опускай за голову повільно', 'https://www.youtube.com/watch?v=vUAxjyq0U4E', NULL, 'accessory', 'both', 1, 'shoulder,wrist', 0, 'arms' WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1) ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 INSERT INTO exercise_substitutes (exercise_id, substitute_id) SELECT e.id, s.id FROM exercises e, exercises s WHERE e.slug = 'barbell-front-squat' AND s.slug = 'barbell-squat' ON CONFLICT DO NOTHING;
 --> statement-breakpoint

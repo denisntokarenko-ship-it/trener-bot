@@ -12,7 +12,7 @@ import { env, htmlProblems, resetDb } from "./helpers";
 /** Вправи, для яких доброго відео від фізіотерапевта немає: зняти позначку можна лише разом із новим посиланням. */
 const NOT_PHYSIO = ["hanging-knee-raise"];
 /** Вправи 31–56 без надійного відео (null, рядок у «Борг»): прибрати звідси можна лише разом із посиланням. */
-const NO_VIDEO = ["dumbbell-sumo-squat", "close-grip-bench-press", "chin-up"];
+const NO_VIDEO = ["dumbbell-sumo-squat", "close-grip-bench-press", "chin-up", "toes-to-bar"];
 /** Посилання вправ 1–30: їх несе в прод scripts/ops/video-urls.sql, а 31–56 — міграція 0016. */
 const OLD_VIDEOS = Object.fromEntries(CATALOG.filter((e) => e.id <= 30).map((e) => [e.slug, VIDEOS[e.slug]]));
 
@@ -34,7 +34,7 @@ describe("V дані джерел відео", () => {
       expect(isVideoUrl(url)).toBe(true);
       expect(url).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=/);
     }
-    expect(new Set(urls).size).toBe(53);
+    expect(new Set(urls).size).toBe(52);
   });
 
   it.each(Object.keys(VIDEO_SOURCES))("V3 %s: джерело описує саме посилання з сиду", (slug) => {
@@ -61,11 +61,11 @@ const TABLE = research
 const LANG: Readonly<Record<string, string>> = { uk: "укр.", ru: "рос.", en: "англ." };
 
 describe("V таблиця docs/research/exercise-videos.md", () => {
-  it("V9 усі 53: посилання, канал, мова й позначка фаху — ті самі, що в коді", () => {
+  it("V9 усі 52: посилання, канал, мова й позначка фаху — ті самі, що в коді", () => {
     const fromCode = Object.entries(VIDEO_SOURCES).map(([slug, v]) => ({ slug, url: v.url, channel: v.channel, lang: LANG[v.lang], physio: v.physio }));
     const fromDoc = TABLE.map((r) => ({ slug: r.slug, url: r.url, channel: r.channel, lang: r.lang, physio: r.proof !== "не підтверджено" }));
     const bySlug = (a: { slug: string }, b: { slug: string }) => a.slug.localeCompare(b.slug);
-    expect(fromDoc).toHaveLength(53);
+    expect(fromDoc).toHaveLength(52);
     expect(fromDoc.sort(bySlug)).toEqual(fromCode.sort(bySlug));
   });
 

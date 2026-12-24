@@ -12,7 +12,6 @@ export const HARDER: Readonly<Record<string, string>> = {
   "push-up": "decline-push-up",
   "decline-push-up": "dips",
   "glute-bridge": "single-leg-glute-bridge",
-  "single-leg-glute-bridge": "barbell-hip-thrust",
   "dead-bug": "lying-leg-raise",
   "lying-leg-raise": "hanging-knee-raise",
   "hanging-knee-raise": "hanging-leg-raise",
