@@ -93,6 +93,17 @@ why = '''бот без getMe лягає в кеш'''
 match = "без getMe не лягає"
 
 [[mutant]]
+id = "a4"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "а: e:o:"'''
+old = '''
+    const tail = Promise.all([rest, state, mark]);
+    kit.waitUntil(tail);'''
+new = '''    const tail = Promise.all([rest, state, mark]);'''
+why = '''[🩹]: решту після відповіді ніхто не тримає'''
+match = "а: e:o:"
+
+[[mutant]]
 id = "M7"
 file = "src/db/repo.ts"
 test = '''npx vitest run test/pain.test.ts --reporter=dot -t "посеред вправи з легшою"'''
@@ -333,7 +344,7 @@ match = "стара картка"
 [[mutant]]
 id = "N4"
 file = "src/bot/novelty-flow.ts"
-test = '''npx vitest run test/pain.test.ts test/novelty-flow.test.ts --reporter=dot -t "P8.2.19"'''
+test = '''npx vitest run test/pain.test.ts test/novelty-cards.test.ts --reporter=dot -t "P8.2.19"'''
 old = '''history: state.history, hurt: state.hurt,'''
 new = '''history: state.history,'''
 why = '''картки після оцінки не знають про біль'''

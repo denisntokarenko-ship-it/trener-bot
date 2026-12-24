@@ -588,6 +588,11 @@ describe("P8.2.4 Е2 приходить завжди", () => {
     await vi.waitFor(() => expect(done?.status).toBe(200), { timeout: 6000 });
     expect(tg.calls.filter((c) => c.method === m && c.payload.text === text)).toHaveLength(1);
     expect(await events()).toEqual([]);
+    // Недороблене тримає waitUntil: доки таймер і база висять, його проміси не завершені.
+    let settled = false;
+    void Promise.all(bg).then(() => (settled = true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(settled).toBe(false);
     h.release();
     await p;
     await Promise.all(bg);
@@ -1370,13 +1375,11 @@ describe("картка програми (8.2b)", () => {
     await strong();
     await doneA();
     const w = (await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, "A"))!.id, bot.now))!.workout.id;
-    await bot.say("/trening");
     for (const level of ["mild", "sharp"] as const) await repo.recordPain(OWNER, w, { exerciseId: 1, level, setsDone: 0, lighterKg: null }, bot.now);
-    await run("DELETE FROM pain_events WHERE level = 'sharp'"); // 🛑 зняли - щоб тренування дійшло до оцінки
-    await run("INSERT INTO pain_events (user_id, workout_id, exercise_id, level, sets_done, created_at) VALUES (?, ?, 1, 'sharp', 0, ?)", OWNER, w, bot.now);
-    await run("UPDATE workouts SET status = 'done', effort = 3, finished_at = ? WHERE id = ?", bot.now, w);
-    bot.now += 3 * DAY;
+    await repo.stopWorkout(OWNER, w, bot.now);
+    bot.now += DAY;
     await rated();
+    expect(await events()).toHaveLength(2);
     expect(cards()).toEqual([]);
   });
 
