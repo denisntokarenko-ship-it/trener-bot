@@ -413,10 +413,10 @@ check('7.0-П', 'посилання P7.N.M у спеці Фази 7 і пром�
   for (const x of found) assert(known7.has(x), `критерію ${x} немає`);
 });
 
-check('7.0-М', 'мутанти М1…М72 усі описані, кожен веде на критерій', () => {
+check('7.0-М', 'мутанти М1…М73 усі описані, кожен веде на критерій', () => {
   const pairs = [...phase7.matchAll(/М(\d+) [^·\n]*? → (P7\.\d+\.\d+)/g)];
   const numbers = new Set(pairs.map((m) => Number(m[1])));
-  for (let n = 1; n <= 72; n++) assert(numbers.has(n), `мутант М${n} без критерію`);
+  for (let n = 1; n <= 73; n++) assert(numbers.has(n), `мутант М${n} без критерію`);
 });
 
 for (const r of results) {

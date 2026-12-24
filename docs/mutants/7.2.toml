@@ -56,16 +56,16 @@ match = "P7.4.8"
 [[mutant]]
 id = "M10"
 file = "src/domain/novelty.ts"
-old = '''candidates(slot, [usual.pool], input, taken)'''
-new = '''candidates(slot, [usual.pool, "arms"], input, taken)'''
+old = '''candidates(slot, [usual.pool], input, taken).filter'''
+new = '''candidates(slot, [usual.pool, "arms"], input, taken).filter'''
 why = "руки в оновленні блоку витісняють прес"
 match = "P7.5.2"
 
 [[mutant]]
 id = "M11"
 file = "src/domain/novelty.ts"
-old = '''candidates(slot, [usual.pool], input, taken), usual.kind, seen)[0];'''
-new = '''candidates(slot, [usual.pool], input, taken), undefined, seen)[0];'''
+old = '''rankPool(list, usual.kind, seen)[0];'''
+new = '''rankPool(list, undefined, seen)[0];'''
 why = "у блоці базова не має переваги"
 match = "P7.5.2"
 
@@ -246,3 +246,19 @@ old = '''        .filter((s) => !anchored.has(s.exerciseId))'''
 new = '''        .filter((s) => !anchored.has(-s.exerciseId))'''
 why = "те саме в оновленні блоку"
 match = "P7.4.17"
+
+[[mutant]]
+id = "M73"
+file = "src/domain/novelty.ts"
+old = '''.filter((e) => keepsReferences(day, input.catalog, slot.id, e.id));'''
+new = ''';'''
+why = "блок витісняє опору в допоміжні"
+match = "P7.5.12"
+
+[[mutant]]
+id = "M73b"
+file = "src/domain/novelty.ts"
+old = '''!next || !keepsReferences(input.day, input.catalog, slot.id, next.id)'''
+new = '''!next'''
+why = "важчий варіант витісняє опору"
+match = "P7.5.12"

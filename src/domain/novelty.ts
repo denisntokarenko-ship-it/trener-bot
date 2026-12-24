@@ -119,6 +119,15 @@ function supportSlots(day: ProgramDayRef, catalog: Catalog): ProgramSlot[] {
 const referenceExercises = (program: Program, catalog: Catalog): Set<number> =>
   new Set(program.flatMap((d) => referenceSlots(d, catalog).map((s) => s.exerciseId)));
 
+/**
+ * Чи лишаться опорними ті самі слоти, якщо в `slotId` поставити `exerciseId`. Інакше базова вправа вище другої опори
+ * витіснила б її в допоміжні, і та почала б поступатись свіжим — опора росла б повільніше, ніхто цього не вибирав.
+ */
+function keepsReferences(day: ProgramDayRef, catalog: Catalog, slotId: number, exerciseId: number): boolean {
+  const ids = (d: ProgramDayRef): string => referenceSlots(d, catalog).map((s) => s.id).join();
+  return ids(day) === ids({ ...day, slots: day.slots.map((s) => (s.id === slotId ? { ...s, exerciseId } : s)) });
+}
+
 const inProgram = (program: Program): Set<number> => new Set(program.flatMap((d) => d.slots.map((s) => s.exerciseId)));
 
 /** Низькі повтори (rep_max < 8) — лише багатосуглобова не з вагою тіла: ізоляцію на 4-6 не робимо. */
@@ -351,7 +360,7 @@ export function ladderOffer(input: CardInput, accepted: readonly AcceptedHarder[
     }
     if (offeredBefore(input, "harder", slot)) continue;
     const next = harderThan(input, ex, slot);
-    if (!next) continue;
+    if (!next || !keepsReferences(input.day, input.catalog, slot.id, next.id)) continue;
     const two = window(input.sessions, ex, slot, 2);
     if (two?.every((x) => x.a.success && x.s.plannedSets === slot.sets))
       return { kind: "harder", slotId: slot.id, from: ex.id, to: next.id, why: { code: "ceiling", sets: slot.sets, repMax: slot.repMax } };
@@ -418,7 +427,8 @@ export function blockVariants(input: BlockInput): { a: Swap[]; b: Swap[] } {
         const usual = input.catalog.get(slot.exerciseId);
         if (!usual) continue;
         // Лише пул слота: програма не має лишитись без пресу через руки.
-        const best = rankPool(candidates(slot, [usual.pool], input, taken), usual.kind, seen)[0];
+        const list = candidates(slot, [usual.pool], input, taken).filter((e) => keepsReferences(day, input.catalog, slot.id, e.id));
+        const best = rankPool(list, usual.kind, seen)[0];
         if (!best) continue;
         out.push({ slotId: slot.id, from: usual.id, to: best.id });
         taken.add(best.id);

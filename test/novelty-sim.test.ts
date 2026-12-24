@@ -129,8 +129,11 @@ function simulate(profile: PlanProfile, start: Program, level: Novelty, athlete:
     }
 
     // Одна картка: оновлення блоку, далі (після 3 тренувань блоку) драбина й заміна опори.
+    const referenceIds = () => program.map((d) => referenceSlots(d, catalog).map((s) => s.id).join()).join(";");
     const apply = (swaps: readonly { slotId: number; to: number }[]) => {
+      const before = referenceIds();
       program = program.map((d) => ({ ...d, slots: d.slots.map((s) => ({ ...s, exerciseId: swaps.find((x) => x.slotId === s.id)?.to ?? s.exerciseId })) }));
+      if (referenceIds() !== before) bad(`картка змінила опорні слоти: ${swaps.map((x) => catalog.get(x.to)!.slug).join()}`);
     };
     const doneStarts = history.map((w) => w.startedAt);
     if (blockDue(doneStarts, blockSince, profile.daysPerWeek)) {

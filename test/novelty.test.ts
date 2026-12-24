@@ -251,6 +251,23 @@ describe("P7.5 оновлення блоку", () => {
             }
   });
 
+  it("P7.5.12 картка не міняє, які слоти опорні: ні блок, ні важчий варіант", () => {
+    // Віджимання (ізоляція) стоїть між двома базовими: базова замість нього витіснила б тягу з опор.
+    const d = day([[idOf("goblet-squat"), 3], [idOf("push-up"), 2], [idOf("dumbbell-row"), 3]]);
+    // Новачок: ізоляції на груди більше немає, лише базові - пропонувати нічого. Просунутий: віджимання з ногами на лаві.
+    expect(variants([d], "some").a).toEqual([]);
+    expect(variants([d], "some", ADV).a).toEqual([{ slotId: 2, from: 19, to: 38 }]);
+    // Той самий слот нижче обох опор: базова замість ізоляції їх не зачіпає.
+    expect(variants([day([[idOf("goblet-squat"), 3], [idOf("dumbbell-row"), 3], [idOf("push-up"), 2]])], "some").a).toEqual([{ slotId: 3, from: 19, to: 2 }]);
+    const P = idOf("decline-push-up");
+    const ladder = day([[idOf("barbell-squat"), 3], [P, 3], [idOf("lat-pulldown"), 3]]);
+    const sets = sessionsOf([[P, [session(0, 0, [12, 12, 12]), session(1, 0, [12, 12, 12])]]]);
+    expect(ladderOffer(card(ladder, sets, ADV, { justDone: new Set([P]) }), [])).toBe(null);
+    // Той самий крок нижче опор їх не зачіпає.
+    const low = day([[idOf("barbell-squat"), 3], [idOf("lat-pulldown"), 3], [P, 3]]);
+    expect(ladderOffer(card(low, sets, ADV, { justDone: new Set([P]) }), [])!.to).toBe(idOf("dips"));
+  });
+
   it("P7.5.3 один кандидат — лише А; жодного — обидва порожні", () => {
     const d = day([[idOf("barbell-squat"), 3], [idOf("barbell-bench-press"), 3], [idOf("glute-bridge"), 2]]);
     const profile: PlanProfile = { ...NOVICE, place: "home" };
