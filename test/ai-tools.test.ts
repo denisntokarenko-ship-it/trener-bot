@@ -52,7 +52,7 @@ const proposalsCount = async (): Promise<number> => (await env.DB.prepare("SELEC
 /** Заміна слота дня A (присідання) на вправу зі списку замін. */
 async function squatSwap(): Promise<{ slotId: number; fromId: number; toId: number }> {
   const slot = dayA.slots[0]!;
-  const subs = await repo.getSubstitutes(slot.exercise.id);
+  const subs = await repo.getSubstitutes(A, slot.exercise.id);
   const to = subs.find((s) => !dayA.slots.some((x) => x.exercise.id === s.id))!;
   return { slotId: slot.id, fromId: slot.exercise.id, toId: to.id };
 }
@@ -172,7 +172,7 @@ describe("читальні інструменти (P4.1.1)", () => {
 
     // Вправа поза програмою: історія є (каталог спільний), призначення немає.
     const inProgram = new Set((await Promise.all(["A", "B"].map((c) => repo.getProgramDay(A, c)))).flatMap((d) => d!.slots.map((s) => s.exercise.id)));
-    const outside = (await repo.getSubstitutes(slot.exercise.id)).find((e) => !inProgram.has(e.id))!;
+    const outside = (await repo.getSubstitutes(A, slot.exercise.id)).find((e) => !inProgram.has(e.id))!;
     const o = json(await call("get_exercise_history", { exercise_id: outside.id })) as { slot: unknown; next_prescription: unknown; sessions: unknown[] };
     expect(o.slot).toBeNull();
     expect(o.next_prescription).toBeNull();
@@ -261,7 +261,7 @@ describe("propose_change: валідація (P4.1.4)", () => {
     const { slotId, fromId, toId } = await squatSwap();
     const dayBSlot = dayB.slots[0]!;
     const otherSlot = (await repo.getProgramDay(B, "A"))!.slots[0]!; // слот чужої програми
-    const sub2 = (await repo.getSubstitutes(fromId))[0]!;
+    const sub2 = (await repo.getSubstitutes(A, fromId))[0]!;
     // дубль у тому ж дні: друга вправа дня A стає заміною присідання
     const dupSlot = dayA.slots[1]!;
     await env.DB.prepare("UPDATE program_exercises SET exercise_id = ? WHERE id = ?").bind(toId, dupSlot.id).run();

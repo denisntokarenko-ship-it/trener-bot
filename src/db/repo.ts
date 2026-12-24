@@ -5,6 +5,7 @@ import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { CHAT_HISTORY_MAX_AGE_MS, CHAT_HISTORY_TURNS, CHAT_INFLIGHT_MS, CHAT_TURN_MAX_CHARS, FOOD_MAX_ITEMS, PROPOSAL_TTL_MS, PROPOSALS_PENDING_MAX, STALE_AFTER_MS } from "../config";
 import type { Db } from "./client";
 import type { Limit, Plan, PlanCatalogItem } from "../domain/plan";
+import { LIMITS } from "../domain/plan";
 import { FIRST_NAME_MAX } from "../constants";
 import type { ProgressSetRow } from "../domain/records";
 import { unitsOf } from "../domain/units";
@@ -333,7 +334,7 @@ export interface NewProposal {
 }
 /** `existing` — на цей предмет уже є відкрита пропозиція (повертається вона); `limit` — відкритих уже `PROPOSALS_PENDING_MAX`. */
 export type CreateProposalResult = { result: "created" | "existing"; proposal: ProposalView } | { result: "limit" };
-export type ApplyOutcome = "applied" | "already" | "rejected" | "expired" | "busy" | "target_today" | "duplicate" | "stale" | "missing";
+export type ApplyOutcome = "applied" | "already" | "rejected" | "expired" | "busy" | "target_today" | "duplicate" | "unfit" | "stale" | "missing";
 /** Слот активної програми користувача з назвами (для валідації й підсумку пропозицій). */
 export interface OwnSlot {
   id: number;
@@ -380,6 +381,15 @@ const intOf = (v: unknown): number | null => (typeof v === "number" && Number.is
 const slotOwned = (peId: string, user: string, extra = ""): string =>
   `EXISTS (SELECT 1 FROM program_exercises pe JOIN program_days d ON d.id = pe.program_day_id JOIN programs pr ON pr.id = d.program_id WHERE pe.id = ${peId} AND pr.user_id = ${user} AND pr.active = 1${extra})`;
 const NO_ACTIVE_WORKOUT = (user: string): string => `NOT EXISTS (SELECT 1 FROM workouts w WHERE w.user_id = ${user} AND w.status = 'active')`;
+/**
+ * Вправа підходить людині: не навантажує позначені обмеження й доступна там, де вона займається. Те саме правило, що в `buildPlan`
+ * (stress, place), але без рівня й штанги: це вибір самої людини. Немає профілю — обмежень немає. Аргументи — SQL-вирази id.
+ */
+const fitsUser = (exercise: string, user: string): string => {
+  const has = (column: string, limit: Limit): string => `',' || COALESCE(${column}, '') || ',' LIKE '%,${limit},%'`;
+  return `NOT EXISTS (SELECT 1 FROM exercises fe JOIN user_profiles fp ON fp.user_id = ${user} WHERE fe.id = ${exercise}
+    AND ((fp.place = 'home' AND COALESCE(fe.place, 'gym') <> 'both') OR ${LIMITS.map((l) => `(${has("fp.limits", l)} AND ${has("fe.stress", l)})`).join(" OR ")}))`;
+};
 /** Умова-страж для кроків 2–3 batch: пропозиція щойно прийнята й ще не застосована. */
 const ACCEPTED_UNAPPLIED = "EXISTS (SELECT 1 FROM ai_proposals p WHERE p.id = ? AND p.user_id = ? AND p.status = 'accepted' AND p.applied_at IS NULL)";
 
@@ -567,12 +577,12 @@ export function createRepo(db: Db) {
     },
 
     /** Чим можна замінити вправу (exercise_substitutes), у порядку каталогу заміни. */
-    async getSubstitutes(exerciseId: number): Promise<Exercise[]> {
+    async getSubstitutes(userId: number, exerciseId: number): Promise<Exercise[]> {
       const rows = await db
         .select({ exercise: exercises })
         .from(exerciseSubstitutes)
         .innerJoin(exercises, eq(exercises.id, exerciseSubstitutes.substituteId))
-        .where(eq(exerciseSubstitutes.exerciseId, exerciseId))
+        .where(and(eq(exerciseSubstitutes.exerciseId, exerciseId), sql`${sql.raw(fitsUser("exercises.id", String(Number(userId))))}`))
         .orderBy(sql`exercise_substitutes.rowid`) // порядок каталогу: сид вставляє заміни за таблицею спеки
         .all();
       return rows.map((r) => toExercise(r.exercise));
@@ -1685,6 +1695,7 @@ export function createRepo(db: Db) {
               .prepare(
                 `${accept} AND ${slotOwned("?4", "?3", " AND pe.exercise_id = ?5")}
                  AND NOT EXISTS (SELECT 1 FROM program_exercises pe2 WHERE pe2.exercise_id = ?6 AND pe2.program_day_id = (SELECT program_day_id FROM program_exercises WHERE id = ?4))
+                 AND ${fitsUser("?6", "?3")}
                  AND ${NO_ACTIVE_WORKOUT("?3")}`,
               )
               .bind(now, id, userId, peId, from, to),
@@ -1754,6 +1765,8 @@ export function createRepo(db: Db) {
         const to = intOf(pl.to_exercise_id);
         if (from === null || to === null || slot.exerciseId !== from) return expire("stale");
         if (await repo.dayHasExercise(slot.programDayId, to)) return expire("duplicate");
+        const fits = await d1.prepare(`SELECT ${fitsUser("?1", "?2")} AS ok`).bind(to, userId).first<{ ok: number }>();
+        if (!fits?.ok) return expire("unfit"); // обмеження чи місце змінились після пропозиції
       } else if (slot.sets !== intOf(pl.from_sets) || slot.repMin !== intOf(pl.from_rep_min) || slot.repMax !== intOf(pl.from_rep_max)) {
         return expire("stale");
       }

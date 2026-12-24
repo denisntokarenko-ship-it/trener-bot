@@ -232,7 +232,7 @@ async function program(c: ToolContext): Promise<ToolResult> {
     const day = await c.repo.getProgramDay(c.userId, d.code);
     const exercises = [];
     for (const slot of day?.slots ?? []) {
-      const subs = await c.repo.getSubstitutes(slot.exercise.id);
+      const subs = await c.repo.getSubstitutes(c.userId, slot.exercise.id);
       exercises.push({
         program_exercise_id: slot.id,
         exercise_id: slot.exercise.id,
