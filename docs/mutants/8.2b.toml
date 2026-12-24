@@ -174,7 +174,7 @@ match = "правил росту"
 id = "M10"
 file = "src/bot/prescribe.ts"
 test = '''npx vitest run test/pain.test.ts --reporter=dot -t "перерва дає 35"'''
-old = '''const usual = nextPrescription(sessions, exercise, slot, start);'''
+old = '''const usual = usualWithoutPain(sessions, exercise, slot, start);'''
 new = '''const usual = p;'''
 why = '''80 % поверх перерви'''
 match = "перерва дає 35"
@@ -246,8 +246,8 @@ match = "P8.2.5"
 id = "R8"
 file = "src/bot/texts.ts"
 test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.14 Е4"'''
-old = '''🩹 Записав. Наступного разу ${esc(quoted(name))} почнемо легше.'''
-new = '''🩹 Записав.'''
+old = ''' Наступного разу ${esc(quoted(name))} почнемо легше.'''
+new = ''''''
 why = '''Е4 без обіцянки'''
 match = "P8.2.14 Е4"
 
@@ -313,6 +313,103 @@ old = '''payload: { a: slots.map((s) => [s.id, id, best.id]), b: [] }'''
 new = '''payload: { a: slots.map((s) => [s.id, id, id]), b: [] }'''
 why = '''✅ міняє вправу на ту саму'''
 match = "P8.2.20 друга"
+
+[[mutant]]
+id = "s1"
+file = "src/bot/pain-card.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "серед подій є"'''
+old = '''marks.some((m) => m.exerciseId === id && m.level === "sharp")'''
+new = '''false'''
+why = '''після 🛑 картка каже «і поза залом» і пропонує заміну'''
+match = "серед подій є"
+
+[[mutant]]
+id = "s2"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "Е5 не пропонує"'''
+old = '''...(await repo.getPainExerciseIds(userId))'''
+new = '''...day.pain.map((p) => p.exerciseId)'''
+why = '''мʼякшою пропонують вправу, що боліла вчора'''
+match = "Е5 не пропонує"
+
+[[mutant]]
+id = "s3"
+file = "src/bot/pain-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "на найменшій вазі не обіцяє"'''
+old = '''slotOfBefore !== undefined && (await willStartLighter(repo, userId, hurtExercise, slotOfBefore, done))'''
+new = '''true'''
+why = '''Е4 обіцяє легше на найменшій вазі'''
+match = "на найменшій вазі не обіцяє"
+
+[[mutant]]
+id = "x1"
+file = "src/domain/pain.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "разом - рядок як після"'''
+old = '''open.some((m) => m.level === "sharp")'''
+new = '''open.every((m) => m.level === "sharp")'''
+why = '''🛑 разом із дискомфортом показано як дискомфорт'''
+match = "разом - рядок як після"
+
+[[mutant]]
+id = "x2"
+file = "src/bot/pain-card.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "обом слотам"'''
+old = '''first!.filter((c) => rest.every((other) => other.some((x) => x.id === c.id)))'''
+new = '''first!.filter(() => rest !== undefined)'''
+why = '''кандидат годиться лише першому слоту'''
+match = "обом слотам"
+
+[[mutant]]
+id = "x3"
+file = "src/bot/pain-card.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "міняє її в обох"'''
+old = '''a: slots.map((s)'''
+new = '''a: slots.slice(0, 1).map((s)'''
+why = '''заміна лише в одному дні з двох'''
+match = "міняє її в обох"
+
+[[mutant]]
+id = "x4"
+file = "src/bot/workout-flow.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "не спалює пропозицію"'''
+old = '''
+          await after.cancel();
+          await card.send(ctx);'''
+new = '''          await card.send(ctx);'''
+why = '''картка болю спалює заявку на рівень новизни'''
+match = "не спалює пропозицію"
+
+[[mutant]]
+id = "x5"
+file = "src/bot/pain-card.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "рядка пропозиції не лишається"'''
+old = '''
+            await repo.deleteNoveltyOffer(userId, offer);
+'''
+new = ''''''
+why = '''картка не дійшла, а рядок лишився'''
+match = "рядка пропозиції не лишається"
+
+[[mutant]]
+id = "x6"
+file = "src/db/repo.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "порожнє кинуте"'''
+old = '''
+          AND (EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = w.id AND s.skipped = 0)
+            OR EXISTS (SELECT 1 FROM pain_events p WHERE p.workout_id = w.id))
+        ORDER BY w.started_at DESC'''
+new = '''        ORDER BY w.started_at DESC'''
+why = '''порожнє тренування ховає попередження на розминці'''
+match = "порожнє кинуте"
+
+[[mutant]]
+id = "x7"
+file = "src/domain/novelty.ts"
+test = '''npx vitest run test/novelty.test.ts --reporter=dot -t "P7.6.7"'''
+old = '''back && !input.hurt?.has(back.id) &&'''
+new = '''back &&'''
+why = '''«повернути легшу» пропонує вправу, що боліла'''
+match = "P7.6.7"
 
 [[mutant]]
 id = "N1"
