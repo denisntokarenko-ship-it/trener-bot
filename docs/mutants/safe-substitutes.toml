@@ -42,3 +42,28 @@ old = '''${LIMITS.map('''
 new = '''${LIMITS.slice(1).map('''
 why = "одне обмеження не враховано"
 match = "усі поєднання"
+
+[[mutant]]
+id = "Z6"
+file = "src/bot/workout-flow.ts"
+old = '''repo.getSubstitutes(userId, slot.exercise.id)'''
+new = '''repo.getSubstitutes(0, slot.exercise.id)'''
+why = "кнопка «Замінити» без фільтра"
+match = "меню"
+
+[[mutant]]
+id = "Z7"
+file = "src/ai/tools.ts"
+old = '''c.repo.getSubstitutes(c.userId, slot.exercise.id);'''
+new = '''c.repo.getSubstitutes(0, slot.exercise.id);'''
+why = "ШІ бачить протипоказані заміни"
+match = "get_program"
+
+[[mutant]]
+id = "Z8"
+file = "src/bot/chat-flow.ts"
+old = '''  unfit: PROPOSAL_UNFIT,
+'''
+new = ''''''
+why = "причину відмови приховано"
+match = "справжню причину"

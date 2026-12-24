@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import type { Update } from "grammy/types";
 import { seedStatements } from "../scripts/seed-core";
 import { runTool } from "../src/ai/tools";
+import { handleRequest, telegramHandler } from "../src/app";
+import { PROPOSAL_UNFIT } from "../src/bot/texts";
 import { createDb } from "../src/db/client";
 import { createRepo, parseLimits } from "../src/db/repo";
 import { LIMITS, type Limit } from "../src/domain/plan";
-import { OWNER, env, resetDb } from "./helpers";
+import { OWNER, botInfo, env, fakeTelegram, resetDb, textUpdate, webhookRequest } from "./helpers";
 
 const repo = createRepo(createDb(env.DB));
 const NOW = Date.UTC(2026, 11, 24, 10);
@@ -23,6 +26,19 @@ beforeEach(async () => {
   catalog = (await env.DB.prepare("SELECT id, slug, place, stress FROM exercises").all<Row>()).results;
   pairs = (await env.DB.prepare("SELECT exercise_id, substitute_id FROM exercise_substitutes ORDER BY rowid").all<(typeof pairs)[number]>()).results;
 });
+
+const stress = (exId: number): Limit[] => parseLimits(catalog.find((c) => c.id === exId)!.stress);
+async function pick() {
+  await profile(OWNER, []);
+  const day = (await repo.getProgramDay(OWNER, "A"))!;
+  for (const slot of day.slots) {
+    const to = (await repo.getSubstitutes(OWNER, slot.exercise.id)).find((e) => stress(e.id).length > 0 && !day.slots.some((s) => s.exercise.id === e.id));
+    if (to) return { slot, to, limit: stress(to.id)[0]! };
+  }
+  throw new Error("немає слота з обтяжливою заміною");
+}
+const propose = (peId: number, to: number) =>
+  runTool({ repo, userId: OWNER, tz: "Europe/Kyiv", now: NOW }, "propose_change", { kind: "swap_exercise", program_exercise_id: peId, to_exercise_id: to, reason: "нове" });
 
 describe("заміни враховують обмеження й місце", () => {
   it("спина: у замінах жиму ногами немає присідання зі штангою; інша людина його бачить", async () => {
@@ -50,20 +66,77 @@ describe("заміни враховують обмеження й місце", (
   });
 });
 
-describe("пропозиції ШІ", () => {
-  const stress = (exId: number): Limit[] => parseLimits(catalog.find((c) => c.id === exId)!.stress);
-  async function pick() {
-    await profile(OWNER, []);
-    const day = (await repo.getProgramDay(OWNER, "A"))!;
-    for (const slot of day.slots) {
-      const to = (await repo.getSubstitutes(OWNER, slot.exercise.id)).find((e) => stress(e.id).length > 0 && !day.slots.some((s) => s.exercise.id === e.id));
-      if (to) return { slot, to, limit: stress(to.id)[0]! };
-    }
-    throw new Error("немає слота з обтяжливою заміною");
-  }
-  const propose = (peId: number, to: number) =>
-    runTool({ repo, userId: OWNER, tz: "Europe/Kyiv", now: NOW }, "propose_change", { kind: "swap_exercise", program_exercise_id: peId, to_exercise_id: to, reason: "нове" });
+describe("екран тренування", () => {
+  let tg = fakeTelegram();
+  let updateId = 1;
+  const send = async (u: Update) => {
+    const h = telegramHandler(env, { fetch: tg.fetch, botInfo, now: () => NOW });
+    await handleRequest(webhookRequest(u), env, h);
+  };
+  const tap = (data: string) =>
+    send({ update_id: updateId++, callback_query: { id: `c${updateId}`, from: { id: OWNER, is_bot: false, first_name: "Т" }, chat_instance: "ci", data, message: { message_id: 7, date: 0, chat: { id: OWNER, type: "private", first_name: "Т" }, text: "е" } } } as Update);
+  const buttons = () => {
+    const c = [...tg.calls].reverse().find((x) => x.method === "sendMessage" || x.method === "editMessageText")!;
+    return (c.payload.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] }).inline_keyboard.flat();
+  };
+  const press = (prefix: string) => tap(buttons().find((b) => b.text.startsWith(prefix))!.callback_data);
+  const answer = () => [...tg.calls].reverse().find((c) => c.method === "answerCallbackQuery")!.payload.text;
 
+  it("меню «🔁 Замінити» без протипоказаної вправи; кнопка зі старого меню — «Кнопка застаріла», вправа та сама", async () => {
+    tg = fakeTelegram();
+    await profile(OWNER, []);
+    // Слот, де одне обмеження забирає одну заміну й лишає іншу: інакше меню не було б чим перевірити.
+    const splits = async (code: string) => {
+      const day = (await repo.getProgramDay(OWNER, code))!;
+      for (const [i, slot] of day.slots.entries()) {
+        const subs = (await repo.getSubstitutes(OWNER, slot.exercise.id)).filter((e) => !day.slots.some((s) => s.exercise.id === e.id));
+        for (const limit of LIMITS) {
+          const bad = subs.find((e) => stress(e.id).includes(limit));
+          const good = subs.find((e) => !stress(e.id).includes(limit));
+          if (bad && good) return { day, before: day.slots.slice(0, i), bad, good, limit };
+        }
+      }
+      return null;
+    };
+    const { day, before, bad, good, limit } = ((await splits("A")) ?? (await splits("B")))!;
+    const { workout } = (await repo.startWorkout(OWNER, day.id, NOW - 1000))!;
+    for (const s of before)
+      for (let setNo = 1; setNo <= s.sets; setNo++)
+        await repo.upsertSet(OWNER, { workoutId: workout.id, programExerciseId: s.id, exerciseId: s.exercise.id, setNo, weightKg: null, reps: null, prescribedWeightKg: 20, prescribedReps: 8, skipped: true });
+
+    await send(textUpdate(updateId++, OWNER, "/trening"));
+    await press("🔁");
+    const old = buttons().find((b) => b.text === bad.nameUk)!;
+    expect(old).toBeDefined();
+    await profile(OWNER, [limit]);
+    await tap(old.callback_data);
+    expect(answer()).toBe("Кнопка застаріла");
+    await press("🔁");
+    const names = buttons().map((b) => b.text);
+    expect(names).toContain(good.nameUk);
+    expect(names).not.toContain(bad.nameUk);
+  });
+
+  it("стара картка ШІ: людина бачить справжню причину, а не «програма змінилась»", async () => {
+    tg = fakeTelegram();
+    const { slot, to, limit } = await pick();
+    const card = (await propose(slot.id, to.id)).proposal!.id;
+    await profile(OWNER, [limit]);
+    await tap(`i:y:${card}`);
+    expect(answer()).toBe(PROPOSAL_UNFIT);
+  });
+});
+
+describe("пропозиції ШІ", () => {
+  it("get_program не показує моделі протипоказаних замін", async () => {
+    const { slot, to, limit } = await pick();
+    const seen = async () => (await runTool({ repo, userId: OWNER, tz: "Europe/Kyiv", now: NOW }, "get_program", {})).content;
+    const subsOf = (raw: string) =>
+      (JSON.parse(raw) as { days: { exercises: { program_exercise_id: number; substitutes: unknown[] }[] }[] }).days.flatMap((d) => d.exercises).find((e) => e.program_exercise_id === slot.id)!.substitutes;
+    expect(JSON.stringify(subsOf(await seen()))).toContain(to.nameUk);
+    await profile(OWNER, [limit]);
+    expect(JSON.stringify(subsOf(await seen()))).not.toContain(to.nameUk);
+  });
   it("протипоказану заміну інструмент відхиляє з причиною, картки немає", async () => {
     const { slot, to, limit } = await pick();
     await profile(OWNER, [limit]);
