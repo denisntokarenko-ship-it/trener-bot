@@ -125,7 +125,7 @@ export interface HistorySession {
 }
 
 /** Скільки останніх тренувань людини переглядає правило перерви. */
-const RETURN_LOOKBACK = 24;
+const RETURN_LOOKBACK = 60;
 
 /** Історія вправи й ритм тренувань людини — вхід призначення ваги. */
 export interface PrescriptionHistory {

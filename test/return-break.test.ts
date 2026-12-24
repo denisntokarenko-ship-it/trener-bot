@@ -43,7 +43,8 @@ describe("повернення після перерви: скільки зні�
     [28, 45, 6, "return", 60],
     [55, 45, 6, "return", 60],
     [56, 40, 6, "return", 60],
-    [400, 40, 6, "return", 60],
+    [179, 40, 6, "return", 60],
+    [180, 30, 6, "return", 60],
   ])("%i днів після 60 × 8 → %d × %d", (gap, w, r, reason, from) => {
     const p = at([session(0, 60, 8)], gap);
     expect([p.weightKg, p.targetReps, p.reason, p.easedFrom?.weightKg ?? null]).toEqual([w, r, reason, from]);
@@ -95,9 +96,20 @@ describe("шлях назад", () => {
     const h = [session(0, 60, 5), session(3, 60, 5)];
     expect(follow(h, [17, 21, 25])).toEqual([[45, 6], [50, 6], [50, 7]]);
   });
-  it("людина взяла більше за призначене: наступна сходинка не нижча", () => {
-    const h = [session(0, 60, 8), session(70, 50, 8)];
-    expect(pick(at(h, 73))).toEqual([50, 6]);
+  it("пів року: 50 → 60 → 70 → 80 → 90 → 100 %", () => {
+    expect(follow([session(0, 100, 8)], [200, 203, 206, 209, 212, 215, 218])).toEqual([[50, 6], [60, 6], [70, 6], [80, 6], [90, 6], [100, 8], [100, 9]]);
+  });
+  it("людина взяла більше за призначене: наступна сходинка вища за взяте", () => {
+    expect(pick(at([session(0, 60, 8), session(70, 50, 8)], 73))).toEqual([60, 8]);
+  });
+  it("людина взяла значно менше: крок угору від взятого, не більше 20 % рівня до перерви", () => {
+    expect(pick(at([session(0, 60, 8), session(14, 30, 8)], 18))).toEqual([40, 6]);
+    expect(pick(at([session(0, 60, 8), session(14, 20, [6])], 18))).toEqual([30, 6]);
+    expect(follow([session(0, 60, 8), session(14, 30, 8)], [18, 22])).toEqual([[40, 6], [50, 6]]);
+  });
+  it("тримається нижчої ваги довше за всі сходинки — це її новий рівень, далі звичайна прогресія від нього", () => {
+    const h = [session(0, 60, 8), session(14, 30, 8), session(17, 30, 9), session(20, 30, 10)];
+    expect(at(h, 23)).toMatchObject({ weightKg: 35, targetReps: 6, reason: "increase", easedFrom: null });
   });
   it("одразу взяла повну вагу — повернення закінчено", () => {
     const h = [session(0, 60, 8), session(70, 60, 8)];
@@ -107,9 +119,42 @@ describe("шлях назад", () => {
     const h = [session(0, 60, 8), session(70, 40, [6, 5, 4])];
     expect(at(h, 73)).toMatchObject({ weightKg: 40, targetReps: 7, reason: "reps", easedFrom: null });
   });
-  it("друга перерва посеред повернення не скорочує шлях", () => {
+  it("нова, ще довша перерва посеред повернення: рівень до першої перерви не губиться", () => {
     const h = [session(0, 60, 8), session(70, 40, 6)];
-    expect(follow(h, [82, 85, 88])).toEqual([[45, 6], [50, 6], [60, 8]]);
+    expect(at(h, 180)).toMatchObject({ weightKg: 40, targetReps: 6, easedFrom: { weightKg: 60, targetReps: 8 } });
+  });
+});
+
+describe("рідкі тренування — ритм людини, а не перерва", () => {
+  it.each([10, 12, 30])("заняття раз на %i днів: одна знижка, далі вага росте, як у всіх", (gap) => {
+    const h = [session(0, 60, 8), session(3, 60, 8)];
+    const got: number[] = [];
+    for (let i = 1; i <= 26; i++) {
+      const p = at(h, 3 + i * gap);
+      got.push(p.weightKg);
+      h.push(session(3 + i * gap, p.weightKg, 10));
+    }
+    const back = got.findIndex((w) => w >= 60);
+    expect(back).toBeLessThanOrEqual(3);
+    for (let i = back + 1; i < got.length; i++) expect(got[i]!).toBeGreaterThanOrEqual(got[i - 1]!);
+    expect(got.at(-1)!).toBeGreaterThan(100);
+  });
+  it("пари занять раз на 12 днів теж ростуть", () => {
+    const h = [session(0, 60, 8), session(2, 60, 8)];
+    for (let i = 1; i <= 8; i++) for (const d of [0, 2]) h.push(session(i * 14 + d, at(h, i * 14 + d).weightKg, 10));
+    expect(at(h, 9 * 14).weightKg).toBeGreaterThan(90);
+  });
+  it("справжня перерва після рідкого ритму — перерва", () => {
+    expect(at([session(0, 60, 8), session(12, 60, 8)], 12 + 18)).toMatchObject({ easedFrom: null });
+    expect(at([session(0, 60, 8), session(12, 60, 8)], 12 + 19)).toMatchObject({ weightKg: 50 });
+  });
+});
+
+describe("великий крок ваги відносно самої ваги", () => {
+  it("90 % не стає половиною: замість ваги зменшуються повтори", () => {
+    expect(at([session(0, 10, 10)], 12, { ex: { weightStepKg: 5, minWeightKg: 5 } })).toMatchObject({ weightKg: 10, targetReps: 9 });
+    expect(at([session(0, 4, 10)], 12, { ex: { weightStepKg: 2, minWeightKg: 2 } })).toMatchObject({ weightKg: 4, targetReps: 9 });
+    expect(at([session(0, 18, 10)], 12, { ex: { weightStepKg: 2, minWeightKg: 2 } })).toMatchObject({ weightKg: 16, targetReps: 6 });
   });
 });
 
@@ -121,8 +166,33 @@ describe("вправа, яку давно не робили, хоча трену
   it("після повернення минуло багато тренувань — вправа стартує вже з пізнішої сходинки", () => {
     const back = (n: number) => [T0, ...Array.from({ length: n }, (_, i) => T0 + (70 + i * 2) * DAY)];
     const p = (n: number) => pick(at([session(0, 60, 8)], 70 + n * 2, { starts: back(n) }));
-    expect([p(0), p(2), p(3), p(6), p(9), p(12)]).toEqual([[40, 6], [40, 6], [45, 6], [50, 6], [60, 8], [60, 9]]);
+    expect([p(0), p(2), p(3), p(6), p(9), p(12)]).toEqual([[40, 6], [40, 6], [45, 6], [50, 6], [60, 8], [60, 8]]);
   });
+  it("успіх перед перервою: без підвищення, поки повну вагу не підтверджено", () => {
+    const back = [T0, ...Array.from({ length: 15 }, (_, i) => T0 + (30 + i * 2) * DAY)];
+    expect(pick(at([session(0, 60, 10)], 60, { starts: back }))).toEqual([60, 10]);
+    expect(pick(at([session(0, 60, 10), session(30, 50, 6)], 60, { starts: back }))).toEqual([60, 10]);
+  });
+});
+
+it("після перерви крок ніколи не перевищує рівень до неї і 20 % від взятого (3000 випадкових шляхів)", () => {
+  let seed = 11;
+  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  for (let k = 0; k < 3000; k++) {
+    const top = 20 + 5 * rnd(20);
+    const h = [session(0, top, 6 + rnd(5))];
+    let d = 10 + rnd(200);
+    for (let i = 0; i < 1 + rnd(3); i++) {
+      h.push(session(d, 20 + 5 * rnd(20), 6 + rnd(5)));
+      d += 1 + rnd(5);
+    }
+    const p = at(h, d);
+    const last = h.at(-1)!.sets[0]!.weightKg!;
+    if (p.reason !== "return") continue;
+    expect(p.weightKg).toBeLessThanOrEqual(top);
+    expect(p.weightKg).toBeLessThanOrEqual(last + Math.max(5, top * 0.2));
+    expect(p.weightKg).toBeGreaterThanOrEqual(Math.min(last, top));
+  }
 });
 
 it("без перерви — рівно nextPrescription на випадкових історіях", () => {
@@ -178,6 +248,21 @@ describe("через базу й екран", () => {
     expect((await first(T0 + 14 * DAY)).easedFrom).not.toBeNull();
   });
 
+  it("рівень до перерви лишається у вікні: багато тренувань без цієї вправи після легкого дня", async () => {
+    await done(T0, 60, 8);
+    await done(T0 + 14 * DAY, 50, 6);
+    for (let i = 1; i <= 30; i++) await done(T0 + (14 + i) * DAY, 30, 8, 1);
+    expect(pick(await first(T0 + 46 * DAY))).toEqual([60, 8]);
+  });
+
+  it("тренування через північ: вага рахується на його початок", async () => {
+    const start = Date.UTC(2026, 0, 12, 21, 50); // 23:50 за Києвом
+    await done(start - 9 * DAY, 60, 8);
+    await repo.startWorkout(OWNER, day.id, start);
+    expect((await first(start + 20 * 60_000)).easedFrom).toBeNull();
+    expect(pick(await first(start + 20 * 60_000))).toEqual(pick(await first(start)));
+  });
+
   it("екран: легша вага, один рядок лише на першому підході; вага не міняється посеред тренування", async () => {
     await done(T0, 60, 8);
     await done(T0 + DAY, 30, 8, 0, (await repo.getProgramDay(OWNER, "B"))!);
@@ -198,7 +283,7 @@ describe("через базу й екран", () => {
     if (!String(last().payload.text).includes("Підхід")) await tap("✅");
     const one = String(last().payload.text);
     expect(one).toContain("ціль <b>50 кг × 6</b>");
-    expect(one).toContain("Після перерви починаємо легше, повертаємось до 60 кг × 8 поступово");
+    expect(one).toContain("Після перерви йдемо легше, поступово повертаємось до 60 кг × 8");
     now += 60_000;
     await tap("✅");
     const two = String(last().payload.text);
@@ -208,5 +293,5 @@ describe("через базу й екран", () => {
 });
 
 it("рядок для ваги тіла й односторонньої вправи", () => {
-  expect(returnLine({ weightKg: 0, targetReps: 12 }, true, { dumbbell: false, side: null })).toBe("Після перерви починаємо легше, повертаємось до 12 повт. поступово");
+  expect(returnLine({ weightKg: 0, targetReps: 12 }, true, { dumbbell: false, side: null })).toBe("Після перерви йдемо легше, поступово повертаємось до 12 повт.");
 });

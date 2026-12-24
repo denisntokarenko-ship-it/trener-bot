@@ -14,68 +14,84 @@ match = "скільки знімаємо"
 id = "B2"
 file = "src/domain/return-break.ts"
 old = '''const gap = dayNo(points[i]!, tz) - dayNo(points[i - 1]!, tz);'''
-new = '''const gap = Math.floor((points[i]! - points[i - 1]!) / 86_400_000);'''
+new = '''const gap = Math.floor((points[i]! - points[i - 1]!) / DAY_MS);'''
 why = "доби замість календарних днів"
 match = "межа"
 
 [[mutant]]
 id = "B3"
 file = "src/domain/return-break.ts"
-old = '''const light = from !== null && !a.failure &&'''
-new = '''const light = from !== null &&'''
-why = "невдача на легкій вазі вважається легким днем"
-match = "не дотягнула"
+old = '''if (gap > usual * RHYTHM_FACTOR) return'''
+new = '''return'''
+why = "рідкий ритм — щоразу перерва"
+match = "ритм людини"
 
 [[mutant]]
 id = "B4"
 file = "src/domain/return-break.ts"
-old = '''        continue; // легкий день'''
-new = '''        // легкий день'''
-why = "легкий день рахується прогресією"
-match = "шлях назад"
+old = '''a !== null && (a.failure || '''
+new = '''a !== null && ('''
+why = "невдача на легкій вазі не закінчує повернення"
+match = "не дотягнула"
 
 [[mutant]]
 id = "B5"
 file = "src/domain/return-break.ts"
-old = '''      r.over = true;'''
-new = '''      r.over = false;'''
+old = '''if (end >= 0) return usual([...before, ...after.slice(end)]);'''
+new = ''''''
 why = "повна вага не закінчує повернення"
-match = "одразу взяла"
+match = "повну вагу"
 
 [[mutant]]
 id = "B6"
 file = "src/domain/return-break.ts"
-old = '''Math.max(eased, e.ramp.floorKg)'''
-new = '''eased'''
-why = "сходинка нижча за вже взяту вагу"
-match = "взяла більше"
+old = '''if (after.length > b.steps.length) return usual(after);'''
+new = ''''''
+why = "вічне підштовхування вгору"
+match = "новий рівень"
 
 [[mutant]]
 id = "B7"
 file = "src/domain/return-break.ts"
-old = '''left.length > b.steps.length ? left : b.steps'''
-new = '''b.steps'''
-why = "друга перерва скорочує шлях"
-match = "друга перерва"
+old = '''return give(capped < step.weightKg ? { weightKg: capped, targetReps: slot.repMin } : step);'''
+new = '''return give(step);'''
+why = "стрибок удвічі від взятого"
+match = "значно менше"
 
 [[mutant]]
 id = "B8"
 file = "src/domain/return-break.ts"
-old = '''Math.max(ramp.light, Math.floor(b.since / WORKOUTS_PER_STEP))'''
-new = '''ramp.light'''
-why = "пізня вправа стартує з найлегшої сходинки"
-match = "багато тренувань"
+old = '''resolve(before, ex, slot, null, { ...ctx, at: lastBefore.startedAt + 1 }).top ?? '''
+new = ''''''
+why = "друга перерва губить рівень до першої"
+match = "посеред повернення"
 
 [[mutant]]
 id = "B9"
 file = "src/domain/return-break.ts"
-old = '''const target = next.weightKg < last.weightKg ?'''
-new = '''const target = next.weightKg !== last.weightKg ?'''
-why = "підвищення одразу після перерви"
-match = "не дає підвищення"
+old = '''Math.floor(b.since / WORKOUTS_PER_STEP)'''
+new = '''0'''
+why = "пізня вправа стартує з найлегшої сходинки"
+match = "багато тренувань"
 
 [[mutant]]
 id = "B10"
+file = "src/domain/return-break.ts"
+old = '''next.weightKg < last.weightKg ?'''
+new = '''next.weightKg !== last.weightKg ?'''
+why = "підвищення до підтвердження повної ваги"
+match = "успіх перед перервою"
+
+[[mutant]]
+id = "B11"
+file = "src/domain/return-break.ts"
+old = '''if (g < topG * (pct / 100 - ROUNDING_SLACK)) g += stepG;'''
+new = ''''''
+why = "90 % стає половиною ваги"
+match = "не стає половиною"
+
+[[mutant]]
+id = "B12"
 file = "src/db/repo.ts"
 old = '''WHERE w3.user_id = ${userId} AND'''
 new = '''WHERE'''
@@ -83,7 +99,7 @@ why = "чужі тренування рахуються"
 match = "чужі"
 
 [[mutant]]
-id = "B11"
+id = "B13"
 file = "src/db/repo.ts"
 old = '''WHERE s3.workout_id = w3.id AND s3.skipped = 0'''
 new = '''WHERE s3.workout_id = w3.id'''
@@ -91,15 +107,31 @@ why = "самі пропуски вважаються тренуванням"
 match = "самими пропусками"
 
 [[mutant]]
-id = "B12"
+id = "B14"
+file = "src/db/repo.ts"
+old = '''const RETURN_LOOKBACK = 60;'''
+new = '''const RETURN_LOOKBACK = 24;'''
+why = "рівень до перерви випадає з вікна"
+match = "у вікні"
+
+[[mutant]]
+id = "B15"
 file = "src/bot/prescribe.ts"
-old = '''{ starts, at: activeStartedAt ?? now,'''
-new = '''{ starts: [], at: activeStartedAt ?? now,'''
+old = '''at: activeStartedAt ?? now'''
+new = '''at: now'''
+why = "вага міняється опівночі"
+match = "північ"
+
+[[mutant]]
+id = "B16"
+file = "src/bot/prescribe.ts"
+old = '''{ starts, at:'''
+new = '''{ starts: [], at:'''
 why = "правило не підключено до бота"
 match = "через базу"
 
 [[mutant]]
-id = "B13"
+id = "B17"
 file = "src/bot/texts.ts"
 old = '''if (m.easedFrom && m.setNo === 1)'''
 new = '''if (m.easedFrom)'''

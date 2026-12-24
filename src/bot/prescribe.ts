@@ -5,10 +5,10 @@ import { prescribeWithReturn, type ReturnPrescription } from "../domain/return-b
 import { usableTz } from "../domain/time";
 
 const DEFAULT_TZ = "Europe/Kyiv";
-const PRESCRIPTION_SESSIONS = 8;
+const PRESCRIPTION_SESSIONS = 12;
 
 export async function prescribeSlot(repo: Repo, userId: number, exercise: Exercise, slot: Slot, now: number): Promise<ReturnPrescription> {
-  // Рушію досить двох останніх зарахованих сесій; запас — на легкі дні після перерви (до 3), які він пропускає.
+  // Рушію досить двох останніх зарахованих сесій; запас — на легкі дні після перерви: рівень до неї має лишатись у вікні.
   const { sessions, starts, activeStartedAt, tz } = await repo.getPrescriptionHistory(userId, exercise.id, PRESCRIPTION_SESSIONS);
   // Робоча вага з анкети діє лише без історії вправи (phase-1b.md, §2).
   const start = sessions.length === 0 ? await repo.getStartWeight(userId, exercise.id) : null;

@@ -189,10 +189,10 @@ export interface ScreenTextModel {
 
 const isBodyweight = (e: Pick<Exercise, "equipment">): boolean => e.equipment === "bodyweight";
 
-/** Перше заняття після перерви: чому сьогодні легше й до чого повертаємось. */
+/** Заняття після перерви, легше за рівень до неї: чому й до чого повертаємось. */
 export function returnLine(full: { weightKg: number; targetReps: number }, bodyweight: boolean, u: ExerciseUnits): string {
   const goal = bodyweight ? `${full.targetReps} повт.${repsTail(u)}` : `${fmtKg(full.weightKg)} ${kgUnit(u)} × ${full.targetReps}${repsTail(u)}`;
-  return `Після перерви починаємо легше, повертаємось до ${goal} поступово`;
+  return `Після перерви йдемо легше, поступово повертаємось до ${goal}`;
 }
 
 export function screenText(m: ScreenTextModel): string {

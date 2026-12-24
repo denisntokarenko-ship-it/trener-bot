@@ -1,5 +1,6 @@
 // Повернення після перерви (docs/spec/return-after-break.md): легший старт замість ваг, які були до паузи.
-// Чисті функції: без I/O і без Date.now. Без перерви результат — рівно `nextPrescription`.
+// Чисті функції: без I/O і без Date.now. Перерви немає — результат рівно `nextPrescription`.
+// Кожен крок рахується від ФАКТИЧНО взятого після повернення, а не від того, що було призначено.
 import {
   analyzeSession,
   nextPrescription,
@@ -13,14 +14,22 @@ import { localDate } from "./time";
 
 /** Перерва — від стількох календарних днів між тренуваннями людини. */
 export const BREAK_MIN_DAYS = 10;
-/** Сходинки ваги (відсотки) за довжиною перерви; 100 — вага, що була до неї. Перший рядок, чий `from` не більший за перерву. */
-export const RETURN_STEPS: readonly { from: number; pct: readonly number[] }[] = [
+/** Пауза — перерва, лише якщо вона в стільки разів довша за найбільшу зі свіжих: хто тренується раз на два тижні, у того це ритм. */
+const RHYTHM_FACTOR = 1.5;
+const RHYTHM_GAPS = 5;
+/** Сходинки (відсотки) за довжиною перерви; 100 — рівень до неї. */
+const RETURN_STEPS: readonly { from: number; pct: readonly number[] }[] = [
+  { from: 180, pct: [50, 60, 70, 80, 90, 100] },
   { from: 56, pct: [70, 80, 90, 100] },
   { from: 28, pct: [80, 90, 100] },
   { from: BREAK_MIN_DAYS, pct: [90, 100] },
 ];
 /** Кожні стільки тренувань після повернення сходинка минає й для вправи, яку ще не робили: тіло вже втягнулось. */
 const WORKOUTS_PER_STEP = 3;
+/** Наступний крок — не більше такої частки рівня до перерви (але щонайменше один крок ваги). */
+const MAX_JUMP = 0.2;
+/** Округлення до кроку не робить сходинку легшою більш ніж на стільки. */
+const ROUNDING_SLACK = 0.15;
 
 export interface DatedSession extends ProgressionSession {
   startedAt: number;
@@ -34,15 +43,21 @@ export interface TrainingContext {
   tz: string;
 }
 
+interface Level {
+  weightKg: number;
+  targetReps: number;
+}
+
 export type ReturnPrescription = Prescription & {
-  /** Призначення без знижки, коли воно легше через перерву; інакше null. */
-  easedFrom: { weightKg: number; targetReps: number } | null;
+  /** Рівень до перерви, коли призначення легше за нього; інакше null. */
+  easedFrom: Level | null;
 };
 
-const dayNo = (utcMs: number, tz: string): number => Date.parse(`${localDate(utcMs, tz)}T00:00:00Z`) / 86_400_000;
+const DAY_MS = 86_400_000;
+const dayNo = (utcMs: number, tz: string): number => Date.parse(`${localDate(utcMs, tz)}T00:00:00Z`) / DAY_MS;
 
-interface Break {
-  /** Початок першого тренування після перерви — її ключ. */
+export interface Break {
+  /** Початок першого тренування після перерви. */
   returnAt: number;
   steps: readonly number[];
   /** Завершених тренувань після повернення, до моменту `at`. */
@@ -54,23 +69,73 @@ export function findBreak(starts: readonly number[], at: number, tz: string): Br
   const points = [...starts.filter((t) => t < at), at];
   for (let i = points.length - 1; i > 0; i--) {
     // Дешевий відсів: Intl рахуємо лише там, де між тренуваннями справді багато днів.
-    if (points[i]! - points[i - 1]! < (BREAK_MIN_DAYS - 2) * 86_400_000) continue;
+    if (points[i]! - points[i - 1]! < (BREAK_MIN_DAYS - 2) * DAY_MS) continue;
     const gap = dayNo(points[i]!, tz) - dayNo(points[i - 1]!, tz);
     const row = RETURN_STEPS.find((r) => gap >= r.from);
-    if (row) return { returnAt: points[i]!, steps: row.pct, since: points.length - 1 - i };
+    if (!row) continue;
+    let usual = 0;
+    for (let j = i - 1; j > 0 && j >= i - RHYTHM_GAPS; j--) usual = Math.max(usual, dayNo(points[j]!, tz) - dayNo(points[j - 1]!, tz));
+    if (gap > usual * RHYTHM_FACTOR) return { returnAt: points[i]!, steps: row.pct, since: points.length - 1 - i };
   }
   return null;
 }
 
-/** Стан повернення для однієї вправи: які сходинки лишились. */
-interface Ramp {
-  returnAt: number;
-  steps: readonly number[];
-  /** Легких сесій вправи після повернення. */
-  light: number;
-  /** Найбільша вага легких сесій, кг: наступна сходинка не нижча за неї. */
-  floorKg: number;
-  over: boolean;
+/** Сходинка `pct` від рівня `top`: легша вага, а де крок ваги завеликий (або її немає) — менше повторів. */
+function ease(top: Level, pct: number, ex: ProgressionExercise, slot: ProgressionSlot): Level {
+  if (pct >= 100) return top;
+  const byReps = { weightKg: top.weightKg, targetReps: Math.min(top.targetReps, Math.max(slot.repMin, Math.floor((top.targetReps * pct) / 100))) };
+  if (ex.weightStepKg === 0) return byReps;
+  const topG = Math.round(top.weightKg * 1000);
+  const stepG = Math.round(ex.weightStepKg * 1000);
+  let g = Math.floor((topG * pct) / 100 / stepG) * stepG;
+  if (g < topG * (pct / 100 - ROUNDING_SLACK)) g += stepG;
+  g = Math.max(g, Math.round(ex.minWeightKg * 1000));
+  return g >= topG ? byReps : { weightKg: g / 1000, targetReps: slot.repMin };
+}
+
+/** Легше за рівень `b`: менша вага або та сама вага й менше повторів. */
+const below = (a: Level, b: Level): boolean => a.weightKg < b.weightKg || (a.weightKg === b.weightKg && a.targetReps < b.targetReps);
+
+interface Outcome {
+  p: ReturnPrescription;
+  /** Рівень, до якого людина ще повертається; null — повернення немає або закінчено. */
+  top: Level | null;
+}
+
+function resolve(history: readonly DatedSession[], ex: ProgressionExercise, slot: ProgressionSlot, start: StartWeight | null, ctx: TrainingContext): Outcome {
+  const usual = (h: readonly DatedSession[]): Outcome => ({ p: { ...nextPrescription(h, ex, slot, start), easedFrom: null }, top: null });
+
+  const b = findBreak(ctx.starts, ctx.at, ctx.tz);
+  if (!b) return usual(history);
+  const before = history.filter((s) => s.startedAt < b.returnAt);
+  const after = history.filter((s) => s.startedAt >= b.returnAt);
+  const lastBefore = before.at(-1);
+  const last = lastBefore && analyzeSession(lastBefore, slot);
+  if (!lastBefore || !last) return usual(history);
+
+  // Рівень до перерви — без підвищення; після двох невдач — уже знижений рушієм; незакінчене попереднє повернення тримає свій.
+  const next = nextPrescription(before, ex, slot);
+  const lastLevel: Level = { weightKg: last.weightKg, targetReps: Math.min(slot.repMax, Math.max(slot.repMin, last.maxReps)) };
+  const top = resolve(before, ex, slot, null, { ...ctx, at: lastBefore.startedAt + 1 }).top ?? (next.weightKg < last.weightKg ? { weightKg: next.weightKg, targetReps: next.targetReps } : lastLevel);
+  const ladder = b.steps.map((pct) => ease(top, pct, ex, slot));
+  const give = (l: Level): Outcome => ({ p: { ...l, reason: "return", easedFrom: below(l, top) ? top : null }, top });
+
+  if (after.length === 0) return give(ladder[Math.min(ladder.length - 1, Math.floor(b.since / WORKOUTS_PER_STEP))]!);
+
+  // Повернення закінчує сесія на рівні до перерви або справжня невдача: далі звичайна прогресія від неї.
+  const done = after.map((s) => analyzeSession(s, slot));
+  const end = done.findIndex((a) => a !== null && (a.failure || !below({ weightKg: a.weightKg, targetReps: a.maxReps }, top)));
+  if (end >= 0) return usual([...before, ...after.slice(end)]);
+  // Людина тримається нижчої ваги довше, ніж треба на всі сходинки, — це її новий рівень, не підштовхуємо.
+  if (after.length > b.steps.length) return usual(after);
+
+  const a = done.at(-1)!;
+  const now: Level = { weightKg: a.weightKg, targetReps: a.maxReps };
+  const step = ladder.find((l) => below(now, l)) ?? top;
+  if (step.weightKg <= now.weightKg) return give(step);
+  const jump = Math.max(ex.weightStepKg, top.weightKg * MAX_JUMP);
+  const capped = ex.weightStepKg === 0 ? step.weightKg : Math.floor((now.weightKg + jump) / ex.weightStepKg + 1e-9) * ex.weightStepKg;
+  return give(capped < step.weightKg ? { weightKg: capped, targetReps: slot.repMin } : step);
 }
 
 export function prescribeWithReturn(
@@ -80,60 +145,5 @@ export function prescribeWithReturn(
   start: StartWeight | null,
   ctx: TrainingContext,
 ): ReturnPrescription {
-  /** Сесії, за якими рахується прогресія: без легких днів після перерви. */
-  const kept: DatedSession[] = [];
-  let ramp: Ramp | null = null;
-
-  const enter = (at: number): { ramp: Ramp; done: number } | null => {
-    const b = findBreak(ctx.starts, at, ctx.tz);
-    if (!b) return null;
-    if (!ramp || ramp.returnAt !== b.returnAt) {
-      // Нова перерва посеред незакінченого повернення: лишається довший із двох шляхів.
-      const left: readonly number[] = ramp && !ramp.over ? ramp.steps.slice(ramp.light) : [];
-      ramp = { returnAt: b.returnAt, steps: left.length > b.steps.length ? left : b.steps, light: 0, floorKg: 0, over: false };
-    }
-    return { ramp, done: Math.max(ramp.light, Math.floor(b.since / WORKOUTS_PER_STEP)) };
-  };
-
-  /** Призначення сходинки; null — повернення скінчилось, діє звичайна прогресія. */
-  const step = (at: number): ReturnPrescription | null => {
-    const e = enter(at);
-    if (!e || e.ramp.over || kept.length === 0) return null;
-    const pct = e.ramp.steps[e.done];
-    if (pct === undefined) return null;
-    const last = analyzeSession(kept[kept.length - 1]!, slot);
-    if (!last) return null;
-    const next = nextPrescription(kept, exercise, slot);
-    // Ціль повернення — вага до перерви, без підвищення; після двох невдач — уже знижена рушієм.
-    const target = next.weightKg < last.weightKg ? { weightKg: next.weightKg, targetReps: next.targetReps } : { weightKg: last.weightKg, targetReps: Math.min(slot.repMax, Math.max(slot.repMin, last.maxReps)) };
-    if (pct === 100) return { ...target, reason: "return", easedFrom: null };
-    const stepG = Math.round(exercise.weightStepKg * 1000);
-    const minG = Math.round(exercise.minWeightKg * 1000);
-    const rawG = Math.floor((Math.round(target.weightKg * 1000) * pct) / 100);
-    const eased = stepG === 0 ? target.weightKg : Math.max(minG, Math.floor(rawG / stepG) * stepG) / 1000;
-    const weightKg = Math.min(target.weightKg, Math.max(eased, e.ramp.floorKg));
-    // Вага тіла або вже мінімальна вага: легше — це менше повторів.
-    const targetReps = weightKg < target.weightKg ? slot.repMin : Math.max(slot.repMin, Math.floor((target.targetReps * pct) / 100));
-    const isEased = weightKg < target.weightKg || targetReps < target.targetReps;
-    return { weightKg, targetReps, reason: "return", easedFrom: isEased ? target : null };
-  };
-
-  for (const s of history) {
-    const p = step(s.startedAt);
-    const a = analyzeSession(s, slot);
-    const r = ramp as Ramp | null;
-    if (p && a && r) {
-      const from = p.easedFrom;
-      const light = from !== null && !a.failure && (a.weightKg < from.weightKg || (p.weightKg === from.weightKg && a.weightKg === from.weightKg && a.maxReps < from.targetReps));
-      if (light) {
-        r.light += 1;
-        r.floorKg = Math.max(r.floorKg, a.weightKg);
-        continue; // легкий день: не успіх, не невдача й не крок
-      }
-      r.over = true; // повна вага або справжня невдача — далі звичайна прогресія
-    }
-    kept.push(s);
-  }
-
-  return step(ctx.at) ?? { ...nextPrescription(kept, exercise, slot, start), easedFrom: null };
+  return resolve(history, exercise, slot, start, ctx).p;
 }
