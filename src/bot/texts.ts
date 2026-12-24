@@ -193,8 +193,8 @@ export interface ScreenTextModel {
   reason: { kind: PrescriptionReason; reps: number } | null;
   done: ReadonlyArray<{ setNo: number; weightKg: number | null; reps: number | null; skipped: boolean }>;
   showCues: boolean;
-  /** Свіжа вправа замість звичної `base`; `why` — чому саме зараз. */
-  novelty?: { base: string; why: Why } | null;
+  /** Свіжа вправа замість звичної `base`; `why` — чому саме зараз; `surveyed` — вагу людина вже назвала в анкеті. */
+  novelty?: { base: string; why: Why; surveyed: boolean } | null;
 }
 
 const isBodyweight = (e: Pick<Exercise, "equipment">): boolean => e.equipment === "bodyweight";
@@ -260,11 +260,15 @@ export function reasonLine(m: Pick<ScreenTextModel, "last" | "reason" | "weightK
  */
 function noveltyLines(m: ScreenTextModel, bodyweight: boolean): string[] {
   if (!m.novelty) return [];
-  const { base, why } = m.novelty;
-  const first = why.code !== "back";
-  const head = `🆕 Сьогодні ${first ? "нове" : "інше"} - замість «${esc(base)}».${first && !bodyweight ? " Почни з легкої ваги." : ""}`;
+  const { base, why, surveyed } = m.novelty;
+  // Робочу вагу назвали в анкеті — вправа людині знайома, і ціль на екрані вже її.
+  const first = why.code !== "back" && !surveyed;
+  // «Мертвий жук» у каталозі вже в лапках.
+  const usual = base.startsWith("«") ? esc(base) : `«${esc(base)}»`;
+  const head = `🆕 Сьогодні ${first ? "нове" : "інше"} - замість ${usual}.${first && !bodyweight ? " Почни з легкої ваги." : ""}`;
   if (m.easedFrom) return [head];
-  return [head, `<i>${whyText(why, m.last.at(-1)?.weightKg === m.weightKg)}</i>`];
+  if (surveyed) return [head, `<i>Чому: працює на те саме, що звична.${bodyweight ? "" : " Вага - з анкети."}</i>`];
+  return [head, `<i>${whyText(why, !bodyweight && m.last.at(-1)?.weightKg === m.weightKg)}</i>`];
 }
 
 function whyText(why: Why, sameWeight: boolean): string {

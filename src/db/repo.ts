@@ -156,7 +156,7 @@ function skipCut<S extends HistorySession>(all: readonly { session: S; planSets:
   return kept.length === 0 && only ? [{ ...only.session, plannedSets: only.planSets }] : kept;
 }
 
-/** Скільки останніх тренувань бачить вибір новизни: понад рік навіть за п'яти на тиждень — ні. */
+/** Скільки останніх тренувань бачить вибір новизни: пів року за п'яти на тиждень, понад рік за трьох. */
 const NOVELTY_LOOKBACK = 200;
 /** Найширше вікно правил росту (коло ваги) — вісім сесій вправи. */
 const NOVELTY_SESSIONS = 8;

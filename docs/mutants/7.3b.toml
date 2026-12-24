@@ -139,3 +139,124 @@ old = '''await repo.getWorkoutDay(s0.userId, workout)'''
 new = '''((await repo.getProgramDay(s0.userId, workout.dayCode)) as Awaited<ReturnType<typeof repo.getWorkoutDay>>)'''
 why = "нагадування показує вправу програми замість свіжої"
 match = "P7.4.6"
+
+[[mutant]]
+id = "R1"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.3.7"
+old = '''createNoveltyFlow(repo, now, noveltyEnabled)'''
+new = '''createNoveltyFlow(repo, now, true)'''
+why = "картка рівня приходить, хоч новизну вимкнено"
+match = "P7.3.7"
+
+[[mutant]]
+id = "R1b"
+file = "src/reminders.ts"
+test = "npx vitest run test/reminders.test.ts --reporter=dot -t P7.3.7"
+old = '''noveltyEnabled: opts.noveltyEnabled ?? NOVELTY_ENABLED'''
+new = '''noveltyEnabled: true'''
+why = "ранкове нагадування діє за новизною, хоч її вимкнено"
+match = "P7.3.7"
+
+[[mutant]]
+id = "R1c"
+file = "src/rest/timer-do.ts"
+test = "npx vitest run test/rest-timer.test.ts --reporter=dot -t P7.3.7"
+old = '''createWorkoutFlow(repo, () => now, undefined, this.noveltyEnabled)'''
+new = '''createWorkoutFlow(repo, () => now, undefined, true)'''
+why = "нагадування таймера діє за новизною, хоч її вимкнено"
+match = "P7.3.7"
+
+[[mutant]]
+id = "R2"
+file = "src/bot/why-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t Чому"
+old = '''if (fresh >= 0) return facts(fresh, true);'''
+new = ''''''
+why = "розбір свіжої каже «немає у твоєму плані»"
+match = "Чому ця вправа"
+
+[[mutant]]
+id = "R2b"
+file = "src/bot/why-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t Чому"
+old = '''nameUk: s.base.nameUk'''
+new = '''nameUk: s.exercise.nameUk'''
+why = "свіжа стоїть «замість» самої себе"
+match = "Чому ця вправа"
+
+[[mutant]]
+id = "R3"
+file = "src/bot/texts.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t анкети"
+old = '''const first = why.code !== "back" && !surveyed;'''
+new = '''const first = why.code !== "back";'''
+why = "«Почни з легкої ваги» поруч із робочою вагою з анкети"
+match = "анкети"
+
+[[mutant]]
+id = "R4"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t посеред"
+old = '''const pres = started(rows, await prescribe(userId, exercise, slot, o.memo));'''
+new = '''const pres = await prescribe(userId, exercise, slot, o.memo);'''
+why = "ціль на екрані міняється між підходами"
+match = "посеред"
+
+[[mutant]]
+id = "R5"
+file = "src/bot/texts.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t тіла"
+old = '''whyText(why, !bodyweight && '''
+new = '''whyText(why, '''
+why = "«Беремо останню вагу» для вправи без ваги"
+match = "вага тіла"
+
+[[mutant]]
+id = "R6"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t повернення"
+old = '''.filter((x) => !v.slot.fresh || x.id !== v.exercise.id)'''
+new = ''''''
+why = "меню пропонує замінити вправу на неї саму"
+match = "після повернення"
+
+[[mutant]]
+id = "R7"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t мілісекунди"
+old = '''AND w.status = 'active' AND w.started_at = ?2)'''
+new = '''AND w.status = 'active' AND ?2 > 0)'''
+why = "другий старт дописує свою свіжу до чужого знімка"
+match = "мілісекунди"
+
+[[mutant]]
+id = "R8"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t кинуте"
+old = '''WHERE user_id = ?1 AND status IN ('done', 'abandoned') ORDER BY started_at DESC, id DESC LIMIT ?2) w
+             JOIN'''
+new = '''WHERE user_id = ?1 AND status IN ('done') ORDER BY started_at DESC, id DESC LIMIT ?2) w
+             JOIN'''
+why = "кинуте тренування не рахується: та сама свіжа двічі поспіль"
+match = "кинуте"
+
+[[mutant]]
+id = "R9"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t заявку"
+old = '''and(eq(users.id, userId), eq(users.noveltyOfferedAt, offeredAt))'''
+new = '''eq(users.id, userId)'''
+why = "невдача старої доставки знімає новішу заявку"
+match = "заявку знімає"
+
+[[mutant]]
+id = "R4b"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t посеред"
+old = '''const pres = started(rows, await prescribe(userId, exercise, slot, memo));
+    const row: WorkoutSetRow'''
+new = '''const pres = await prescribe(userId, exercise, slot, memo);
+    const row: WorkoutSetRow'''
+why = "у підхід записується призначення, якого людина не бачила"
+match = "посеред"

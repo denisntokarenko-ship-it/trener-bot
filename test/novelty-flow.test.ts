@@ -141,6 +141,21 @@ describe("P7.3 згода", () => {
     expect((await user()).novelty).toBe(null);
   }, 30_000);
 
+  it("P7.3.7 вимкнено: після 7 готових тренувань картки рівня немає й заявки не взято", async () => {
+    bot.noveltyEnabled = undefined;
+    for (let i = 0; i < 7; i++) await doneWorkout();
+    expect(offers()).toEqual([]);
+    expect(await user()).toEqual({ novelty: null, novelty_offered_at: null });
+  }, 30_000);
+
+  it("заявку знімає лише той, хто її взяв", async () => {
+    await run("UPDATE users SET novelty_offered_at = 5");
+    await repo.releaseNoveltyOffer(OWNER, 4);
+    expect((await user()).novelty_offered_at).toBe(5);
+    await repo.releaseNoveltyOffer(OWNER, 5);
+    expect((await user()).novelty_offered_at).toBe(null);
+  });
+
   it("P7.3.7 тренування зі свіжою вправою, почате до вимкнення, закінчується звичайно", async () => {
     await repo.setNovelty(OWNER, "some", T0);
     await bot.start();
@@ -301,6 +316,58 @@ describe("P7.4 свіжий слот на екрані", () => {
     expect(await all("SELECT COUNT(*) AS n, SUM(fresh) AS f FROM workout_slots")).toEqual([{ n: 5, f: 1 }]);
   });
 
+  it("P7.4.4 паралельні старти в різні мілісекунди з різним вибором — одна свіжа, від першого", async () => {
+    const day = (await repo.getProgramDay(OWNER, "A"))!;
+    await repo.startWorkout(OWNER, day.id, T0, [{ slotId: 3, exerciseId: 44 }]);
+    await repo.startWorkout(OWNER, day.id, T0 + 1, [{ slotId: 4, exerciseId: 22 }]);
+    expect((await freshRows()).map((r) => [r.slot, r.e])).toEqual([[3, 44]]);
+  });
+
+  it("кинуте тренування з підходами свіжої рахується: вона «була», а день — свіжий минулого разу", async () => {
+    await bot.start();
+    await goTo(3);
+    await bot.press("✅");
+    bot.now += 5 * 60 * MIN;
+    await repo.abandonStale(OWNER, bot.now);
+    const { history } = await repo.getNoveltyContext(OWNER);
+    expect(history).toHaveLength(1);
+    expect(history[0]!.slots.find((s) => s.slotId === 3)).toEqual({ slotId: 3, fresh: 44, rows: [{ exerciseId: 44, skipped: false }] });
+  });
+
+  it("«❓ Чому ця вправа?» на свіжій: стоїть сьогодні замість звичної; повернули звичну — вона з плану", async () => {
+    await bot.start();
+    await goTo(3);
+    const why = async (id: number) => (await bot.tap(`h:${id}`), bot.view().text);
+    expect(await why(44)).toContain("сьогодні вона стоїть замість «Тяга верхнього блока»: вправа 3 з 5");
+    expect(await why(3)).toContain("», вправа 3 з 5");
+    expect(await why(3)).not.toContain("немає у твоєму плані");
+    await bot.say("/trening");
+    await bot.press("✅");
+    expect(await why(44)).toContain("сьогодні вона стоїть замість «Тяга верхнього блока»");
+    // Свіжа з-поміж замін звичної — теж «стоїть», а не «може замінити».
+    await run("UPDATE workout_slots SET exercise_id = (SELECT substitute_id FROM exercise_substitutes WHERE exercise_id = 4 LIMIT 1), fresh = 1 WHERE program_exercise_id = 4");
+    const id = (await all<{ e: number }>("SELECT exercise_id AS e FROM workout_slots WHERE program_exercise_id = 4"))[0]!.e;
+    expect(await why(id)).toContain("стоїть замість «Жим гантелей сидячи»");
+  });
+
+  it("робоча вага з анкети: не «почни з легкої» й не «ще не пробували»", async () => {
+    await repo.setStartWeight(OWNER, 44, 50, 10, T0);
+    await bot.start();
+    await goTo(3);
+    expect(bot.view().text).toContain("ціль <b>50 кг × 8</b>");
+    expect(bot.view().text).toContain("🆕 Сьогодні інше - замість «Тяга верхнього блока».\n<i>Чому: працює на те саме, що звична. Вага - з анкети.</i>");
+  });
+
+  it("після повернення до звичної меню «🔁» не пропонує її ж", async () => {
+    await bot.start();
+    await goTo(3);
+    await bot.press("🔁");
+    await bot.tap(bot.view().buttons[0]!.callback_data!);
+    await bot.press("🔁");
+    expect(bot.view().text).toContain("Тяга верхнього блока");
+    expect(bot.view().buttons.map((b) => b.text)).not.toContain("Тяга верхнього блока");
+  });
+
   it("P7.4.4, P7.4.16 оператор старту відкидає вправу, яка вже в дні або стала протипоказаною: слот звичайний", async () => {
     const day = (await repo.getProgramDay(OWNER, "A"))!;
     const start = async (picks: { slotId: number; exerciseId: number }[]) => {
@@ -379,6 +446,20 @@ describe("P7.4.11, P7.4.15 «Чому» і вага після паузи у в�
   });
   it("6 днів — «чергуємо»", async () => {
     expect(await pause(6)).toContain("<i>Чому: чергуємо, щоб не набридало.</i>");
+  });
+  it("вага тіла: «останньої ваги» не буває", async () => {
+    await run("UPDATE exercises SET equipment = 'bodyweight', weight_step_kg = 0, min_weight_kg = 0 WHERE id = 44");
+    const text = await pause(28);
+    expect(text).toContain("<i>Чому: не робили 4 тиж.</i>");
+  });
+  it("рівень змінили посеред вправи — другий підхід за призначенням першого", async () => {
+    await pause(28, { level: "off" });
+    await bot.press("✅");
+    await repo.setNovelty(OWNER, "some");
+    await bot.say("/trening");
+    expect(bot.view().text).toContain("Підхід 2/3 · ціль <b>65 кг × 6</b>");
+    await bot.press("✅");
+    expect(await all("SELECT DISTINCT prescribed_weight_kg AS w, prescribed_reps AS r FROM workout_sets s JOIN workouts w ON w.id = s.workout_id WHERE w.status = 'active' AND s.exercise_id = 44")).toEqual([{ w: 65, r: 6 }]);
   });
   it("рівень off — 65 × 6, хоч вправи не робили 28 днів, і «останньої ваги» не обіцяємо", async () => {
     const text = await pause(28, { level: "off" });
