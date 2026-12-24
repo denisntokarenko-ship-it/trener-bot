@@ -9,7 +9,7 @@ import { createWorkoutFlow } from "../bot/workout-flow";
 import { TELEGRAM_SEND_TIMEOUT_MS } from "../config";
 import { createDb } from "../db/client";
 import { createRepo } from "../db/repo";
-import { isPremature, restAlarmDecision, restPosition, sameScreen, settleLive, type RestFacts, type RestScreen, type RestState, type ScreenView } from "../domain/rest";
+import { isPremature, restAlarmDecision, restPosition, sameScreen, settleLive, slotOrder, type RestFacts, type RestScreen, type RestState, type ScreenView } from "../domain/rest";
 import type { Env } from "../env";
 import { deleteMessage, removeKeyboard, sendMessage } from "../reminders";
 
@@ -173,7 +173,7 @@ export class RestTimer extends DurableObject<Env> {
     const repo = createRepo(createDb(this.env.DB));
     const workout = await repo.getWorkout(s0.userId, s0.workoutId);
     const sets = workout ? await repo.getWorkoutSets(s0.userId, workout.id) : [];
-    const day = workout ? await repo.getProgramDay(s0.userId, workout.dayCode) : null;
+    const day = workout ? await repo.getWorkoutDay(s0.userId, workout) : null;
     const pos = day ? restPosition(day.slots, sets) : null;
     const remindersOn = await repo.getRestReminders(s0.userId);
     const [remindSet, remindNext] = s0.stage === 1 ? [restRemind1Set, restRemind1Next] : [restRemind2Set, restRemind2Next];
@@ -182,7 +182,8 @@ export class RestTimer extends DurableObject<Env> {
       // Той самий екран, що й у /trening; назва в рядку «⏰» — вправа, яка на ньому (заміна, обрана на екрані, теж).
       const screen = await createWorkoutFlow(repo, () => now).exerciseScreen(s0.userId, workout, day, sets, view);
       if (screen) {
-        const line = pos.done > 0 ? remindSet(screen.exerciseName, pos.done + 1, pos.slot.sets) : remindNext(screen.exerciseName, pos.index + 1, day.slots.length);
+        const order = slotOrder(day.slots, pos.slot.id);
+        const line = pos.done > 0 ? remindSet(screen.exerciseName, pos.done + 1, pos.slot.sets) : remindNext(screen.exerciseName, order.index + 1, order.count);
         // Чекаємо вагу текстом: підказку вводу не заміняємо й не видаляємо — лише коротке нагадування, як раніше.
         message = workout.awaitInput === null ? { text: withRestReminder(line, screen.text), keyboard: screen.keyboard } : { text: line };
       }

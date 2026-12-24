@@ -133,6 +133,12 @@ export function restPosition<S extends { id: number; sets: number }>(
   return null;
 }
 
+/** «Вправа i з m» (i — з нуля): слоти, прибрані на сьогодні (0 підходів), не рахуються. */
+export function slotOrder(slots: readonly { id: number; sets: number }[], id: number): { index: number; count: number } {
+  const today = slots.filter((s) => s.sets > 0);
+  return { index: today.findIndex((s) => s.id === id), count: today.length };
+}
+
 /** `HH:MM` моменту `utcMs` у `tz` для підказки на екрані; секунди відкидаються. */
 export function restHhmm(utcMs: number, tz: string): string {
   const { minutes } = localParts(utcMs, tz);

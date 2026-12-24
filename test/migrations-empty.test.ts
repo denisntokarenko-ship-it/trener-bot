@@ -7,7 +7,7 @@ import { env } from "./helpers";
 describe("міграції на порожній БД", () => {
   it("усі таблиці даних порожні", async () => {
     const applied = await env.DB.prepare("SELECT count(*) AS n FROM d1_migrations").first<{ n: number }>();
-    expect(applied!.n).toBeGreaterThanOrEqual(17);
+    expect(applied!.n).toBeGreaterThanOrEqual(18);
     const tables = (await env.DB.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
     ).all<{ name: string }>()).results.map((r) => r.name);

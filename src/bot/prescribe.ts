@@ -17,7 +17,7 @@ const PRESCRIPTION_SESSIONS = 12;
 
 export async function prescribeSlot(repo: Repo, userId: number, exercise: Exercise, slot: Slot, now: number): Promise<SlotPrescription> {
   // Рушію досить двох останніх зарахованих сесій; запас — на легкі дні після перерви: рівень до неї має лишатись у вікні.
-  const { sessions, starts, activeStartedAt, tz } = await repo.getPrescriptionHistory(userId, exercise.id, PRESCRIPTION_SESSIONS);
+  const { sessions, starts, activeStartedAt, tz } = await repo.getPrescriptionHistory(userId, exercise.id, PRESCRIPTION_SESSIONS, "skip");
   // Робоча вага з анкети діє лише без історії вправи (phase-1b.md, §2).
   const start = sessions.length === 0 ? await repo.getStartWeight(userId, exercise.id) : null;
   const p = prescribeWithReturn(sessions, exercise, slot, start, { starts, at: activeStartedAt ?? now, tz: usableTz(tz) ?? DEFAULT_TZ });

@@ -3,6 +3,7 @@
 // processed_updates (службова, ключ — update_id), foods і food_aliases (спільний каталог, як exercises; оцінки гостя — з видимістю за viewerId), expirePendingMeals, expireProposals, abandonStale і getReminderUsers (крон по всіх користувачах), cron_state (один рядок) і countGuests/getGuestUntils (Фаза 6: лише для функції доступу src/access.ts).
 import { and, asc, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { CHAT_HISTORY_MAX_AGE_MS, CHAT_HISTORY_TURNS, CHAT_INFLIGHT_MS, CHAT_TURN_MAX_CHARS, FOOD_MAX_ITEMS, PROPOSAL_TTL_MS, PROPOSALS_PENDING_MAX, STALE_AFTER_MS } from "../config";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { Db } from "./client";
 import type { Limit, Plan, PlanCatalogItem } from "../domain/plan";
 import { LIMITS } from "../domain/plan";
@@ -13,7 +14,7 @@ import { parseReminderTime, parseTrainingDays } from "../domain/reminders";
 import { parseTimezone } from "../domain/settings";
 import { usableTz } from "../domain/time";
 import { normalizeAlias } from "../domain/text";
-import { bodyWeights, cronState, exerciseSubstitutes, exercises, onboardingState, processedUpdates, programDays, programExercises, programs, remindersSent, startWeights, userProfiles, users, workoutSets, workouts, type FoodSource, type MealConfidence, type MealStatus, type ProposalKind, type ProposalStatus, type ReminderKind, type TargetReason } from "./schema";
+import { bodyWeights, cronState, exerciseSubstitutes, exercises, onboardingState, processedUpdates, programDays, programExercises, programs, remindersSent, startWeights, userProfiles, users, workoutSets, workoutSlots, workouts, type FoodSource, type MealConfidence, type MealStatus, type ProposalKind, type ProposalStatus, type ReminderKind, type TargetReason } from "./schema";
 
 export { FIRST_NAME_MAX };
 /** active старше за цей вік закривається як abandoned (phase-1-flow.md). Живе в config.ts: ту саму межу перевіряє alarm таймера відпочинку (phase-5.md, розділ 4). */
@@ -68,6 +69,14 @@ export interface ProgramDay {
   slots: Slot[];
 }
 
+/** Слот дня тренування: порядок, вправа й підходи — зі знімка; `base` — вправа цього слота в програмі. */
+export interface WorkoutDaySlot extends Slot {
+  base: Exercise;
+}
+export interface WorkoutDay extends ProgramDay {
+  slots: WorkoutDaySlot[];
+}
+
 export interface Workout {
   id: number;
   programDayId: number;
@@ -97,6 +106,8 @@ export interface SetInput {
   programExerciseId: number;
   /** Фактично виконана вправа (вправа слота або заміна). */
   exerciseId: number;
+  /** Позиція слота, яку бачив потік: слот тим часом переставили — запис не проходить. Немає поля — не звіряємо. */
+  position?: number;
   setNo: number;
   /** null — лише для пропущеного підходу (інакше CHECK workout_sets_values). */
   weightKg: number | null;
@@ -119,10 +130,25 @@ export interface HistorySession {
   status: Exclude<WorkoutStatus, "active">;
   startedAt: number;
   effort: number | null;
-  /** sets слота, за яким записано підходи; один на сесію — upsertSet не переносить підхід між слотами. */
+  /** Скільки підходів слот мав того дня; один на сесію — upsertSet не переносить підхід між слотами. */
   plannedSets: number;
+  /** Скорочений слот: того дня підходів було менше, ніж у програмі. */
+  cut?: true;
   /** За set_no. Відсутні підходи обірваного тренування тут не з'являються — їх добудовує рушій. */
   sets: HistorySet[];
+}
+
+/** Скорочені сесії: `skip` — без них (вхід призначення), `mark` — усі, з ознакою `cut`. */
+export type CutMode = "skip" | "mark";
+
+/**
+ * Скорочена сесія «неповна» лише тому, що людина мала менше часу, тож у призначенні випадає. Але не дві поспіль: хто
+ * щоразу тренується коротко, інакше стояв би на місці. Єдина сесія вправи лишається — неповною, за підходами програми.
+ */
+function skipCut(all: readonly { session: HistorySession; planSets: number }[]): HistorySession[] {
+  const kept = all.filter((x, i) => !x.session.cut || all[i - 1]?.session.cut).map((x) => x.session);
+  const only = all.at(-1);
+  return kept.length === 0 && only ? [{ ...only.session, plannedSets: only.planSets }] : kept;
 }
 
 /** Скільки останніх тренувань людини переглядає правило перерви. */
@@ -160,12 +186,13 @@ const workoutColumns = {
 };
 
 /**
- * Тренування `workouts` пройдено до кінця: кожен слот дня має всі рядки (записано або пропущено) і хоч один підхід
- * справді зроблено. Стан «чекає лише оцінки» (phase-1-flow.md, «Забута оцінка»).
+ * Тренування `workouts` пройдено до кінця: кожен слот дня має всі рядки (записано або пропущено; скільки — за знімком
+ * тренування, без знімка — за програмою) і хоч один підхід справді зроблено. Стан «чекає лише оцінки» (phase-1-flow.md, «Забута оцінка»).
  */
 const PLAYED_THROUGH = sql`(EXISTS (SELECT 1 FROM workout_sets ws WHERE ws.workout_id = workouts.id AND ws.skipped = 0)
   AND NOT EXISTS (SELECT 1 FROM program_exercises pe WHERE pe.program_day_id = workouts.program_day_id
-    AND (SELECT COUNT(*) FROM workout_sets ws WHERE ws.workout_id = workouts.id AND ws.program_exercise_id = pe.id) < pe.sets))`;
+    AND (SELECT COUNT(*) FROM workout_sets ws WHERE ws.workout_id = workouts.id AND ws.program_exercise_id = pe.id)
+      < COALESCE((SELECT sl.sets FROM workout_slots sl WHERE sl.workout_id = workouts.id AND sl.program_exercise_id = pe.id), pe.sets)))`;
 /** Закрите за часом без оцінки, яку ще можна поставити: пройдене до кінця, активна програма, новіших тренувань немає. */
 const UNRATED = sql`(workouts.status = 'abandoned' AND ${PLAYED_THROUGH}
   AND EXISTS (SELECT 1 FROM program_days ud JOIN programs up ON up.id = ud.program_id WHERE ud.id = workouts.program_day_id AND up.active = 1)
@@ -414,6 +441,15 @@ const fitsUser = (exercise: string, user: string): string => {
     AND ((fp.place = 'home' AND COALESCE(fe.place, 'gym') <> 'both') OR ${LIMITS.map((l) => `(${has("fp.limits", l)} AND ${has("fe.stress", l)})`).join(" OR ")}))`;
 };
 /** Умова-страж для кроків 2–3 batch: пропозиція щойно прийнята й ще не застосована. */
+/**
+ * Знімок слота `?` для минулих тренувань, які його не мають: іде в тому самому batch перед `UPDATE … SET sets`, інакше
+ * зміна програми перерахувала б минулі сесії («повна» = підходів рівно стільки, скільки в слоті).
+ */
+const FREEZE_SLOT = (extra: string): string =>
+  `INSERT INTO workout_slots (workout_id, program_exercise_id, position, exercise_id, sets, plan_sets)
+   SELECT s.workout_id, pe.id, pe.position, MIN(s.exercise_id), pe.sets, pe.sets
+   FROM workout_sets s JOIN program_exercises pe ON pe.id = s.program_exercise_id
+   WHERE pe.id = ? AND ${extra} GROUP BY s.workout_id ON CONFLICT DO NOTHING`;
 const ACCEPTED_UNAPPLIED = "EXISTS (SELECT 1 FROM ai_proposals p WHERE p.id = ? AND p.user_id = ? AND p.status = 'accepted' AND p.applied_at IS NULL)";
 
 export function createRepo(db: Db) {
@@ -550,6 +586,39 @@ export function createRepo(db: Db) {
         slot && exercise
           ? [{ id: slot.id, position: slot.position, sets: slot.sets, repMin: slot.repMin, repMax: slot.repMax, exercise: toExercise(exercise) }]
           : [],
+      );
+      return { ...day, slots };
+    },
+
+    /**
+     * День тренування: слоти його програми (і вже неактивної) з порядком, вправою й підходами зі знімка; для слота без
+     * рядка знімка (старе тренування, відкрите під час деплою) — за програмою. Чуже чи неіснуюче — null.
+     */
+    async getWorkoutDay(userId: number, workout: Pick<Workout, "id">): Promise<WorkoutDay | null> {
+      const base = alias(exercises, "base");
+      const position = sql<number>`COALESCE(${workoutSlots.position}, ${programExercises.position})`;
+      const rows = await db
+        .select({
+          day: { id: programDays.id, programId: programDays.programId, code: programDays.code, position: programDays.position, title: programDays.title },
+          slot: programExercises,
+          position,
+          sets: sql<number>`COALESCE(${workoutSlots.sets}, ${programExercises.sets})`,
+          exercise: exercises,
+          base,
+        })
+        .from(workouts)
+        .innerJoin(programDays, eq(programDays.id, workouts.programDayId))
+        .leftJoin(programExercises, eq(programExercises.programDayId, programDays.id))
+        .leftJoin(workoutSlots, and(eq(workoutSlots.workoutId, workouts.id), eq(workoutSlots.programExerciseId, programExercises.id)))
+        .leftJoin(exercises, sql`${exercises.id} = COALESCE(${workoutSlots.exerciseId}, ${programExercises.exerciseId})`)
+        .leftJoin(base, eq(base.id, programExercises.exerciseId))
+        .where(and(eq(workouts.id, workout.id), eq(workouts.userId, userId)))
+        .orderBy(asc(position))
+        .all();
+      const day = rows[0]?.day;
+      if (!day) return null;
+      const slots = rows.flatMap(({ slot, position, sets, exercise, base }) =>
+        slot && exercise && base ? [{ id: slot.id, position, sets, repMin: slot.repMin, repMax: slot.repMax, exercise: toExercise(exercise), base: toExercise(base) }] : [],
       );
       return { ...day, slots };
     },
@@ -702,12 +771,13 @@ export function createRepo(db: Db) {
         FROM workout_sets s
         JOIN program_exercises pe ON pe.id = s.program_exercise_id
         JOIN exercises e ON e.id = s.exercise_id
+        LEFT JOIN workout_slots sl ON sl.workout_id = s.workout_id AND sl.program_exercise_id = pe.id
         WHERE s.workout_id IN (
           SELECT w.id FROM workouts w
           WHERE w.user_id = ${userId} AND w.status IN ('done', 'abandoned')
           ORDER BY w.started_at DESC, w.id DESC
           LIMIT ${n})
-        ORDER BY s.workout_id, pe.position, s.set_no`);
+        ORDER BY s.workout_id, COALESCE(sl.position, pe.position), pe.id, s.set_no`);
       return heads.map((h) => {
         const exs: WorkoutSummaryRow["exercises"] = [];
         let lastSlot = -1;
@@ -760,22 +830,44 @@ export function createRepo(db: Db) {
      * Починає тренування за днем програми користувача. Уже є active — повертає його (created: false),
      * навіть якщо день інший: одне active на користувача тримає індекс workouts_one_active.
      * День не з програми користувача й active немає — null.
+     * Разом зі стартом пишеться знімок слотів дня (docs/spec/phase-7-snapshot.md); збій знімка тренування не зупиняє.
      */
     async startWorkout(userId: number, programDayId: number, now: number): Promise<{ workout: Workout; created: boolean } | null> {
-      const res = await db.run(sql`
-        INSERT INTO workouts (user_id, program_day_id, status, started_at)
-        SELECT ${userId}, d.id, 'active', ${now}
-        FROM program_days d JOIN programs p ON p.id = d.program_id
-        WHERE d.id = ${programDayId} AND p.user_id = ${userId}
-        ON CONFLICT DO NOTHING`);
+      const d1 = db.$client;
+      const insert = d1
+        .prepare(
+          `INSERT INTO workouts (user_id, program_day_id, status, started_at)
+           SELECT ?1, d.id, 'active', ?3
+           FROM program_days d JOIN programs p ON p.id = d.program_id
+           WHERE d.id = ?2 AND p.user_id = ?1
+           ON CONFLICT DO NOTHING`,
+        )
+        .bind(userId, programDayId, now);
+      const snapshot = d1
+        .prepare(
+          `INSERT INTO workout_slots (workout_id, program_exercise_id, position, exercise_id, sets, plan_sets)
+           SELECT w.id, pe.id, pe.position, pe.exercise_id, pe.sets, pe.sets
+           FROM workouts w JOIN program_exercises pe ON pe.program_day_id = w.program_day_id
+           WHERE w.user_id = ?1 AND w.status = 'active' AND w.started_at = ?2
+           ON CONFLICT DO NOTHING`,
+        )
+        .bind(userId, now);
+      let started: D1Result;
+      try {
+        started = (await d1.batch([insert, snapshot]))[0]!;
+      } catch (e) {
+        // Без знімка день читається з програми — людина тренується, як до 7.3a.
+        console.warn("novelty_failed", { error: e instanceof Error ? e.name : typeof e });
+        started = await insert.run();
+      }
       const workout = await this.getActiveWorkout(userId);
-      return workout ? { workout, created: res.meta.changes === 1 } : null;
+      return workout ? { workout, created: started.meta.changes === 1 } : null;
     },
 
     /**
      * Записує підхід; повтор того самого (workout, вправа, set_no) перезаписує рядок, а не дублює (N3).
      * Пише лише в active-тренування користувача, лише в слот його дня, лише вправу слота або її заміну
-     * (exercise_substitutes) і лише set_no ≤ sets слота; інакше false без змін і без винятку —
+     * (exercise_substitutes) чи вправу знімка й лише set_no ≤ підходів слота сьогодні (знімок, інакше програма); інакше false без змін і без винятку —
      * exerciseId і setNo приходять з кнопки (рев'ю 1.1, В2). Повтор з іншим слотом — теж false:
      * записаний підхід не переїжджає між слотами, тож у сесії один plannedSets.
      * Решту відмов застарілій кнопці (не наступний підхід, закріплена заміна) робить потік (1.3).
@@ -785,9 +877,11 @@ export function createRepo(db: Db) {
         INSERT INTO workout_sets (workout_id, program_exercise_id, exercise_id, set_no, weight_kg, reps, prescribed_weight_kg, prescribed_reps, skipped)
         SELECT w.id, pe.id, ${s.exerciseId}, ${s.setNo}, ${s.weightKg}, ${s.reps}, ${s.prescribedWeightKg}, ${s.prescribedReps}, ${s.skipped ? 1 : 0}
         FROM workouts w JOIN program_exercises pe ON pe.program_day_id = w.program_day_id
+        LEFT JOIN workout_slots sl ON sl.workout_id = w.id AND sl.program_exercise_id = pe.id
         WHERE w.id = ${s.workoutId} AND w.user_id = ${userId} AND w.status = 'active' AND pe.id = ${s.programExerciseId}
-          AND ${s.setNo} <= pe.sets
-          AND (${s.exerciseId} = pe.exercise_id OR EXISTS (SELECT 1 FROM exercise_substitutes es WHERE es.exercise_id = pe.exercise_id AND es.substitute_id = ${s.exerciseId}))
+          AND ${s.setNo} <= COALESCE(sl.sets, pe.sets)
+          AND (${s.position ?? null} IS NULL OR COALESCE(sl.position, pe.position) = ${s.position ?? null})
+          AND (${s.exerciseId} IN (pe.exercise_id, sl.exercise_id) OR EXISTS (SELECT 1 FROM exercise_substitutes es WHERE es.exercise_id = pe.exercise_id AND es.substitute_id = ${s.exerciseId}))
         ON CONFLICT (workout_id, exercise_id, set_no) DO UPDATE SET weight_kg = excluded.weight_kg, reps = excluded.reps, prescribed_weight_kg = excluded.prescribed_weight_kg, prescribed_reps = excluded.prescribed_reps, skipped = excluded.skipped
           WHERE workout_sets.program_exercise_id = excluded.program_exercise_id`);
       return res.meta.changes === 1;
@@ -823,22 +917,26 @@ export function createRepo(db: Db) {
      * від старшої до новішої. Сесія — лише тренування з ≥ 1 непропущеним підходом цієї вправи (спека: повністю
      * пропущена не зараховується), тож пропуски не витісняють зараховані сесії з вікна n (рев'ю Фази 1, В1).
      */
-    async getExerciseHistory(userId: number, exerciseId: number, n: number): Promise<HistorySession[]> {
-      return (await this.getPrescriptionHistory(userId, exerciseId, n)).sessions;
+    async getExerciseHistory(userId: number, exerciseId: number, n: number, cut: CutMode = "mark"): Promise<HistorySession[]> {
+      return (await this.getPrescriptionHistory(userId, exerciseId, n, cut)).sessions;
     },
 
     /**
      * `getExerciseHistory` + усе, що треба для правила перерви (return-after-break.md), одним запитом: початки останніх
      * RETURN_LOOKBACK тренувань людини з ≥ 1 непропущеним підходом (будь-якої вправи, за зростанням), початок активного тренування й пояс.
+     * `starts` містить і тренування зі скороченим слотом: людина тренувалась.
      */
-    async getPrescriptionHistory(userId: number, exerciseId: number, n: number): Promise<PrescriptionHistory> {
+    async getPrescriptionHistory(userId: number, exerciseId: number, n: number, cut: CutMode = "mark"): Promise<PrescriptionHistory> {
       if (n <= 0) return { sessions: [], starts: [], activeStartedAt: null, tz: null };
+      // Дві сусідні сесії разом не випадають (`skipCut`), тож стількох останніх вистачить на вікно n.
+      const read = cut === "skip" ? 2 * n + 2 : n;
       const rows = await db.all<{
         workout_id: number;
         status: "done" | "abandoned";
         started_at: number;
         effort: number | null;
         planned_sets: number;
+        plan_sets: number;
         set_no: number;
         weight_kg: number | null;
         reps: number | null;
@@ -847,7 +945,8 @@ export function createRepo(db: Db) {
         active_started_at: number | null;
         tz: string | null;
       }>(sql`
-        SELECT w.id AS workout_id, w.status, w.started_at, w.effort, pe.sets AS planned_sets,
+        SELECT w.id AS workout_id, w.status, w.started_at, w.effort,
+               COALESCE(sl.sets, pe.sets) AS planned_sets, COALESCE(sl.plan_sets, pe.sets) AS plan_sets,
                s.set_no, s.weight_kg, s.reps, s.skipped,
                (SELECT json_group_array(t) FROM (
                  SELECT w3.started_at AS t FROM workouts w3
@@ -859,25 +958,26 @@ export function createRepo(db: Db) {
         FROM workout_sets s
         JOIN workouts w ON w.id = s.workout_id
         JOIN program_exercises pe ON pe.id = s.program_exercise_id
+        LEFT JOIN workout_slots sl ON sl.workout_id = w.id AND sl.program_exercise_id = pe.id
         WHERE s.exercise_id = ${exerciseId} AND w.id IN (
           SELECT w2.id FROM workouts w2
           WHERE w2.user_id = ${userId} AND w2.status IN ('done', 'abandoned')
             AND EXISTS (SELECT 1 FROM workout_sets s2 WHERE s2.workout_id = w2.id AND s2.exercise_id = ${exerciseId} AND s2.skipped = 0)
           ORDER BY w2.started_at DESC, w2.id DESC
-          LIMIT ${n})
+          LIMIT ${read})
         ORDER BY w.started_at, w.id, s.set_no`);
-      const sessions: HistorySession[] = [];
+      const all: { session: HistorySession; planSets: number }[] = [];
       for (const r of rows) {
-        let last = sessions[sessions.length - 1];
+        let last = all[all.length - 1]?.session;
         if (!last || last.workoutId !== r.workout_id) {
-          last = { workoutId: r.workout_id, status: r.status, startedAt: r.started_at, effort: r.effort, plannedSets: r.planned_sets, sets: [] };
-          sessions.push(last);
+          last = { workoutId: r.workout_id, status: r.status, startedAt: r.started_at, effort: r.effort, plannedSets: r.planned_sets, sets: [], ...(r.planned_sets < r.plan_sets ? { cut: true } : {}) };
+          all.push({ session: last, planSets: r.plan_sets });
         }
         last.sets.push({ setNo: r.set_no, weightKg: r.weight_kg, reps: r.reps, skipped: r.skipped === 1 });
       }
       const meta = rows[0];
       return {
-        sessions,
+        sessions: cut === "skip" ? skipCut(all).slice(-n) : all.map((s) => s.session),
         starts: meta ? (JSON.parse(meta.starts) as number[]).sort((a, b) => a - b) : [],
         activeStartedAt: meta?.active_started_at ?? null,
         tz: meta?.tz ?? null,
@@ -1768,6 +1868,7 @@ export function createRepo(db: Db) {
             d1
               .prepare(`${accept} AND ${slotOwned("?4", "?3", " AND pe.sets = ?5 AND pe.rep_min = ?6 AND pe.rep_max = ?7")} AND ${NO_ACTIVE_WORKOUT("?3")}`)
               .bind(now, id, userId, peId, fs, fmin, fmax),
+            d1.prepare(FREEZE_SLOT(ACCEPTED_UNAPPLIED)).bind(peId, id, userId),
             d1.prepare(`UPDATE program_exercises SET sets = ?, rep_min = ?, rep_max = ? WHERE id = ? AND ${ACCEPTED_UNAPPLIED}`).bind(sets, repMin, repMax, peId, id, userId),
             mark,
           ];

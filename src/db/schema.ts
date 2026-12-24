@@ -202,6 +202,31 @@ export const workoutSets = sqliteTable(
   ],
 );
 
+/** Знімок тренування (docs/spec/phase-7-snapshot.md): порядок, вправа й підходи слота сьогодні. Немає рядка — за програмою. */
+export const workoutSlots = sqliteTable(
+  "workout_slots",
+  {
+    workoutId: integer("workout_id").notNull().references(() => workouts.id),
+    programExerciseId: integer("program_exercise_id").notNull().references(() => programExercises.id),
+    position: integer("position").notNull(),
+    exerciseId: integer("exercise_id").notNull().references(() => exercises.id),
+    sets: integer("sets").notNull(),
+    planSets: integer("plan_sets").notNull(),
+    fresh: integer("fresh").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workoutId, t.programExerciseId] }),
+    unique("workout_slots_workout_position").on(t.workoutId, t.position),
+    unique("workout_slots_workout_exercise").on(t.workoutId, t.exerciseId),
+    index("workout_slots_slot").on(t.programExerciseId),
+    check("workout_slots_position", sql`${t.position} >= 1`),
+    check("workout_slots_sets", sql`${t.sets} BETWEEN 0 AND 10`),
+    check("workout_slots_plan_sets", sql`${t.planSets} BETWEEN 1 AND 10`),
+    check("workout_slots_fresh", sql`${t.fresh} IN (0, 1)`),
+    check("workout_slots_not_longer", sql`${t.sets} <= ${t.planSets}`),
+  ],
+);
+
 // --- Фаза 1b: профіль, анкета, стартові ваги (docs/spec/phase-1b.md, §2). Час — UTC мс. ---
 
 const GOALS_SQL = "'lose_fat', 'muscle', 'recomp', 'strength', 'health', 'other'";
