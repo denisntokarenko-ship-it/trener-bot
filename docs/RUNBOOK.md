@@ -106,6 +106,10 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 
 Порядок той самий: бекап → bookmark → `npm run db:migrate:prod` → `npm run deploy:prod`. Новий код без стовпця `users.novelty` падає на кожному призначенні ваги; старий код на новій схемі працює. Після міграції: `SELECT count(*) FROM users WHERE novelty IS NOT NULL OR novelty_offered_at IS NOT NULL` = 0, решта лічильників ті самі. `NOVELTY_ENABLED = false`: люди нічого не бачать до 7.4.
 
+## Реліз 7.3c — картки новизни (міграція `0019_novelty_offers`)
+
+Порядок той самий: бекап → bookmark → міграція → деплой. Міграція створює порожню таблицю; після неї `novelty_offers` = 0, решта лічильників ті самі. Поки `NOVELTY_ENABLED = false`, новий код таблиці не читає й працює і без неї, але порядок не міняй.
+
 ## Відкат через Time Travel
 
 - Time Travel тримає історію **30 днів на Paid** (7 на Free). Акаунт `d156e789…` — Paid за словами людини (2026-11-22); API підписок токеном wrangler не читається (Authentication error), тариф у Billing не звірено агентом. Bookmark — точка в часі; restore повертає БД цілком у цей стан.

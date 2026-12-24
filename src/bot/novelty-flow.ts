@@ -154,7 +154,8 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
       input.program = state.program.map((d) => (d.id === day.id ? input.day : d));
       notes.push(setsChangeLine(state.catalog.get(day.slots.find((s) => s.id === change.slotId)!.exerciseId)?.nameUk ?? "", change.from, change.to));
     }
-    const quiet = late || state.recent.at(-1)?.shortened !== false;
+    // Скорочене тренування карток не дає; за пізньої оцінки `sendCard` не викликає потік.
+    const quiet = state.recent.at(-1)?.shortened !== false;
     return { ...NOTHING, notes, sendCard: async (ctx) => (quiet ? undefined : sendOffer(ctx, userId, state, input)) };
   }
 
