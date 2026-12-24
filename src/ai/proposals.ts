@@ -65,8 +65,8 @@ export async function buildProposal(repo: Repo, userId: number, today: string, i
     const to = int(inp, "to_exercise_id", 1, 2_000_000_000);
     if (typeof to === "string") return fail(to);
     if (to === slot.exerciseId) return fail("це вже вправа слота");
-    const to_ = (await repo.getSubstitutes(slot.exerciseId)).find((e) => e.id === to);
-    if (!to_) return fail("ця вправа не входить до замін поточної (див. substitutes у get_program)");
+    const to_ = (await repo.getSubstitutes(userId, slot.exerciseId)).find((e) => e.id === to);
+    if (!to_) return fail("ця вправа не входить до замін поточної або не підходить обмеженням чи місцю тренувань людини (див. substitutes у get_program)");
     if (await repo.dayHasExercise(slot.programDayId, to)) return fail("така вправа вже є в цьому дні");
     const payload = { program_exercise_id: peId, to_exercise_id: to, from_exercise_id: slot.exerciseId, program_day_id: slot.programDayId, from_name: slot.exerciseName, to_name: to_.nameUk, day };
     return done(k, `pe:${peId}`, payload, reason);
