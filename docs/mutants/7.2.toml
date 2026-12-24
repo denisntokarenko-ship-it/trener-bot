@@ -1,0 +1,380 @@
+test = "npx vitest run test/novelty.test.ts --reporter=dot"
+timeout = 300
+
+[[mutant]]
+id = "M4"
+file = "src/domain/plan.ts"
+old = '''  if (item.stress.some((s) => limits.includes(s))) return false;'''
+new = ''''''
+why = "обмеження людини не зважаються"
+match = "P7.4.2"
+
+[[mutant]]
+id = "M5"
+file = "src/domain/plan.ts"
+old = '''  if ((profile.place ?? DEFAULTS.place) === "home" && item.place !== "both") return false;'''
+new = ''''''
+why = "удома пропонують зальні вправи"
+match = "P7.4.2"
+
+[[mutant]]
+id = "M6"
+file = "src/domain/novelty.ts"
+old = '''slot.repMax >= 8 || (e.kind === "compound" && e.equipment !== "bodyweight");'''
+new = '''true;'''
+why = "ізоляція на 4-6 повторів"
+match = "P7.4.2"
+
+[[mutant]]
+id = "M7"
+file = "src/domain/novelty.ts"
+old = '''      (seen.get(a.id) ?? -1) - (seen.get(b.id) ?? -1) ||'''
+new = '''      (seen.get(b.id) ?? -1) - (seen.get(a.id) ?? -1) ||'''
+why = "найновіші першими"
+match = "P7.4.1"
+
+[[mutant]]
+id = "M8"
+file = "src/domain/novelty.ts"
+old = '''    for (const s of w.slots) {
+      if (s.rows.length === 0) continue;
+      for (const r of s.rows) mark(r.exerciseId, w.startedAt);'''
+new = '''    for (const s of w.slots) {
+      if (s.rows.every((r) => r.skipped)) continue;
+      for (const r of s.rows) mark(r.exerciseId, w.startedAt);'''
+why = "пропущена свіжа не «була»"
+match = "P7.4.8"
+
+[[mutant]]
+id = "M9"
+file = "src/domain/novelty.ts"
+old = '''  const taken = new Set(lastSeen(previous ? [previous] : []).keys());'''
+new = '''  const taken = new Set<number>(previous ? [] : []);'''
+why = "вправа попереднього тренування береться знову"
+match = "P7.4.8"
+
+[[mutant]]
+id = "M10"
+file = "src/domain/novelty.ts"
+old = '''candidates(slot, [usual.pool], input, taken).filter'''
+new = '''candidates(slot, [usual.pool, "arms"], input, taken).filter'''
+why = "руки в оновленні блоку витісняють прес"
+match = "P7.5.2"
+
+[[mutant]]
+id = "M11"
+file = "src/domain/novelty.ts"
+old = '''rankPool(list, usual.kind, seen)[0];'''
+new = '''rankPool(list, undefined, seen)[0];'''
+why = "у блоці базова не має переваги"
+match = "P7.5.2"
+
+[[mutant]]
+id = "M12"
+file = "src/domain/novelty.ts"
+old = '''.length >= BLOCK_WEEKS * (daysPerWeek ?? DEFAULTS.daysPerWeek);'''
+new = '''.length > BLOCK_WEEKS * (daysPerWeek ?? DEFAULTS.daysPerWeek);'''
+why = "блок на одне тренування довший"
+match = "P7.5.1"
+
+[[mutant]]
+id = "M13"
+file = "src/domain/novelty.ts"
+old = '''  if (cur.weightKg !== prev.weightKg) return cur.weightKg > prev.weightKg;'''
+new = ''''''
+why = "grew не бачить ваги"
+match = "P7.6.1"
+
+[[mutant]]
+id = "M14"
+file = "src/domain/novelty.ts"
+old = '''window(input.sessions, ex, slot, { n: 2 })'''
+new = '''window(input.sessions, ex, slot, { n: 1 })'''
+why = "стеля після однієї сесії"
+match = "P7.6.2"
+
+[[mutant]]
+id = "M15"
+file = "src/domain/novelty.ts"
+old = '''const EASY_MAX = 3;'''
+new = '''const EASY_MAX = 4;'''
+why = "+1 після оцінки 4"
+match = "P7.7.1"
+
+[[mutant]]
+id = "M16"
+file = "src/domain/novelty.ts"
+old = '''        fitsTime(input, slot)'''
+new = '''        true'''
+why = "+1 без межі часу"
+match = "P7.7.8"
+
+[[mutant]]
+id = "M17"
+file = "src/domain/novelty.ts"
+old = '''hard >= 2 && hard % 2 === 0'''
+new = '''hard >= 2'''
+why = "кожна наступна «важко» знімає підхід"
+match = "P7.7.3"
+
+[[mutant]]
+id = "M18"
+file = "src/domain/novelty.ts"
+old = '''s.plannedSets === slot.sets && a.performed'''
+new = '''a.performed'''
+why = "+1 за сесіями з іншою кількістю підходів"
+match = "P7.7.2"
+
+[[mutant]]
+id = "M44"
+file = "src/domain/novelty.ts"
+old = '''  if (pause && pause.returnAt > tail[0]!.s.startedAt) return null;
+  const easy = tail.some(
+    ({ s, i }) => prescribeWithReturn(sessions.slice(0, i), exercise, slot, null, { ...all, at: s.startedAt }).reason === "return",
+  );
+'''
+new = '''  const easy = !pause && pause !== null;
+'''
+why = "вікно не зважає на перерву й легкі дні"
+match = "P7.6.5"
+
+[[mutant]]
+id = "M44b"
+file = "src/domain/novelty.ts"
+old = '''  return easy ? null : tail.map'''
+new = '''  return easy && !easy ? null : tail.map'''
+why = "легкі дні після повернення рахуються як ріст"
+match = "P7.6.5"
+
+[[mutant]]
+id = "M45"
+file = "src/domain/novelty.ts"
+old = '''  return drops >= 2 ? "circle" : null;'''
+new = '''  return drops >= 99 ? "circle" : null;'''
+why = "немає правила «коло»"
+match = "P7.6.1"
+
+[[mutant]]
+id = "M50"
+file = "src/domain/novelty.ts"
+old = '''const CHALLENGE_EFFORT_MAX = 4;'''
+new = '''const CHALLENGE_EFFORT_MAX = 5;'''
+why = "виклик після «важко»"
+match = "P7.8.1"
+
+[[mutant]]
+id = "M51"
+file = "src/domain/novelty.ts"
+old = '''        taken.add(best.id);
+        inDay++;'''
+new = '''        inDay++;'''
+why = "одна вправа двічі у варіанті блоку"
+match = "P7.5.2"
+
+[[mutant]]
+id = "M52"
+file = "src/domain/novelty.ts"
+old = '''!lastWasFresh.has(s.id) && '''
+new = ''''''
+why = "слот свіжий двічі поспіль"
+match = "P7.4.13"
+
+[[mutant]]
+id = "M53"
+file = "src/domain/novelty.ts"
+old = '''      Number(a.kind !== kind) - Number(b.kind !== kind) ||'''
+new = '''      Number(kind === null) ||'''
+why = "ізоляція заміняє єдину базову тягу"
+match = "P7.4.14"
+
+[[mutant]]
+id = "M54"
+file = "src/domain/novelty.ts"
+old = '''  const n = Math.min(prev.reps.length, cur.reps.length);'''
+new = '''  const n = 100;'''
+why = "grew за повною сумою повторів"
+match = "P7.6.8"
+
+[[mutant]]
+id = "M55"
+file = "src/domain/novelty.ts"
+old = '''dayMinutes(initial, catalog)) + DAY_SLACK_MIN;'''
+new = '''dayMinutes(day.slots, catalog)) + DAY_SLACK_MIN;'''
+why = "межа часу від поточної тривалості — день повзе вгору"
+match = "P7.7.8"
+
+[[mutant]]
+id = "M56"
+file = "src/domain/novelty.ts"
+old = '''  if (level === "off" || reference || p.reason !== "increase") return p;'''
+new = '''  if (level || reference || p.reason) return p;'''
+why = "після 28 днів без вправи бот підвищує вагу"
+match = "P7.4.15"
+
+[[mutant]]
+id = "M63"
+file = "src/domain/novelty.ts"
+old = '''analyzeSession(s, slot)!.failure).length === 2;'''
+new = '''analyzeSession(s, slot)!.failure).length >= 1;'''
+why = "«заважка» після однієї невдачі"
+match = "P7.6.7"
+
+[[mutant]]
+id = "M70"
+file = "src/domain/novelty.ts"
+old = '''    return fitsProfile(next, input.profile) && repsAllow(next, slot) ? next : null;'''
+new = '''    if (fitsProfile(next, input.profile) && repsAllow(next, slot)) return next;'''
+why = "драбина перестрибує недозволену ланку"
+match = "P7.6.3"
+
+[[mutant]]
+id = "M71"
+file = "src/domain/novelty.ts"
+old = '''    return fitsProfile(next, input.profile) && repsAllow(next, slot) ? next : null;'''
+new = '''    return fitsProfile(next, { ...input.profile, level: "adv" }) && repsAllow(next, slot) ? next : null;'''
+why = "стеля не перевіряє min_level"
+match = "P7.6.2"
+
+[[mutant]]
+id = "M72"
+file = "src/domain/novelty.ts"
+old = '''!lastWasFresh.has(s.id) && !anchored.has(s.exerciseId)'''
+new = '''!lastWasFresh.has(s.id) && !anchored.has(-s.exerciseId)'''
+why = "свіжа заступає вправу, що є опорою в іншому дні"
+match = "P7.4.17"
+
+[[mutant]]
+id = "M72b"
+file = "src/domain/novelty.ts"
+old = '''        .filter((s) => !anchored.has(s.exerciseId))'''
+new = '''        .filter((s) => !anchored.has(-s.exerciseId))'''
+why = "те саме в оновленні блоку"
+match = "P7.4.17"
+
+[[mutant]]
+id = "M73"
+file = "src/domain/novelty.ts"
+old = '''.filter((e) => keepsReferences(day, input.catalog, slot.id, e.id));'''
+new = ''';'''
+why = "блок витісняє опору в допоміжні"
+match = "P7.5.12"
+
+[[mutant]]
+id = "M73b"
+file = "src/domain/novelty.ts"
+old = '''!next || !keepsReferences(input.day, input.catalog, slot.id, next.id)'''
+new = '''!next'''
+why = "важчий варіант витісняє опору"
+match = "P7.5.12"
+
+[[mutant]]
+id = "M74"
+file = "src/domain/novelty.ts"
+old = '''level === "off" || reference || p.reason'''
+new = '''level === "off" || p.reason'''
+why = "опора після 28 днів не росте"
+match = "P7.4.15"
+
+[[mutant]]
+id = "M75"
+file = "src/domain/novelty.ts"
+old = '''if (before?.success && before.weightKg'''
+new = '''if (before && !before && before.weightKg'''
+why = "вправа раз на місяць не росте ніколи"
+match = "P7.4.15"
+
+[[mutant]]
+id = "M76"
+file = "src/domain/novelty.ts"
+old = '''  if (level === "some" && lastOfDay?.slots.some((s) => s.fresh !== null && s.rows.length > 0)) return [];'''
+new = '''  if (level === "some" && lastOfDay && !lastOfDay) return [];'''
+why = "«Трохи»: новинка на кожному тренуванні"
+match = "P7.4.1"
+
+[[mutant]]
+id = "M77"
+file = "src/domain/novelty.ts"
+old = '''if (own.some((s) => atCeiling(input, next, s))) continue;'''
+new = '''if (own.length > 0) continue;'''
+why = "драбина веде через ланку, що ще не виходить"
+match = "P7.6.9"
+
+[[mutant]]
+id = "M79"
+file = "src/domain/novelty.ts"
+old = '''keep: (s) => s.slotId === slot.id });'''
+new = '''keep: (s) => s.plannedSets === slot.sets });'''
+why = "знятий підхід одразу повертається за старими сесіями"
+match = "P7.7.2"
+
+[[mutant]]
+id = "M79b"
+file = "src/domain/novelty.ts"
+old = '''keep: (s) => s.slotId === slot.id });'''
+new = '''keep: (s) => s.slotId > 0 });'''
+why = "+1 рахує сесії тієї ж вправи в іншому дні"
+match = "P7.7.2"
+
+[[mutant]]
+id = "M80"
+file = "src/domain/novelty.ts"
+old = '''const previous = ordered.filter((w) => w.slots.some((s) => s.rows.length > 0)).at(-1);'''
+new = '''const previous = ordered.at(-1);'''
+why = "кинуте на розминці тренування — «попереднє»"
+match = "P7.4.8"
+
+[[mutant]]
+id = "M81"
+file = "src/domain/novelty.ts"
+old = '''if (failed && back && !inProgram(input.program).has(back.id) && fitsProfile(back, input.profile))'''
+new = '''if (failed && back && !inProgram(input.program).has(back.id))'''
+why = "«заважка» повертає заборонену вправу"
+match = "P7.6.7"
+
+[[mutant]]
+id = "M82"
+file = "src/domain/novelty.ts"
+old = '''candidates(slot, [ex.pool], input, new Set()).filter((e) => e.kind === "compound");'''
+new = '''candidates(slot, [ex.pool], input, new Set());'''
+why = "опору міняють на ізоляцію"
+match = "P7.6.1"
+
+[[mutant]]
+id = "M83"
+file = "src/domain/novelty.ts"
+old = '''const UNILATERAL_SET_SEC = 80;'''
+new = '''const UNILATERAL_SET_SEC = 40;'''
+why = "одностороння вправа рахується за одну сторону"
+match = "P7.7.8"
+
+[[mutant]]
+id = "M84"
+file = "src/domain/novelty.ts"
+old = '''const best = rankPool(list, ex.kind, seen)[0];'''
+new = '''const best = rankPool(list, ex.kind, seen.size ? new Map() : seen)[0];'''
+why = "заміна опори не зважає, що вже пробували"
+match = "P7.6.1"
+
+[[mutant]]
+id = "M85"
+file = "src/domain/novelty.ts"
+old = '''.sort((a, b) => a.sets - b.sets || a.position - b.position)[0];'''
+new = '''.sort((a, b) => a.position - b.position)[0];'''
+why = "+1 дістає опора, де підходів уже більше"
+match = "P7.7.1"
+
+[[mutant]]
+id = "M86"
+file = "src/domain/novelty.ts"
+old = '''    .sort((a, b) => b.untouched - a.untouched);'''
+new = '''    .sort((a, b) => 0 * (b.untouched - a.untouched));'''
+why = "оновлення блоку не доходить до останніх днів"
+match = "P7.5.2"
+
+[[mutant]]
+id = "M78"
+file = "src/domain/novelty.ts"
+old = '''ofDay.has(s.slotId) && s.rows.length > 0)).at(-1);'''
+new = '''ofDay.has(s.slotId))).at(-1);'''
+why = "кинуте на розминці тренування повертає новинку одразу"
+match = "P7.4.1"
