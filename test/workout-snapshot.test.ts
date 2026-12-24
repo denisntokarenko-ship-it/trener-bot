@@ -86,7 +86,7 @@ describe("P7.2 знімок і незмінна історія", () => {
     const { workout } = (await repo.startWorkout(A, dayA.id, T0))!;
     expect(await snapshot(workout.id)).toEqual(dayA.slots.map((s) => ({ position: s.position, exercise_id: s.exercise.id, sets: s.sets, plan_sets: s.sets, fresh: 0 })));
     const day = (await repo.getWorkoutDay(A, workout))!;
-    expect(day).toEqual({ ...dayA, slots: dayA.slots.map((s) => ({ ...s, base: s.exercise })) });
+    expect(day).toEqual({ ...dayA, slots: dayA.slots.map((s) => ({ ...s, base: s.exercise, fresh: false })) });
     expect(await repo.getWorkoutDay(222, workout)).toBe(null);
   });
 

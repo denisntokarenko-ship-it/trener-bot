@@ -1319,6 +1319,60 @@ describe("нагадування — новий екран вправи замі
     expect(doCalls).toEqual([]);
   });
 
+  it("слоти, прибрані на сьогодні, не входять у номер вправи й у нагадуванні", async () => {
+    const day = (await repo.getProgramDay(OWNER, "A"))!;
+    await repo.startWorkout(OWNER, day.id, nowMs);
+    await env.DB.prepare("UPDATE workout_slots SET sets = 0 WHERE position = 1").run();
+    await say("/trening");
+    for (let i = 0; i < 3; i++) await press("✅");
+    await alarm();
+    expect(sent[0]!.text.split("\n")[0]).toMatch(/2\D+4/);
+    expect(sent[0]!.text).toContain("вправа 2/4");
+  });
+
+  it("P7.3.7 правило «28 днів» у нагадуванні таймера — лише з увімкненою новизною", async () => {
+    await repo.setNovelty(OWNER, "some");
+    await env.DB.prepare("UPDATE program_exercises SET rep_min = 6, rep_max = 10 WHERE id = 3").run();
+    const day = (await repo.getProgramDay(OWNER, "A"))!;
+    for (let d = 30; d > 0; d -= 3) {
+      const [slot, e] = d === 30 ? [3, 3] : [1, 1];
+      const { workout } = (await repo.startWorkout(OWNER, day.id, nowMs - d * 86_400_000))!;
+      for (let n = 1; n <= 3; n++) await repo.upsertSet(OWNER, { workoutId: workout.id, programExerciseId: slot, exerciseId: e, setNo: n, weightKg: 60, reps: 10, prescribedWeightKg: 60, prescribedReps: 10, skipped: false });
+      await repo.finishWorkout(OWNER, workout.id, 3, nowMs - d * 86_400_000 + 60_000);
+    }
+    const reminder = async (enabled: boolean) => {
+      await env.DB.batch(["DELETE FROM workout_sets WHERE workout_id > 10", "DELETE FROM workout_slots WHERE workout_id > 10", "DELETE FROM workouts WHERE id > 10"].map((q) => env.DB.prepare(q)));
+      await repo.startWorkout(OWNER, day.id, nowMs);
+      await env.DB.prepare("UPDATE workout_slots SET sets = 0 WHERE workout_id > 10 AND position = 2").run();
+      await say("/trening");
+      for (let i = 0; i < 3; i++) await press("✅");
+      await runInDurableObject(stub(OWNER), (i) => void ((i as unknown as { noveltyEnabled: boolean }).noveltyEnabled = enabled));
+      await alarm();
+      return sent.at(-1)!.text;
+    };
+    const byDefault = await runInDurableObject(stub(OWNER), (i) => (i as unknown as { noveltyEnabled: boolean }).noveltyEnabled);
+    expect(byDefault).toBe(false);
+    expect(await reminder(byDefault)).toContain("ціль <b>65 кг × 6</b>");
+    expect(await reminder(true)).toContain("ціль <b>60 кг × 10</b>");
+  });
+
+  it("P7.4.6 відпочинок перед свіжим слотом: у нагадуванні назва свіжої вправи, «🆕» і її кнопки; ✅ з нього записується", async () => {
+    const day = (await repo.getProgramDay(OWNER, "A"))!;
+    await repo.startWorkout(OWNER, day.id, nowMs, [{ slotId: 3, exerciseId: 44 }]);
+    await say("/trening");
+    await press("⏭");
+    for (let i = 0; i < 3; i++) await press("✅");
+    await alarm();
+    const name = (await repo.getExercise(44))!.nameUk;
+    expect(sent[0]!.text.split("\n")[0]).toContain(name);
+    expect(sent[0]!.text).toContain("вправа 3/5");
+    expect(sent[0]!.text).toContain("🆕 Сьогодні нове - замість «Тяга верхнього блока».");
+    const ok = buttonsOf(sent[0]!).find((b) => b.text.startsWith("✅"))!.callback_data;
+    expect(ok.split(":")[3]).toBe("44");
+    await tap(ok, OWNER, 50);
+    expect(await env.DB.prepare("SELECT program_exercise_id AS p FROM workout_sets WHERE exercise_id = 44").first("p")).toBe(3);
+  });
+
   it("RS11: тренування вже не active, а t лишився → тиша: ні send, ні delete", async () => {
     await rest();
     await env.DB.prepare("UPDATE workouts SET status = 'abandoned', finished_at = ?").bind(Date.now()).run();

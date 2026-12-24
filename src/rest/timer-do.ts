@@ -6,7 +6,7 @@ import { hasAccess } from "../access";
 import type { InlineKeyboard } from "grammy";
 import { restRemind1Next, restRemind1Set, restRemind2Next, restRemind2Set, withRestReminder } from "../bot/texts";
 import { createWorkoutFlow } from "../bot/workout-flow";
-import { TELEGRAM_SEND_TIMEOUT_MS } from "../config";
+import { NOVELTY_ENABLED, TELEGRAM_SEND_TIMEOUT_MS } from "../config";
 import { createDb } from "../db/client";
 import { createRepo } from "../db/repo";
 import { isPremature, restAlarmDecision, restPosition, sameScreen, settleLive, slotOrder, type RestFacts, type RestScreen, type RestState, type ScreenView } from "../domain/rest";
@@ -40,6 +40,8 @@ interface Reminder {
 export class RestTimer extends DurableObject<Env> {
   /** Годинник alarm (Фаза 6, розділ 5): прод — Date.now; тести ставлять `i.clock = () => T` у runInDurableObject. */
   clock: () => number = Date.now;
+  /** Новизна (Фаза 7); тести вмикають так само, як годинник. */
+  noveltyEnabled: boolean = NOVELTY_ENABLED;
 
   /** Нова постановка: `g + 1` → `t` етапу 1 → alarm на `dueAt` (поверх наявного — замінює). */
   async arm(a: ArmInput): Promise<void> {
@@ -180,7 +182,7 @@ export class RestTimer extends DurableObject<Env> {
     let message: Reminder | null = null;
     if (workout && day && pos) {
       // Той самий екран, що й у /trening; назва в рядку «⏰» — вправа, яка на ньому (заміна, обрана на екрані, теж).
-      const screen = await createWorkoutFlow(repo, () => now).exerciseScreen(s0.userId, workout, day, sets, view);
+      const screen = await createWorkoutFlow(repo, () => now, undefined, this.noveltyEnabled).exerciseScreen(s0.userId, workout, day, sets, view);
       if (screen) {
         const order = slotOrder(day.slots, pos.slot.id);
         const line = pos.done > 0 ? remindSet(screen.exerciseName, pos.done + 1, pos.slot.sets) : remindNext(screen.exerciseName, order.index + 1, order.count);

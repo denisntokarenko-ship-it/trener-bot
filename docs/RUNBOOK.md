@@ -98,7 +98,13 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 
 ## Реліз 7.3a — знімок тренування (міграція `0017_workout_slots`)
 
-Одразу при мержі: перевір, що активних тренувань немає (`SELECT count(*) FROM workouts WHERE status = 'active'` = 0; є - знімка в них не буде, і це теж працює) → `npm run backup:prod` → bookmark → `npm run db:migrate:prod` → `npm run deploy:prod`. **Порядок обов'язковий:** новий код без таблиці падає на `/trening`, `/progres` і нагадуваннях; старий код на новій схемі працює. Міграція створює лише порожню таблицю: після неї `workout_slots` = 0, решта лічильників ті самі. Після першого тренування - рядків стільки, скільки слотів у дні. Відкат коду - `wrangler rollback` без змін у базі: тренування без знімка читаються за програмою.
+Одразу при мержі: перевір, що активних тренувань немає (`SELECT count(*) FROM workouts WHERE status = 'active'` = 0; є - знімка в них не буде, і це теж працює) → `npm run backup:prod` → bookmark → `npm run db:migrate:prod` → `npm run deploy:prod`. **Порядок обов'язковий:** новий код без таблиці падає на `/trening`, `/prohrama`, «Останні тренування», кнопках вправи й нагадуваннях (для smoke бери `/prohrama`: читає нову таблицю й нічого не створює); старий код на новій схемі працює. Міграція створює лише порожню таблицю: після неї `workout_slots` = 0, решта лічильників ті самі. Після першого тренування - рядків стільки, скільки слотів у дні. Відкат коду - `wrangler rollback <id версії>` без змін у базі: тренування без знімка читаються за програмою.
+
+**Факт 2026-12-24:** бекап `prod-20261224-125901`, bookmark `00000d53-00000000-0000514b-01b416eb02b484b3db792a4efe4320a7`; до й після: `workouts` 24, `workout_sets` 240, `program_exercises` 113 (та сама контрольна сума), `workout_slots` 0. Прод `e1ad4a95` (`1540d4d`), ціль відкату `a0143951`.
+
+## Реліз 7.3b — рівень новизни (міграція `0018_users_novelty`)
+
+Порядок той самий: бекап → bookmark → `npm run db:migrate:prod` → `npm run deploy:prod`. Новий код без стовпця `users.novelty` падає на кожному призначенні ваги; старий код на новій схемі працює. Після міграції: `SELECT count(*) FROM users WHERE novelty IS NOT NULL OR novelty_offered_at IS NOT NULL` = 0, решта лічильників ті самі. `NOVELTY_ENABLED = false`: люди нічого не бачать до 7.4.
 
 ## Відкат через Time Travel
 
