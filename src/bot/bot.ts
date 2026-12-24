@@ -12,7 +12,7 @@ import { createMealFlow, isMealCb } from "./meal-flow";
 import { createOnboardingFlow } from "./onboarding";
 import { createSettingsFlow, isSettingsCb } from "./settings-flow";
 import { createTrendFlow, isTrendCb } from "./trend-flow";
-import { GUEST_WELCOME, NOT_UNDERSTOOD, SOMETHING_WRONG } from "./texts";
+import { GUEST_WELCOME, NOT_UNDERSTOOD, VOICE_NOT_UNDERSTOOD, SOMETHING_WRONG } from "./texts";
 import { createWeightFlow } from "./weight-flow";
 import { createWhyFlow, isWhyCb } from "./why-flow";
 import { createWorkoutFlow } from "./workout-flow";
@@ -143,6 +143,7 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
   bot.on("message:document", async (ctx) => {
     if (!(await meal.document(ctx))) await ctx.reply(NOT_UNDERSTOOD);
   });
+  bot.on(["message:voice", "message:video_note"], (ctx) => ctx.reply(VOICE_NOT_UNDERSTOOD));
   bot.on("message", (ctx) => ctx.reply(NOT_UNDERSTOOD));
 
   return bot;

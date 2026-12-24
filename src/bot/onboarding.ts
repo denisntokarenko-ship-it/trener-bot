@@ -15,7 +15,7 @@ import {
   liftScreen, limitsScreen, newPlanKeyboard, noteScreen, numberScreen, parseOb, planAcceptedText, planScreen, profileScreen,
   resumeScreen, welcomeScreen, type Screen,
 } from "./onboarding-view";
-import { SOMETHING_WRONG, dayLabel, greeting, settingsDaysReset } from "./texts";
+import { SOMETHING_WRONG, dayLabel, greeting, remindersSetLine, settingsDaysReset } from "./texts";
 
 const HTML = "HTML" as const;
 const isNotModified = (e: unknown): boolean => e instanceof GrammyError && /not modified/i.test(e.description);
@@ -309,7 +309,7 @@ export function createOnboardingFlow(repo: Repo, now: () => number) {
     const code = program ? nextDayCode(await repo.getLastDoneWorkout(userId), program.days) : null;
     const day = program?.days.some((d) => d.code === code) && code ? await repo.getProgramDay(userId, code) : null;
     const nextName = day ? dayLabel(day) : "—";
-    await editTapped(ctx, userId, st, { text: planAcceptedText(built.plan.name, nextName) + resetLine });
+    await editTapped(ctx, userId, st, { text: planAcceptedText(built.plan.name, nextName) + resetLine + remindersSetLine(settings) });
     return undefined;
   }
 

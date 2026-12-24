@@ -1,0 +1,27 @@
+# Мутанти «Ясні підказки» (№ 8 і Т8 аудиту).
+test = "npx vitest run --reporter=dot test/onboarding.test.ts"
+timeout = 180
+
+[[mutant]]
+id = "H1"
+file = "src/bot/onboarding.ts"
+old = ''' + remindersSetLine(settings) }'''
+new = ''' }'''
+why = "про нагадування не сказано"
+match = "нагадування"
+
+[[mutant]]
+id = "H2"
+file = "src/bot/texts.ts"
+old = '''s.weighTime ? `про вагу'''
+new = '''true ? `про вагу'''
+why = "обіцяє вимкнене нагадування"
+match = "нагадування"
+
+[[mutant]]
+id = "H3"
+file = "src/bot/bot.ts"
+old = '''["message:voice", "message:video_note"]'''
+new = '''["message:video_note"]'''
+why = "голосове — «обери команду»"
+match = "voice"
