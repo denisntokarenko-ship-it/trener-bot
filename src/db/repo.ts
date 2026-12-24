@@ -241,6 +241,7 @@ export interface NoveltyState extends NoveltyContext {
 /** Виклик дня: `record` — рекорд на момент показу (з нього кнопки), `best` — найкраще в інших виконаних викликах цього виду зараз. */
 export interface ChallengeRow {
   code: string;
+  status: "offered" | "done" | "skipped";
   record: number | null;
   best: number | null;
 }
@@ -1176,7 +1177,7 @@ export function createRepo(db: Db) {
     async getChallenge(userId: number, id: number): Promise<ChallengeRow | null> {
       return db.$client
         .prepare(
-          `SELECT c.code, c.record, (SELECT MAX(o.value) FROM challenges o WHERE o.user_id = c.user_id AND o.code = c.code AND o.id <> c.id) AS best
+          `SELECT c.code, c.status, c.record, (SELECT MAX(o.value) FROM challenges o WHERE o.user_id = c.user_id AND o.code = c.code AND o.id <> c.id) AS best
            FROM challenges c WHERE c.id = ? AND c.user_id = ?`,
         )
         .bind(id, userId)

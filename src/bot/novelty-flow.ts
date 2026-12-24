@@ -151,7 +151,11 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     if (!row || !c) return NOVELTY_STALE;
     const value = raw === "s" ? null : Number(raw);
     if (value !== null && !challengeOptions(c, row.record).includes(value)) return NOVELTY_STALE;
-    if (!(await repo.decideChallenge(userId, id, value, now()))) return OFFER_MSG.already;
+    if (!(await repo.decideChallenge(userId, id, value, now()))) {
+      // Вирішений раніше або погашений «Без змін»: кнопки вже ні до чого. «Вже вибрано» — лише коли є записаний результат.
+      await quietEdit(() => ctx.editMessageReplyMarkup());
+      return (await repo.getChallenge(userId, id))?.status === "done" ? OFFER_MSG.already : NOVELTY_STALE;
+    }
     await quietEdit(() => ctx.editMessageText(value === null ? CHALLENGE_SKIPPED : challengeDoneText(c, value, row.best)));
     return undefined;
   }
