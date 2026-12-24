@@ -11,6 +11,7 @@ import { BTN, ANSWER, NOT_UNDERSTOOD, NO_PROGRAM, RATING_TEXT, screenText as ren
 export { ANSWER, NOT_UNDERSTOOD, NO_PROGRAM, RATING_TEXT, summaryText };
 export { TELEGRAM_TEXT_MAX, clip, dayHint, dayLabel, dayName, fmtInt, fmtKg } from "./texts";
 export type { SummaryTextModel as SummaryModel } from "./texts";
+import type { ScreenTextModel } from "./texts";
 
 export interface ScreenSet {
   setNo: number;
@@ -34,6 +35,8 @@ export interface ScreenModel {
   calibration: boolean;
   /** Повна вага й повтори, коли призначення легше через перерву. */
   easedFrom: { weightKg: number; targetReps: number } | null;
+  last: ScreenTextModel["last"];
+  reason: ScreenTextModel["reason"];
   done: ScreenSet[];
   canSwap: boolean;
   showCues: boolean;

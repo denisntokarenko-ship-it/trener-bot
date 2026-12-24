@@ -68,7 +68,7 @@ function screen(e: Exercise, weightKg = 20, reps = 10): string {
     weightKg,
     reps,
     calibration: false,
-    easedFrom: null,
+    easedFrom: null, last: [], reason: null,
     done: [],
     canSwap: false,
     showCues: false,
