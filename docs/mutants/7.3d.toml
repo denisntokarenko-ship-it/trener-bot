@@ -256,8 +256,8 @@ match = "екран не бреше"
 id = "F2"
 file = "src/bot/workout-flow.ts"
 test = "npx vitest run test/workout-control.test.ts --reporter=dot -t бреше"
-old = '''pres.short && pres.reason !== "return" ?'''
-new = '''pres.short && false ?'''
+old = '''!pres.short || pres.reason === "return" ? pres.reason'''
+new = '''true ? pres.reason'''
 why = "«вийшли всі повтори» після короткого дня"
 match = "екран не бреше"
 

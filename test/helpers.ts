@@ -112,6 +112,7 @@ export const TABLES = [
   "cron_state",
   "body_weights",
   "novelty_offers",
+  "challenges",
   "workout_slots",
   "workout_sets",
   "start_weights",

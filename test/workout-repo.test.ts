@@ -97,8 +97,11 @@ describe("upsertSet (P1.1.6)", () => {
     expect(await repo.upsertSet(A, set(w, dayA, 0, sets + 1))).toBe(false);
     expect(await count("workout_sets")).toBe(0);
     expect(await repo.upsertSet(A, set(w, dayA, 0, sets))).toBe(true);
+    // Другої вправи в тому самому слоті не буває: заміну закріплено першим записаним підходом.
+    expect(await repo.upsertSet(A, set(w, dayA, 0, 1, { exerciseId: 7 }))).toBe(false);
+    await env.DB.prepare("DELETE FROM workout_sets").run();
     expect(await repo.upsertSet(A, set(w, dayA, 0, 1, { exerciseId: 7 }))).toBe(true); // жим ногами — заміна присідань
-    expect(await count("workout_sets")).toBe(2);
+    expect(await count("workout_sets")).toBe(1);
   });
 
   // Рев'ю 1.1, дрібниця 2: повтор не переносить записаний підхід в інший слот.

@@ -147,7 +147,7 @@ describe("P1.3 записати тренування", () => {
     expect(view().text).toContain("Присідання зі штангою");
     expect(view().text).toContain("Підхід 1/3 · ціль <b>20 кг × 6</b>");
     expect(view().text).toContain("Калібрування: підбери робочу вагу кнопкою ⚖️");
-    expect(view().buttons.map((b) => b.text)).toEqual(["✅ 6", "−1", "+1", "⚖️ Вага", "🔁 Замінити", "⏭ Пропустити", "💡 Техніка", "❓ Чому ця вправа?", "🎥 Відео"]);
+    expect(view().buttons.map((b) => b.text)).toEqual(["✅ 6", "−1", "+1", "⚖️ Вага", "🔁 Замінити", "⏭ Пропустити", "💡 Техніка", "❓ Чому ця вправа?", "🎥 Відео", "⋯ Ще"]);
   });
 
   it("P1.3.5 повний прохід дня A: рівно одне натискання на підхід + /trening + оцінка; рядки як очікувано", async () => {
@@ -425,6 +425,35 @@ describe("P2.1 заміна вправи", () => {
     expect((await sets()).at(-1)!.exercise_id).toBe(slot2.exercise.id);
   });
 
+  it("паралельні ✅ зі старого екрана вправи й екрана заміни — підхід у слоті лише в однієї вправи", async () => {
+    await startDayB();
+    for (let i = 0; i < 3; i++) await press("✅");
+    const usual = button("✅").callback_data;
+    await press("🔁");
+    await press("Гоблет-присідання");
+    const swapped = button("✅").callback_data;
+    const before = await setCount();
+    await Promise.all([tap(usual), tap(swapped)]);
+    const slot2 = (await repo.getProgramDay(OWNER, "B"))!.slots[1]!;
+    const written = (await sets()).filter((r) => r.program_exercise_id === slot2.id);
+    expect(written).toHaveLength(1);
+    expect(await setCount()).toBe(before + 1);
+    // Те саме прямо в репозиторії: двоє з різними вправами в порожньому слоті — проходить один.
+    await resetDb();
+    await repo.upsertUser(OWNER, "Денис", 0);
+    await env.DB.batch(seedStatements(0).map((q) => env.DB.prepare(q)));
+    const day = (await repo.getProgramDay(OWNER, "B"))!;
+    const { workout: w } = (await repo.startWorkout(OWNER, day.id, T0))!;
+    const set = (exerciseId: number) => ({ workoutId: w.id, programExerciseId: day.slots[1]!.id, exerciseId, setNo: 1, weightKg: 40, reps: 8, prescribedWeightKg: 40, prescribedReps: 8, skipped: false });
+    const results = await Promise.all([repo.upsertSet(OWNER, set(day.slots[1]!.exercise.id)), repo.upsertSet(OWNER, set(11))]);
+    expect([...results].sort()).toEqual([false, true]);
+    expect(await setCount()).toBe(1);
+    // Свій рядок переписується, як і раніше.
+    const own = results[0] ? day.slots[1]!.exercise.id : 11;
+    expect(await repo.upsertSet(OWNER, { ...set(own), reps: 9 })).toBe(true);
+    expect((await sets()).map((r) => r.reps)).toEqual([9]);
+  });
+
   it("P2.1.5 заміна діє лише в цьому тренуванні: наступне B знову з жимом ногами", async () => {
     await startDayB();
     for (let i = 0; i < 3; i++) await press("✅");
@@ -658,7 +687,7 @@ describe("1b.3: назви тренувань (P3.2, P3.3)", () => {
 describe("Розминка (phase-1-flow.md, «Розминка»)", () => {
   const warmupButtons = () => view().buttons.filter((b) => (b.callback_data ?? "").startsWith("u:"));
 
-  it("W1 нове тренування: екран розминки перед першою вправою, дві кнопки ≤ 24 символи, у БД порожньо", async () => {
+  it("W1 нове тренування: екран розминки перед першою вправою, три кнопки ≤ 24 символи, у БД порожньо", async () => {
     await say("/trening");
     expect(view().method).toBe("sendMessage");
     const text = view().text;
@@ -666,7 +695,7 @@ describe("Розминка (phase-1-flow.md, «Розминка»)", () => {
     expect(text).toContain("Кардіо, 5–7 хв:</b> доріжка, велосипед або скакалка");
     expect(text).toContain("Суглоби, 2–3 хв:</b> кола плечима й тазом, 10 присідань без ваги, 10 ягідичних містків");
     expect(text).not.toContain("вправа 1/5");
-    expect(view().buttons.map((b) => b.text)).toEqual(["✅ Розминку зроблено", "⏭ Пропустити"]);
+    expect(view().buttons.map((b) => b.text)).toEqual(["✅ Розминку зроблено", "⏭ Пропустити", "⏱ Коротше, до 25 хв"]);
     for (const b of view().buttons) expect([...b.text].length).toBeLessThanOrEqual(24);
     expect(await setCount()).toBe(0);
     expect((await workoutRow())?.status).toBe("active");

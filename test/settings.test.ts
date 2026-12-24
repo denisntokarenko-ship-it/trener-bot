@@ -105,7 +105,7 @@ describe("P2.4 екран і кнопки", () => {
     expect(s.text).toContain("08:00");
     expect(s.text).toContain("Europe/Kyiv");
     expect(s.text).not.toMatch(/ціль|зріст|стать/i);
-    expect(s.buttons.map((b) => b.text)).toEqual(["📅 Дні", "🏋️ Час", "⚖️ Час", "⏱ Вимкнути таймер", "🌍 Пояс", "👤 Профіль"]);
+    expect(s.buttons.map((b) => b.text)).toEqual(["📅 Дні", "🏋️ Час", "⚖️ Час", "⏱ Вимкнути таймер", "🆕 Новизна", "🌍 Пояс", "👤 Профіль"]);
     expect(BOT_COMMANDS.map((c) => c.command)).toContain("nalashtuvannia");
   });
 

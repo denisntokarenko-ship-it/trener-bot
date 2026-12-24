@@ -3,7 +3,7 @@
 import { GrammyError, type Context } from "grammy";
 import type { Exercise, ProgramDay, Repo, Slot, Workout, WorkoutDay, WorkoutDaySlot, WorkoutSetRow } from "../db/repo";
 import { NOVELTY_ENABLED, STALE_AFTER_MS } from "../config";
-import { noveltyLevel, shortPlan } from "../domain/novelty";
+import { noveltyLevel, referenceExercises, shortPlan } from "../domain/novelty";
 import { nextDayCode } from "../domain/progression";
 import { MAX_WEIGHT_KG, parseCb, type Cb } from "./callbacks";
 import { chooseFresh, createNoveltyFlow } from "./novelty-flow";
@@ -216,6 +216,9 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     const fresh = slot.fresh && rows.length === 0 && exercise.id === slot.exercise.id ? { base: slot.base.nameUk, why: pres.why, surveyedKg: pres.surveyedKg } : null;
     const lastWorked = rows.filter((r) => !r.skipped).at(-1);
     const weightKg = o.g !== undefined ? o.g / 10 : (lastWorked?.weightKg ?? pres.weightKg);
+    // Остання сесія випала як скорочена: «ціль та сама» — лише коли це правда, інакше без причини.
+    const why =
+      !pres.short || pres.reason === "return" ? pres.reason : pres.short.weightKg === pres.weightKg && pres.short.reps === pres.targetReps ? ("short" as const) : null;
     return {
       workoutId: w.id,
       dayName: dayName(day),
@@ -231,7 +234,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       easedFrom: pres.easedFrom,
       last: pres.last,
       // Людина поставила свою вагу — пояснення призначеної вже не про неї.
-      reason: weightKg === pres.weightKg ? { kind: pres.short && pres.reason !== "return" ? "short" : pres.reason, reps: pres.targetReps } : null,
+      reason: weightKg === pres.weightKg && why ? { kind: why, reps: pres.targetReps } : null,
       done: [...rows].sort((a, b) => a.setNo - b.setNo),
       canSwap: rows.length === 0 && (await swapsFor(userId, day, sets, slot, exercise.id)).length > 0,
       canPostpone: canPostpone(day, sets, slot),
@@ -655,7 +658,9 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       const active = await repo.getActiveWorkout(userId);
       const activeDay = active ? days.find((d) => d.code === active.dayCode) : undefined;
       const level = noveltyEnabled ? noveltyLevel((await repo.getNovelty(userId)).novelty, true) : "off";
-      await ctx.reply(programText({ novelty: level, name: program.name, days, next: { dayName: dayLabel(nextDay), lines }, activeDayName: activeDay ? dayName(activeDay) : null }));
+      const context = level === "off" ? null : await repo.getNoveltyContext(userId);
+      const base = context ? referenceExercises(context.program, context.catalog) : undefined;
+      await ctx.reply(programText({ novelty: level, base, name: program.name, days, next: { dayName: dayLabel(nextDay), lines }, activeDayName: activeDay ? dayName(activeDay) : null }));
     },
 
     /** /progres: вага тіла + вправи (старт → зараз, рекорд, e1RM); історія тренувань — кнопкою. */

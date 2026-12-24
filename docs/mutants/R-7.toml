@@ -1,0 +1,75 @@
+# Виправлення за рев'ю всієї фази (docs/reviews/phase-7.md): В1, Д1-Д3, Д5-Д7.
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot"
+timeout = 300
+
+[[mutant]]
+id = "G1"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t названо"
+old = '''const name = swapNames(state, [[change.slotId, exerciseId, exerciseId]])[0]!.from;'''
+new = '''const name = state.catalog.get(exerciseId)!.nameUk;'''
+why = "В1: вправа в двох днях, а рядок не каже, в якому міняли підходи"
+match = "названо"
+
+[[mutant]]
+id = "G2"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t віддала"
+old = '''input.justDone = new Set([...input.justDone]'''
+new = '''if (change.to > change.from) input.justDone = new Set([...input.justDone]'''
+why = "Д1: після −1 одразу картка заміни тієї самої вправи"
+match = "віддала"
+
+[[mutant]]
+id = "G3"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t вибором"
+old = ''' AND ${WANTS_NOVELTY("?1")}`,'''
+new = '''`,'''
+why = "Д3: свіжа після «Без змін»"
+match = "вибором"
+
+[[mutant]]
+id = "G4"
+file = "src/db/repo.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t нуля"
+old = '''w.status = 'done' AND d.program_id = ${active} ORDER BY w.started_at'''
+new = '''w.status = 'done' ORDER BY w.started_at'''
+why = "Д7: лічильник виклику бере тренування всіх програм"
+match = "нуля"
+
+[[mutant]]
+id = "G5"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty.test.ts --reporter=dot -t кількість"
+old = '''return level === "off" || support === 0 ? 0 : 1;'''
+new = '''return level === "off" || support === 0 ? 0 : level === "some" ? 1 : Math.max(1, Math.min(2, support - 1));'''
+why = "Д6: на «Більше» знову дві свіжі"
+match = "кількість"
+
+[[mutant]]
+id = "G6"
+file = "src/bot/progress-view.ts"
+test = "npx vitest run test/records.test.ts --reporter=dot -t скільки"
+old = '''...(b.length < total ? [progressHidden(total - b.length)] : [])'''
+new = ''''''
+why = "Д2: /progres мовчки відкидає вправи"
+match = "скільки"
+
+[[mutant]]
+id = "G7"
+file = "src/bot/texts.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t позначено"
+old = '''m.base?.has(s.exercise.id) ?'''
+new = '''false ?'''
+why = "Д5: базові вправи не позначено"
+match = "позначено"
+
+[[mutant]]
+id = "G8"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t позначено"
+old = '''level === "off" ? null : await repo.getNoveltyContext(userId)'''
+new = '''await repo.getNoveltyContext(userId)'''
+why = "Д5: позначки й тим, хто новизни не вибирав"
+match = "позначено"

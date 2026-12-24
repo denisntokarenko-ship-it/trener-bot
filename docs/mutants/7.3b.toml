@@ -80,10 +80,10 @@ id = "M62"
 file = "src/db/repo.ts"
 test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.4.16"
 old = '''
-               AND ${fitsUser("?3", "?1")}`,
+               AND ${fitsUser("?3", "?1")} AND ${WANTS_NOVELTY("?1")}`,
           )
           .bind(userId, now, f.exerciseId'''
-new = '''`,
+new = ''' AND ${WANTS_NOVELTY("?1")}`,
           )
           .bind(userId, now, f.exerciseId'''
 why = "свіжа всупереч новому обмеженню"

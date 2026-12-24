@@ -8,7 +8,7 @@
 import type { Exercise, ProfileRow, ProgramDay, StartWeight } from "../db/repo";
 // `.ts` — бо scripts/set-webhook.ts і set-bot-profile.ts запускає голий node (зняття типів не дописує розширень): значення з src — лише з розширенням.
 import { GUESTS_MAX, INVITES_PER_DAY, SHORT_WORKOUT_MIN } from "../config.ts";
-import type { Novelty, Why } from "../domain/novelty.ts";
+import type { Challenge, Novelty, Why } from "../domain/novelty.ts";
 import { GOAL_LABELS, type Goal, type Plan } from "../domain/plan.ts";
 import type { PrescriptionReason } from "../domain/progression.ts";
 import type { WarmupPulse } from "../domain/warmup.ts";
@@ -251,7 +251,7 @@ export function reasonLine(m: Pick<ScreenTextModel, "last" | "reason" | "weightK
     case "hold":
       return same ? weight + cap("минулого разу було на межі") : null;
     case "short":
-      return "Минулого разу було коротко, тож ціль та сама";
+      return "Було коротко, тож ціль та сама";
     case "deload":
       // Вага вже мінімальна або власна: легше нікуди, тож слова «легше» немає.
       if (m.weightKg < prev.weightKg) return "Трохи легше, щоб рушити далі";
@@ -551,15 +551,18 @@ export interface ProgramTextModel {
   /** Назва дня активного тренування, якщо воно є. */
   activeDayName: string | null;
   novelty?: Novelty;
+  /** Вправи, які новизна не заступає (опори); є лише з рівнем `some`/`more`. */
+  base?: ReadonlySet<number>;
 }
 
 export function programText(m: ProgramTextModel): string {
   const parts: string[] = [`📋 <b>${esc(m.name)}</b>`];
   for (const d of m.days) {
-    const slots = d.slots.map((s, i) => `${i + 1}. ${esc(s.exercise.nameUk)} — ${s.sets} × ${s.repMin}–${s.repMax}${repsTail(unitsOf(s.exercise))}`);
+    const slots = d.slots.map((s, i) => `${i + 1}. ${esc(s.exercise.nameUk)} — ${s.sets} × ${s.repMin}–${s.repMax}${repsTail(unitsOf(s.exercise))}${m.base?.has(s.exercise.id) ? ` ${BASE_MARK}` : ""}`);
     const hint = dayHint(d.slots);
     parts.push([`<b>${esc(dayName(d))}</b>${hint ? ` · ${hint}` : ""}`, ...slots].join("\n"));
   }
+  if (m.base?.size) parts.push(BASE_LEGEND);
   const next = m.next.lines.map(
     (l) => `${esc(l.nameUk)} — ${l.bodyweight ? "власна вага" : `${fmtKg(l.weightKg)} ${kgUnit(l.units)}`} × ${l.targetReps}${repsTail(l.units)}`,
   );
@@ -1005,7 +1008,10 @@ export const NOVELTY_STALE = "Це вже неактуально";
 export const noveltyOfferText = (canGrow: boolean): string =>
   [
     "🆕 <b>Додати трохи новизни?</b>",
-    `Базові вправи й прогрес лишаються. Час від часу одна допоміжна вправа буде іншою, тож допоміжні ростуть трохи повільніше. ${canGrow ? "Підходи базових бот підлаштує сам." : "Якщо двічі поспіль буде на межі, бот зніме один підхід."}`,
+    "Базові без твоєї згоди не міняю. Допоміжні інколи будуть іншими:",
+    "<b>Трохи</b> - час від часу одна, ростимуть трохи повільніше.",
+    "<b>Більше</b> - одна на кожному тренуванні, ростимуть помітно повільніше.",
+    canGrow ? "Підходи базових бот підлаштує сам." : "Якщо двічі поспіль буде на межі, бот зніме один підхід.",
     "<i>Обмеження з анкети враховую: /profil</i>",
   ].join("\n");
 export const noveltySavedText = (level: Novelty): string => `✅ Новизна: <b>${NOVELTY_LEVEL[level]}</b>. Змінити - /nalashtuvannia`;
@@ -1014,10 +1020,10 @@ export const noveltySavedText = (level: Novelty): string => `✅ Новизна:
 export const noveltySettingsText = (level: Novelty): string =>
   [
     `🆕 <b>Новизна: ${NOVELTY_LEVEL[level]}</b>`,
-    "<b>Трохи</b> - час від часу одна допоміжна вправа буде іншою.",
-    "<b>Більше</b> - одна-дві на кожному тренуванні.",
+    "<b>Трохи</b> - час від часу одна допоміжна вправа буде іншою. Допоміжні ростуть трохи повільніше.",
+    "<b>Більше</b> - одна інша на кожному тренуванні. Допоміжні ростуть помітно повільніше.",
     "<b>Без змін</b> - програма як є.",
-    "<i>Базові вправи лишаються завжди. Що частіше нове, то повільніше ростуть допоміжні. Діє з наступного тренування.</i>",
+    "<i>Базові без твоєї згоди не міняю. Діє з наступного тренування.</i>",
   ].join("\n");
 
 // --- Картки після оцінки (phase-7.md, розділи 6, 7 і 11) ---
@@ -1032,6 +1038,44 @@ export const OFFER_MSG = {
   expired: "Ця пропозиція вже неактуальна",
 } as const;
 export const OFFER_KEPT = "👌 Лишаємо як є.";
+
+/** Виклик дня (phase-7-challenge.md): завдання й у чому рахуємо. */
+export const CHALLENGE_TEXT: Record<Challenge["code"], string> = {
+  pushup: "Віджимання поспіль",
+  plank: "Планка на ліктях",
+  wallsit: "«Стілець» біля стіни",
+  squat60: "Присідання без ваги за 60 с",
+  bridge60: "Сідничний місток за 60 с",
+  calf: "Підйоми на носки поспіль",
+};
+/** Як робити, одним рядком під назвою завдання. */
+const CHALLENGE_HOW: Record<Challenge["code"], string> = {
+  pushup: "Тіло рівною лінією, груди майже до підлоги. Можна з колін.",
+  plank: "Лікті під плечима, тіло рівною лінією, таз не провисає.",
+  wallsit: "Спина до стіни, коліна під прямим кутом.",
+  squat60: "Сідай, доки стегна не стануть паралельні підлозі, і вставай повністю.",
+  bridge60: "Ляж на спину, ноги зігнуті: піднімай таз і опускай.",
+  calf: "Піднімайся на носки якомога вище й повільно опускайся. Можна триматись за стіну.",
+};
+const challengeValue = (c: Challenge, v: number): string => `${v} ${c.unit === "sec" ? "с" : "повт."}`;
+export const challengeText = (c: Challenge, record: number | null): string =>
+  [
+    `🎯 <b>Виклик дня</b>, за бажанням: ${CHALLENGE_TEXT[c.code]}`,
+    CHALLENGE_HOW[c.code],
+    ...(record === null ? [] : [`Твій рекорд: <b>${challengeValue(c, record)}</b>`]),
+    `Зроби й натисни, скільки вийшло (${c.unit === "sec" ? "секунд" : "повторів"}).`,
+    "Вийшло між числами - натисни менше.",
+    "<i>Зупинись, щойно техніка псується або щось болить.</i>",
+  ].join("\n");
+export const challengeDoneText = (c: Challenge, v: number, record: number | null): string =>
+  `🎯 ${CHALLENGE_TEXT[c.code]}: <b>${challengeValue(c, v)}</b>${record === null || v > record ? " 🏆 новий рекорд" : ""}`;
+export const CHALLENGE_SKIPPED = "Гаразд, без виклику.";
+
+/** Останній рядок /progres, коли не все влізло в повідомлення. */
+export const progressHidden = (n: number): string => {
+  const [d, dd] = [n % 10, n % 100];
+  return `…і ще ${n} ${dd > 10 && dd < 15 ? "вправ" : d === 1 ? "вправа" : d >= 2 && d <= 4 ? "вправи" : "вправ"}`;
+};
 
 const workoutsWord = (n: number): string => {
   const [d, dd] = [n % 10, n % 100];
@@ -1081,7 +1125,11 @@ export const setsChangeLine = (name: string, from: number, to: number): string =
 
 /** Рядок у /prohrama. */
 export const noveltyProgramLine = (level: Exclude<Novelty, "off">): string =>
-  level === "some" ? "🆕 Час від часу одна допоміжна вправа буде іншою" : "🆕 На тренуванні одна-дві допоміжні вправи будуть іншими";
+  level === "some" ? "🆕 Час від часу одна допоміжна вправа буде іншою" : "🆕 На кожному тренуванні одна допоміжна вправа буде іншою";
+
+/** Позначка базової вправи в /prohrama й пояснення до неї. */
+export const BASE_MARK = "⭐";
+export const BASE_LEGEND = `${BASE_MARK} базова вправа: без твоєї згоди її не міняю`;
 
 export const SETTINGS_BTN = {
   days: "📅 Дні",

@@ -1,0 +1,270 @@
+# Мутанти 7.3e: docs/spec/phase-7-challenge.md, розділ 5.
+test = "npx vitest run test/challenge.test.ts --reporter=dot"
+timeout = 300
+
+[[mutant]]
+id = "M34"
+file = "src/db/repo.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t P7.8.4"
+old = '''decided_at = ? WHERE id = ? AND user_id = ? AND status = 'offered'"'''
+new = '''decided_at = ? WHERE id = ? AND user_id = ?"'''
+why = "друге натискання переписує результат"
+match = "P7.8.4"
+
+[[mutant]]
+id = "M49"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t P7.8.1"
+old = '''level: input.level, doneNumber'''
+new = '''level: "more", doneNumber'''
+why = "виклик не звіряє рівень"
+match = "P7.8.1"
+
+[[mutant]]
+id = "E1"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t P7.8.4"
+old = '''if (value !== null && !challengeOptions(c, row.record).includes(value)) return NOVELTY_STALE;'''
+new = ''''''
+why = "записано число, якого не було на кнопках"
+match = "P7.8.4"
+
+[[mutant]]
+id = "E2"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t P7.8.2"
+old = '''pickChallenge(input.profile.limits, s.challenges)'''
+new = '''pickChallenge([], s.challenges)'''
+why = "присідання на час людині з хворим коліном"
+match = "P7.8.2"
+
+[[mutant]]
+id = "E3"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t дійшов"
+old = '''      await repo.deleteChallenge(userId, id);
+'''
+new = ''''''
+why = "виклик не дійшов, а вважається запропонованим"
+match = "не дійшов"
+
+[[mutant]]
+id = "E4"
+file = "src/db/repo.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t P7.8.4"
+old = '''FROM challenges c WHERE c.id = ? AND c.user_id = ?`,'''
+new = '''FROM challenges c WHERE c.id = ? AND ? > 0`,'''
+why = "чужий виклик видно"
+match = "P7.8.4"
+
+[[mutant]]
+id = "E5"
+file = "src/db/repo.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t дійшов"
+old = '''AND w.status = 'done' AND ${WANTS_NOVELTY("w.user_id")} ON'''
+new = '''AND w.status = 'done' ON'''
+why = "виклик після «Без змін»"
+match = "не дійшов"
+
+[[mutant]]
+id = "E6"
+file = "src/bot/texts.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t рекорд"
+old = '''record === null || v > record ?'''
+new = '''record === null || v >= record ?'''
+why = "повтор рекорду названо новим рекордом"
+match = "результат, рекорд"
+
+[[mutant]]
+id = "E7"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t рекорд"
+old = '''const record = values.length ? Math.max(...values) : null;'''
+new = '''const record = null;'''
+why = "рекорду не показано, кнопки з першої сітки"
+match = "результат, рекорд"
+
+# Знахідки рев'ю 7.3e, дрібниці 7.3d (Д7-Д9) і паралельні ✅ у двох вправах слота.
+
+[[mutant]]
+id = "E8"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t відкриті"
+old = '''challengeOptions(c, row.record)'''
+new = '''challengeOptions(c, row.best)'''
+why = "відповідь на старий виклик робить кнопки нового «неактуальними»"
+match = "відкриті"
+
+[[mutant]]
+id = "E9"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t відкриті"
+old = '''challengeDoneText(c, value, row.best)'''
+new = '''challengeDoneText(c, value, row.record)'''
+why = "«новий рекорд» за застарілим рекордом"
+match = "відкриті"
+
+[[mutant]]
+id = "E10"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t чужі"
+old = '''w.id, c.code, record, now())'''
+new = '''w.id, c.code, null, now())'''
+why = "рекорд на момент показу не записано"
+match = "чужі"
+
+[[mutant]]
+id = "E11"
+file = "src/db/repo.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t чужі"
+old = '''WHERE o.user_id = c.user_id AND o.code = c.code AND o.id <> c.id'''
+new = '''WHERE o.code = c.code AND o.id <> c.id'''
+why = "«новий рекорд» від чужого значення"
+match = "чужі"
+
+[[mutant]]
+id = "E12"
+file = "src/db/repo.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t чужі"
+old = '''WHERE o.user_id = c.user_id AND o.code = c.code AND o.id <> c.id'''
+new = '''WHERE o.user_id = c.user_id AND o.id <> c.id'''
+why = "«новий рекорд» від іншого завдання"
+match = "чужі"
+
+[[mutant]]
+id = "E13"
+file = "src/db/repo.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t чужі"
+old = '''FROM challenges WHERE user_id = ? ORDER BY id'''
+new = '''FROM challenges WHERE ? > 0 ORDER BY id'''
+why = "у сітку йдуть виклики всіх людей"
+match = "чужі"
+
+[[mutant]]
+id = "E14"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t чужі"
+old = '''x.code === c.code && x.value !== null'''
+new = '''x.value !== null'''
+why = "кнопки з рекордом будь-якого виду"
+match = "чужі"
+
+[[mutant]]
+id = "E15"
+file = "src/db/repo.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t гасить"
+old = '''              d1.prepare("UPDATE challenges SET status = 'skipped', decided_at = ? WHERE user_id = ? AND status = 'offered'").bind(now, userId),
+'''
+new = ''''''
+why = "«Без змін» лишає виклик відкритим"
+match = "гасить"
+
+[[mutant]]
+id = "E16"
+file = "src/db/repo.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t гасить"
+old = '''WHERE user_id = ? AND status = 'offered'").bind(now, userId),'''
+new = '''WHERE ? > 0 AND status = 'offered'").bind(now, userId),'''
+why = "«Без змін» гасить і чужі виклики"
+match = "гасить"
+
+[[mutant]]
+id = "E17"
+file = "src/bot/texts.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t робити"
+old = '''    CHALLENGE_HOW[c.code],
+'''
+new = ''''''
+why = "виклик без пояснення, як робити"
+match = "робити"
+
+[[mutant]]
+id = "F5"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t Д7"
+old = '''pres.short.weightKg === pres.weightKg && '''
+new = ''''''
+why = "«тож ціль та сама» за іншої ваги"
+match = "Д7"
+
+[[mutant]]
+id = "F6"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t Д7"
+old = ''' && pres.short.reps === pres.targetReps'''
+new = ''''''
+why = "«тож ціль та сама» за інших повторів"
+match = "Д7"
+
+[[mutant]]
+id = "F7"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t Д9"
+old = ''' || pres.reason === "return"'''
+new = ''''''
+why = "після перерви замість повернення «було коротко»"
+match = "Д9"
+
+[[mutant]]
+id = "F8"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t Д8"
+old = '''if (r.skipped === 0) all.at(-1)!.heavier = isHeavier(r);'''
+new = '''if (isHeavier(r)) all.at(-1)!.heavier = true;'''
+why = "призначення: «важча» за будь-яким підходом"
+match = "Д8"
+
+[[mutant]]
+id = "F9"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t Д8"
+old = '''if (r.skipped === 0) list.at(-1)!.heavier = isHeavier(r);'''
+new = '''if (isHeavier(r)) list.at(-1)!.heavier = true;'''
+why = "картки: «важча» за будь-яким підходом"
+match = "Д8"
+
+[[mutant]]
+id = "F10"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t Д8"
+old = '''if (r.skipped === 0) all.at(-1)!.heavier'''
+new = '''all.at(-1)!.heavier'''
+why = "пропуск скасовує взяту більшу вагу"
+match = "Д8"
+
+[[mutant]]
+id = "F11"
+file = "src/bot/prescribe.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t Д7"
+old = '''latestAt: latest?.startedAt, '''
+new = ''''''
+why = "пауза рахується без скороченої сесії"
+match = "Д7"
+
+[[mutant]]
+id = "F12"
+file = "src/bot/prescribe.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t Д9"
+old = '''latest ? [latest] : [], at, tz)'''
+new = '''sessions, at, tz)'''
+why = "«давно не робив» не від останньої сесії"
+match = "Д9"
+
+[[mutant]]
+id = "F13"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-control.test.ts --reporter=dot -t Д9"
+old = '''return heavier ? [{ ...session, plannedSets: planSets }] : [];'''
+new = '''return heavier ? [session] : [];'''
+why = "коротка важча сесія стає повною і дає +5 кг"
+match = "Д9"
+
+[[mutant]]
+id = "R1"
+file = "src/db/repo.ts"
+test = "npx vitest run test/workout-flow.test.ts --reporter=dot -t паралельні"
+old = '''          AND NOT EXISTS (SELECT 1 FROM workout_sets o WHERE o.workout_id = w.id AND o.program_exercise_id = pe.id AND o.exercise_id <> ${s.exerciseId})
+'''
+new = ''''''
+why = "паралельні ✅ пишуть підхід обом вправам слота"
+match = "паралельні"

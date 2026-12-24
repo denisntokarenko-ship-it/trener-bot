@@ -174,10 +174,12 @@ export function lastSeen(history: readonly WorkoutRecord[]): Map<number, number>
 
 // --- Свіжий слот (§4) ---
 
-/** Скільки свіжих слотів на тренування (§2): `more` — два, але хоч один допоміжний лишається звичним. */
+/**
+ * Скільки свіжих слотів на тренування (§2): один. «Більше» відрізняється тим, що свіжий на кожному тренуванні, а не через
+ * раз: з двома за раз звичні допоміжні робили б удвічі рідше й вони майже переставали рости (рев'ю фази 7, Д6).
+ */
 export function freshCount(level: Novelty, support: number): number {
-  if (level === "off" || support === 0) return 0;
-  return level === "some" ? 1 : Math.max(1, Math.min(2, support - 1));
+  return level === "off" || support === 0 ? 0 : 1;
 }
 
 export interface PickFreshInput extends PickContext {
@@ -693,13 +695,10 @@ export interface ChallengeInput {
   /** Номер щойно закінченого `done`-тренування програми. */
   doneNumber: number;
   effort: number | null;
-  /** Інша картка в черзі або тренування зі скороченим слотом — виклику немає. */
-  hasCard: boolean;
-  shortened: boolean;
 }
 
 export function challengeDue(c: ChallengeInput): boolean {
-  if (c.level === "off" || c.hasCard || c.shortened || c.effort === null || c.effort > CHALLENGE_EFFORT_MAX) return false;
+  if (c.level === "off" || c.effort === null || c.effort > CHALLENGE_EFFORT_MAX) return false;
   return c.doneNumber % CHALLENGE_EVERY[c.level] === 0;
 }
 

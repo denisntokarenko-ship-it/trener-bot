@@ -13,17 +13,18 @@ export interface LastSet {
 }
 /**
  * Призначення й те, що було востаннє (немає історії — порожньо).
- * `last` — підходи справді останньої сесії; `short` — вона скорочена й призначення не змінила.
+ * `last` — підходи справді останньої сесії; `short` — вона скорочена й у призначення не ввійшла: тоді тут те, що було
+ * призначено на неї, інакше null.
  * `surveyedKg` — історії немає, але робочу вагу людина назвала в анкеті. `why` — чим ця вправа була б як новинка: ще не робили чи скільки тижнів тому.
  */
-export type SlotPrescription = ReturnPrescription & { last: LastSet[]; why: Why; surveyedKg: number | null; short: boolean };
+export type SlotPrescription = ReturnPrescription & { last: LastSet[]; why: Why; surveyedKg: number | null; short: LastSet | null };
 
 const DEFAULT_TZ = "Europe/Kyiv";
 const PRESCRIPTION_SESSIONS = 12;
 
 export async function prescribeSlot(repo: Repo, userId: number, exercise: Exercise, slot: Slot, now: number, noveltyEnabled: boolean = NOVELTY_ENABLED): Promise<SlotPrescription> {
   // Рушію досить двох останніх зарахованих сесій; запас — на легкі дні після перерви: рівень до неї має лишатись у вікні.
-  const { sessions, latest, starts, activeStartedAt, tz: savedTz, novelty, reference } = await repo.getPrescriptionHistory(userId, exercise.id, PRESCRIPTION_SESSIONS, "skip");
+  const { sessions, latest, latestTarget, starts, activeStartedAt, tz: savedTz, novelty, reference } = await repo.getPrescriptionHistory(userId, exercise.id, PRESCRIPTION_SESSIONS, "skip");
   // Робоча вага з анкети діє лише без історії вправи (phase-1b.md, §2).
   const start = sessions.length === 0 ? await repo.getStartWeight(userId, exercise.id) : null;
   const at = activeStartedAt ?? now;
@@ -34,5 +35,5 @@ export async function prescribeSlot(repo: Repo, userId: number, exercise: Exerci
   const last = [...(latest?.sets ?? [])]
     .sort((a, b) => a.setNo - b.setNo)
     .flatMap((s) => (s.skipped || s.weightKg === null || s.reps === null ? [] : [{ weightKg: s.weightKg, reps: s.reps }]));
-  return { ...p, last, why: whyNow({ pool: exercise.pool ?? "core" }, latest ? [latest] : [], at, tz), surveyedKg: start?.weightKg ?? null, short: latest?.workoutId !== sessions.at(-1)?.workoutId };
+  return { ...p, last, why: whyNow({ pool: exercise.pool ?? "core" }, latest ? [latest] : [], at, tz), surveyedKg: start?.weightKg ?? null, short: latest?.workoutId !== sessions.at(-1)?.workoutId ? latestTarget : null };
 }

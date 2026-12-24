@@ -12,6 +12,7 @@ import {
   PROGRESS_RECENT_BTN,
   TELEGRAM_TEXT_MAX,
   clip,
+  progressHidden,
   dayName,
   exerciseBlock,
   fmtKg,
@@ -132,7 +133,7 @@ export function weightModel(i: WeightInput): WeightBlockModel {
   };
 }
 
-/** Повний екран /progres. Не влізло в 4096 — відкидаються вправи з найстарішою останньою сесією (N6). Немає даних — PROGRESS_EMPTY. */
+/** Повний екран /progres. Не влізло в 4096 — відкидаються вправи з найстарішою останньою сесією (N6), останній рядок каже, скільки. Немає даних — PROGRESS_EMPTY. */
 export function fullProgressText(exercises: readonly ExerciseProgress[], weight: WeightBlockModel, tz: string): string {
   const w = weightBlock(weight);
   if (exercises.length === 0 && w === "") return PROGRESS_EMPTY;
@@ -147,7 +148,9 @@ export function fullProgressText(exercises: readonly ExerciseProgress[], weight:
       e1rm: e.e1rm,
     }),
   );
-  const join = (b: readonly string[]): string => [PROGRESS_FULL_TITLE, ...(w ? [w] : []), ...b].join("\n");
+  const total = blocks.length;
+  const join = (b: readonly string[]): string =>
+    [PROGRESS_FULL_TITLE, ...(w ? [w] : []), ...b, ...(b.length < total ? [progressHidden(total - b.length)] : [])].join("\n");
   while (blocks.length > 1 && join(blocks).length > TELEGRAM_TEXT_MAX) blocks.pop();
   return clip(join(blocks));
 }

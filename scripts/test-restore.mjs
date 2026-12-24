@@ -70,7 +70,7 @@ function fill(dir, { before0016 }) {
   wrangler(dir, ['d1', 'execute', DB, '--local', '--file', join(tmp, 'seed.sql')]);
   // Стан прода до 0016: вправ 31–56, стовпця pool і всього, що додали пізніші міграції, ще немає.
   if (before0016) {
-    sql(dir, 'DELETE FROM exercise_substitutes WHERE exercise_id > 30 OR substitute_id > 30; DELETE FROM exercises WHERE id > 30; ALTER TABLE exercises DROP COLUMN pool; DROP TABLE workout_slots; DROP TABLE novelty_offers; ALTER TABLE users DROP COLUMN novelty; ALTER TABLE users DROP COLUMN novelty_offered_at;');
+    sql(dir, 'DELETE FROM exercise_substitutes WHERE exercise_id > 30 OR substitute_id > 30; DELETE FROM exercises WHERE id > 30; ALTER TABLE exercises DROP COLUMN pool; DROP TABLE workout_slots; DROP TABLE novelty_offers; DROP TABLE challenges; ALTER TABLE users DROP COLUMN novelty; ALTER TABLE users DROP COLUMN novelty_offered_at;');
   }
   sql(dir, `INSERT INTO workouts (user_id, program_day_id, status, started_at, finished_at, effort)
   SELECT 369, id, 'done', 1000, 2000, 3 FROM program_days WHERE code = 'A' LIMIT 1;
