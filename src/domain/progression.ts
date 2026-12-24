@@ -1,7 +1,7 @@
 // Рушій подвійної прогресії (docs/spec/phase-1.md, «Правила прогресії»).
 // Чисті функції: без I/O, без Date.now, без імпорту БД. Арифметика ваг — у цілих грамах.
 
-export type PrescriptionReason = "calibration" | "deload" | "hold" | "increase" | "reps";
+export type PrescriptionReason = "calibration" | "deload" | "hold" | "increase" | "reps" | "return";
 
 export interface Prescription {
   weightKg: number;
@@ -70,6 +70,12 @@ function analyze(s: ProgressionSession, slot: ProgressionSlot): Analyzed | null 
     maxReps: Math.max(...working.map((x) => x.reps)),
     effort: s.effort,
   };
+}
+
+/** Робоча вага (кг), невдача й найбільше повторів сесії — для правил поверх рушія (return-break.ts). */
+export function analyzeSession(s: ProgressionSession, slot: ProgressionSlot): { weightKg: number; failure: boolean; maxReps: number } | null {
+  const a = analyze(s, slot);
+  return a && { weightKg: a.w / 1000, failure: a.failure, maxReps: a.maxReps };
 }
 
 export function nextPrescription(

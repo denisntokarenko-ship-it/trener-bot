@@ -127,8 +127,8 @@ export function createChatFlow(repo: Repo, now: () => number, deps: ChatDeps) {
     const { sets, rep_min: repMin, rep_max: repMax } = p.payload;
     if (!slot || typeof sets !== "number" || typeof repMin !== "number" || typeof repMax !== "number") return null;
     const bodyweight = slot.exercise.equipment === "bodyweight";
-    const was = await prescribeSlot(repo, userId, slot.exercise, slot);
-    const will = await prescribeSlot(repo, userId, slot.exercise, { ...slot, sets, repMin, repMax });
+    const was = await prescribeSlot(repo, userId, slot.exercise, slot, now());
+    const will = await prescribeSlot(repo, userId, slot.exercise, { ...slot, sets, repMin, repMax }, now());
     const units = unitsOf(slot.exercise);
     return proposalWeightsLine(prescriptionText(was, bodyweight, units), prescriptionText(will, bodyweight, units));
   }

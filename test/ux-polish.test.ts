@@ -47,6 +47,7 @@ const model = (over: Partial<ScreenModel> = {}): ScreenModel => ({
   weightKg: 62.5,
   reps: 8,
   calibration: false,
+  easedFrom: null,
   done: [{ setNo: 1, weightKg: 62.5, reps: 8, skipped: false }],
   canSwap: true,
   showCues: false,

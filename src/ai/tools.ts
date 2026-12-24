@@ -192,7 +192,7 @@ async function exerciseHistory(c: ToolContext, input: unknown): Promise<ToolResu
   let next: { weight_kg: number; reps: number; reason: string } | null = null;
   if (found) {
     slot = { program_exercise_id: found.slot.id, day: found.day.title ?? found.day.code };
-    const p = await prescribeSlot(c.repo, c.userId, found.slot.exercise, found.slot);
+    const p = await prescribeSlot(c.repo, c.userId, found.slot.exercise, found.slot, c.now);
     next = { weight_kg: p.weightKg, reps: p.targetReps, reason: p.reason };
   }
   // Одиниці чисел (decisions.md, «Одиниці»): без них модель не відрізнить вагу однієї гантелі від суми двох.

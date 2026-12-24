@@ -1,0 +1,107 @@
+# Мутанти B1 «повернення після перерви» (docs/spec/return-after-break.md).
+test = "npx vitest run --reporter=dot test/return-break.test.ts"
+timeout = 120
+
+[[mutant]]
+id = "B1"
+file = "src/domain/return-break.ts"
+old = '''export const BREAK_MIN_DAYS = 10;'''
+new = '''export const BREAK_MIN_DAYS = 11;'''
+why = "межа перерви"
+match = "скільки знімаємо"
+
+[[mutant]]
+id = "B2"
+file = "src/domain/return-break.ts"
+old = '''const gap = dayNo(points[i]!, tz) - dayNo(points[i - 1]!, tz);'''
+new = '''const gap = Math.floor((points[i]! - points[i - 1]!) / 86_400_000);'''
+why = "доби замість календарних днів"
+match = "межа"
+
+[[mutant]]
+id = "B3"
+file = "src/domain/return-break.ts"
+old = '''const light = from !== null && !a.failure &&'''
+new = '''const light = from !== null &&'''
+why = "невдача на легкій вазі вважається легким днем"
+match = "не дотягнула"
+
+[[mutant]]
+id = "B4"
+file = "src/domain/return-break.ts"
+old = '''        continue; // легкий день'''
+new = '''        // легкий день'''
+why = "легкий день рахується прогресією"
+match = "шлях назад"
+
+[[mutant]]
+id = "B5"
+file = "src/domain/return-break.ts"
+old = '''      r.over = true;'''
+new = '''      r.over = false;'''
+why = "повна вага не закінчує повернення"
+match = "одразу взяла"
+
+[[mutant]]
+id = "B6"
+file = "src/domain/return-break.ts"
+old = '''Math.max(eased, e.ramp.floorKg)'''
+new = '''eased'''
+why = "сходинка нижча за вже взяту вагу"
+match = "взяла більше"
+
+[[mutant]]
+id = "B7"
+file = "src/domain/return-break.ts"
+old = '''left.length > b.steps.length ? left : b.steps'''
+new = '''b.steps'''
+why = "друга перерва скорочує шлях"
+match = "друга перерва"
+
+[[mutant]]
+id = "B8"
+file = "src/domain/return-break.ts"
+old = '''Math.max(ramp.light, Math.floor(b.since / WORKOUTS_PER_STEP))'''
+new = '''ramp.light'''
+why = "пізня вправа стартує з найлегшої сходинки"
+match = "багато тренувань"
+
+[[mutant]]
+id = "B9"
+file = "src/domain/return-break.ts"
+old = '''const target = next.weightKg < last.weightKg ?'''
+new = '''const target = next.weightKg !== last.weightKg ?'''
+why = "підвищення одразу після перерви"
+match = "не дає підвищення"
+
+[[mutant]]
+id = "B10"
+file = "src/db/repo.ts"
+old = '''WHERE w3.user_id = ${userId} AND'''
+new = '''WHERE'''
+why = "чужі тренування рахуються"
+match = "чужі"
+
+[[mutant]]
+id = "B11"
+file = "src/db/repo.ts"
+old = '''WHERE s3.workout_id = w3.id AND s3.skipped = 0'''
+new = '''WHERE s3.workout_id = w3.id'''
+why = "самі пропуски вважаються тренуванням"
+match = "самими пропусками"
+
+[[mutant]]
+id = "B12"
+file = "src/bot/prescribe.ts"
+old = '''{ starts, at: activeStartedAt ?? now,'''
+new = '''{ starts: [], at: activeStartedAt ?? now,'''
+why = "правило не підключено до бота"
+match = "через базу"
+
+[[mutant]]
+id = "B13"
+file = "src/bot/texts.ts"
+old = '''if (m.easedFrom && m.setNo === 1)'''
+new = '''if (m.easedFrom)'''
+why = "рядок на кожному підході"
+match = "екран"
