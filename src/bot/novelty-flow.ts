@@ -175,8 +175,10 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     }
   }
 
-  async function afterRating(userId: number, w: Workout, sets: readonly WorkoutSetRow[], late: boolean): Promise<AfterRating> {
+  async function afterRating(userId: number, w: Workout, sets: readonly WorkoutSetRow[], late: boolean, hurt: boolean): Promise<AfterRating> {
     const at = now();
+    // Боліло - ні карток, ні ±1 підходу, ні запитань. Серія оцінок таке тренування теж не рахує (`getNoveltyState`).
+    if (hurt) return NOTHING;
     // Пізня оцінка карток не дає, тож і заявки на рівень не бере.
     const saved = late ? { claimed: false, ...(await repo.getNovelty(userId)) } : await repo.claimNoveltyOffer(userId, w.id, NOVELTY_OFFER_AFTER, at);
     if (saved.claimed) return { notes: [], sendCard: (ctx) => sendLevel(ctx, userId, at), cancel: () => repo.releaseNoveltyOffer(userId, at) };
@@ -247,10 +249,10 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     /**
      * Після оцінки, до підсумку: ±1 підхід базовій і вибір картки. Збій новизни не чіпає ні оцінки, ні підсумку — лише лог.
      */
-    async afterRating(userId: number, w: Workout, sets: readonly WorkoutSetRow[], late: boolean): Promise<AfterRating> {
+    async afterRating(userId: number, w: Workout, sets: readonly WorkoutSetRow[], late: boolean, hurt = false): Promise<AfterRating> {
       if (!enabled) return NOTHING;
       try {
-        const after = await afterRating(userId, w, sets, late);
+        const after = await afterRating(userId, w, sets, late, hurt);
         return {
           ...after,
           sendCard: async (ctx) => {

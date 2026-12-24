@@ -614,7 +614,7 @@ describe("F-1 В2: кількість запитів D1 на натисканн�
   // Фаза 5 (5.1): +1 читання users.tz для підказки «⏱ Відпочинок до HH:MM» (phase-5.md, 3.4) — лише коли таймер поставлено.
   // 5.2: +1 читання users.rest_reminders перед arm. Окремо від tz навмисно: збій поясу прибирає лише підказку (рев'ю 5.1, Д2),
   // а збій вимикача — постановку таймера.
-  it("✅ другого підходу того самого слота: ≤ 10 запитів D1 (F-1: 8; +1 users.tz — 5.1; +1 users.rest_reminders — 5.2)", async () => {
+  it("✅ другого підходу того самого слота: ≤ 11 запитів D1 (F-1: 8; +1 users.tz — 5.1; +1 users.rest_reminders — 5.2; +1 pain_events — 8.2a, паралельно з днем)", async () => {
     await trening();
     await press("✅"); // підхід 1
     const next = button("✅").callback_data;
@@ -632,7 +632,7 @@ describe("F-1 В2: кількість запитів D1 на натисканн�
     const handler = telegramHandler(counted, { fetch: tg.fetch, botInfo, now: () => nowMs });
     await handleRequest(webhookRequest(cbUpdate(next)), counted, handler);
     expect(await setCount()).toBe(2);
-    expect(queries).toBeLessThanOrEqual(10);
+    expect(queries).toBeLessThanOrEqual(11);
   });
 });
 

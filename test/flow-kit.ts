@@ -119,7 +119,7 @@ export function createFlowBot(opts: { noveltyEnabled?: boolean } = {}) {
   return bot;
 }
 
-/** Ті самі виклики без двох нових кнопок і рядка про них. */
+/** Ті самі виклики без «Коротше», [⋯ Ще] і рядка про них. */
 export function withoutControls<T>(played: T): T {
   const isNew = (b: Button): boolean => b.text === "⋯ Ще" || b.text.startsWith("⏱ Коротше");
   return JSON.parse(JSON.stringify(played), (key, v: unknown) => {

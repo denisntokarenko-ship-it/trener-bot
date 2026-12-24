@@ -1,7 +1,7 @@
 // Крон `*/15 * * * *` (phase-2.md, розділ 4): прибирання Фази 1 і нагадування — два незалежні try/catch, збій одного
 // не зупиняє другого; наприкінці — cron_state (навіть коли нагадування кидали) і один лог із лічильниками без текстів.
 import { accessFilter, membersOnlyFilter } from "./access";
-import { MEAL_PENDING_TTL_MS } from "./config";
+import { MEAL_PENDING_TTL_MS, PAIN_TTL_MS } from "./config";
 import { createDb } from "./db/client";
 import { createRepo, type Repo } from "./db/repo";
 import type { Env } from "./env";
@@ -37,6 +37,13 @@ export async function runCron(env: Env, now: number, deps: { repo?: Repo } & Rem
   } catch (e) {
     cleanupErrors++;
     console.error("cron proposals expiry failed", { error: errorName(e) });
+  }
+  // Позначки «болить», старші за 60 днів (phase-8-pain.md, розділ 5); окремий try. Рівня й вправи в лозі немає.
+  try {
+    for (const id of await repo.getUserIds()) await repo.purgePain(id, now - PAIN_TTL_MS);
+  } catch (e) {
+    cleanupErrors++;
+    console.error("cron pain purge failed", { error: errorName(e) });
   }
   // Одне джерело правди «хто має доступ» (Фаза 6, R2): учасники ∪ активні гості — один запит guest_access на тік.
   // Збій читання guest_access не гасить нагадувань учасникам (рев'ю 6.1, Д4): лише учасники, гостям — тиша; тік — з помилкою.

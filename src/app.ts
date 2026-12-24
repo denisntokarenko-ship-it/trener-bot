@@ -3,6 +3,7 @@ import { BotError } from "grammy";
 import type { Update, UserFromGetMe } from "grammy/types";
 import { hasAccess, isMember, memberIds, privateSenderId, secretMatches } from "./access";
 import { createBot, replyFailure } from "./bot/bot";
+import { isPainStopCb, painStop, parsePainCb } from "./bot/pain-view";
 import { INVITE_INVALID } from "./bot/texts";
 import { GUEST_ACCESS_UNTIL_MS, GUESTS_MAX, TELEGRAM_SEND_TIMEOUT_MS } from "./config";
 import { WEBHOOK_PATH } from "./constants";
@@ -143,15 +144,35 @@ export async function handleRequest(
   if (sender === undefined || !Number.isSafeInteger(sender)) return ok();
   const nowMs = now();
   const repo = createRepo(createDb(env.DB));
+  const fetchFn = opts.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  const stopData = update.callback_query?.data;
+  /**
+   * 🛑 «Болить», а база лежить ще до обробника: сталий текст із 103 шлемо одразу (phase-8-pain.md, P8.2.4). Кнопку людина
+   * мала лише від бота, даних у тексті немає, тож доступ тут не вирішує. Не дійшло - виняток летить далі, Telegram повторить.
+   */
+  const orStop = async <T>(run: () => Promise<T>): Promise<T | "stopped"> => {
+    try {
+      return await run();
+    } catch (e) {
+      if (!isPainStopCb(stopData) || !env.TELEGRAM_BOT_TOKEN) throw e;
+      const s = painStop(parsePainCb(stopData!));
+      if (!(await sendMessage(env.TELEGRAM_BOT_TOKEN, sender, s.text, fetchFn, TELEGRAM_SEND_TIMEOUT_MS, s.keyboard)).ok) throw e;
+      console.warn("pain_stop_failed", { step: "webhook", error: errorName(e) });
+      return "stopped";
+    }
+  };
   // 4.7: виняток D1 у hasAccess летить далі — Worker відповідає 500, Telegram повторить.
-  if (!(await hasAccess(env, repo, sender, nowMs))) {
+  const access = await orStop(() => hasAccess(env, repo, sender, nowMs));
+  if (access === "stopped") return ok();
+  if (!access) {
     // 4.3–4.6: шлях запрошення; погашено — одразу крок 6 (дедуп уже зроблено в 4.4).
-    if (!(await redeemPath(update, sender, env, repo, nowMs, opts.fetch ?? ((input, init) => fetch(input, init))))) return ok();
+    if (!(await redeemPath(update, sender, env, repo, nowMs, fetchFn))) return ok();
     return runHandler(update, body, handler);
   }
 
   // 5. Дедуп (at-most-once): рядок лишається, навіть якщо обробник упаде.
-  if (!(await repo.markUpdateProcessed(update.update_id))) return ok();
+  const first = await orStop(() => repo.markUpdateProcessed(update.update_id));
+  if (first !== true) return ok();
   return runHandler(update, body, handler);
 }
 

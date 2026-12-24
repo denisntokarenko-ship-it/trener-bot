@@ -1401,3 +1401,72 @@ describe("нагадування — новий екран вправи замі
     expect(doCalls).toEqual([]);
   });
 });
+
+describe("P8.2.2, Г1 «Болить» і таймер", () => {
+  /** ✅ → відпочинок іде; [⋯ Ще] → [🩹 Болить]. */
+  async function resting(): Promise<void> {
+    await trening();
+    await press("✅");
+    expect((await doState(OWNER)).t).not.toBeNull();
+  }
+  const pains = async () => (await env.DB.prepare("SELECT level FROM pain_events").all<{ level: string }>()).results.map((r) => r.level);
+
+  it("P8.2.2 [🩹 Болить] знімає відпочинок до показу Е1; далі тиша", async () => {
+    await resting();
+    await press("⋯ Ще");
+    expect((await doState(OWNER)).t).not.toBeNull(); // саме меню відпочинку не чіпає
+    await press("🩹 Болить");
+    const s = await doState(OWNER);
+    expect([s.t, s.alarm]).toEqual([null, null]);
+    expect(await pains()).toEqual([]);
+    await runDurableObjectAlarm(stub(OWNER));
+    expect(sent).toEqual([]);
+  });
+
+  it("Г1 таймер зняти не вдалося: після 🛑 він мовчить і нічого не видаляє", async () => {
+    await resting();
+    const cancel = port.cancel;
+    port.cancel = async () => {
+      throw new Error("DO недоступний");
+    };
+    await press("⋯ Ще");
+    await press("🩹 Болить");
+    await press("🛑");
+    port.cancel = cancel;
+    expect(await pains()).toEqual(["sharp"]);
+    expect(view().text).toContain("Телефонуй 103");
+    await expire(OWNER);
+    await runDurableObjectAlarm(stub(OWNER));
+    expect(sent).toEqual([]);
+    expect(deletedIds()).toEqual([]);
+  });
+
+  it("Г1 alarm уже надсилав екран, коли натиснули 🛑: повідомлення з 103 не видалено", async () => {
+    await resting();
+    await press("⋯ Ще");
+    const open = button("🩹 Болить").callback_data;
+    const before = tg.calls.length;
+    onSend = async () => {
+      onSend = null;
+      await tap(open);
+      await press("🛑");
+    };
+    await expire(OWNER);
+    await runDurableObjectAlarm(stub(OWNER));
+    expect(tg.calls.slice(before).some((c) => c.method === "sendMessage" && String(c.payload.text).includes("Телефонуй 103"))).toBe(true);
+    expect(deletedIds()).toEqual([]);
+  });
+
+  it("[🪶] під час відпочинку: екран таймера далі показує легшу вагу", async () => {
+    await repo.setStartWeight(OWNER, 1, 50, 8, 0);
+    await resting();
+    await press("⋯ Ще");
+    await press("🩹 Болить");
+    await press("🩹 Дискомфорт");
+    await press("🪶");
+    await press("✅");
+    await expire(OWNER);
+    await runDurableObjectAlarm(stub(OWNER));
+    expect(sent.at(-1)!.text).toContain("Підхід 3/3 · ціль <b>40 кг");
+  });
+});

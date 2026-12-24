@@ -130,6 +130,16 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 
 **Відкат версії** - лише коли зламано сам знімок, на `a1ee5702` (прод до цього релізу, новизна вимкнена); таблиця `challenges` старому коду не заважає. Спершу дві перевірки: `SELECT count(*) FROM workout_slots sl JOIN workouts w ON w.id = sl.workout_id WHERE w.status = 'active' AND (sl.fresh = 1 OR sl.sets < sl.plan_sets)` - відкриті тренування зі свіжою вправою чи коротким днем; `SELECT count(*) FROM novelty_offers WHERE status IN ('a', 'b')` - прийняті заміни: вони в програмі людини, відкат коду їх не скасовує.
 
+## Реліз 8.2a — «Болить» (міграція `0021_pain_events`)
+
+`npx wrangler d1 migrations list DB --remote --env production`: незастосована лише `0021`. Далі: `npm run backup:prod` → bookmark → лічильники → `npm run db:migrate:prod` → `npm run deploy:prod` → `/health`. **Порядок «міграція → деплой» обов'язковий:** новий код без таблиці падає на `/trening`, `/prohrama`, кнопках вправи й ранковому нагадуванні. Старий код на новій схемі працює. Міграція створює лише порожню таблицю: `SELECT count(*) FROM pain_events` = 0, `workouts`, `workout_sets`, `program_exercises` ті самі.
+
+**Перевірка після деплою (тестовий акаунт):** `/trening` → [⋯ Ще] → [🩹 Болить] → [🛑] → окреме повідомлення з «103» → [↩️ Помилково] → екран вправи, `pain_events` = 0. Відпочинок, що йшов, гасне й не нагадує.
+
+**Відкат коду** - на попередню версію (`npx wrangler versions list --env production`), базу не чіпати. Перед ним: `SELECT count(*) FROM workouts w JOIN pain_events p ON p.workout_id = w.id WHERE w.status = 'active'` - у цих людей після відкату старий екран знову дасть підходи після 🛑 і повну вагу. Стирати 60-денні позначки старий крон не вміє: якщо відкат надовго - `DELETE FROM pain_events WHERE created_at < <зараз − 60 днів, мс>` руками.
+
+**Це дані про здоров'я.** Рядки з `pain_events` не вставляй у звіти, задачі й чат; для перевірок бери лише `count(*)`. Бекап і Time Travel тримають їх довше за 60 днів.
+
 ## Гості: змінити дату
 
 Діє менша з двох дат: `GUEST_ACCESS_UNTIL_MS` (`src/config.ts`) і `guest_access.until_ms`, знята при вході гостя. **Скоротити всім** - досить константи й деплою. **Продовжити** - константа, деплой, а тоді, після `npm run backup:prod`, рядки зі старою спільною датою: `UPDATE guest_access SET until_ms = <нова> WHERE until_ms = <стара>`. Гостя, якого відкликали окремо (інша `until_ms`), умова не чіпає.

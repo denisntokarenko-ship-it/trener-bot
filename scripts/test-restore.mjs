@@ -70,7 +70,7 @@ function fill(dir, { before0016 }) {
   wrangler(dir, ['d1', 'execute', DB, '--local', '--file', join(tmp, 'seed.sql')]);
   // Стан прода до 0016: вправ 31–56, стовпця pool і всього, що додали пізніші міграції, ще немає.
   if (before0016) {
-    sql(dir, 'DELETE FROM exercise_substitutes WHERE exercise_id > 30 OR substitute_id > 30; DELETE FROM exercises WHERE id > 30; ALTER TABLE exercises DROP COLUMN pool; DROP TABLE workout_slots; DROP TABLE novelty_offers; DROP TABLE challenges; ALTER TABLE users DROP COLUMN novelty; ALTER TABLE users DROP COLUMN novelty_offered_at;');
+    sql(dir, 'DELETE FROM exercise_substitutes WHERE exercise_id > 30 OR substitute_id > 30; DELETE FROM exercises WHERE id > 30; ALTER TABLE exercises DROP COLUMN pool; DROP TABLE workout_slots; DROP TABLE pain_events; DROP TABLE novelty_offers; DROP TABLE challenges; ALTER TABLE users DROP COLUMN novelty; ALTER TABLE users DROP COLUMN novelty_offered_at;');
   }
   sql(dir, `INSERT INTO workouts (user_id, program_day_id, status, started_at, finished_at, effort)
   SELECT 369, id, 'done', 1000, 2000, 3 FROM program_days WHERE code = 'A' LIMIT 1;
@@ -82,9 +82,10 @@ INSERT INTO reminders_sent (user_id, kind, local_date, sent_at, message_id) VALU
 INSERT INTO chat_turns (user_id, role, text, created_at) VALUES (369, 'user', 'рядок 1;' || char(10) || 'рядок 2 ''в лапках''; "ще"', 1);`);
   if (!before0016) {
     sql(dir, 'INSERT INTO workout_slots (workout_id, program_exercise_id, position, exercise_id, sets, plan_sets) SELECT w.id, pe.id, pe.position, pe.exercise_id, pe.sets, pe.sets FROM workouts w JOIN program_exercises pe ON pe.program_day_id = w.program_day_id;');
+    sql(dir, "INSERT INTO pain_events (user_id, workout_id, exercise_id, level, sets_done, created_at) SELECT w.user_id, w.id, s.exercise_id, 'mild', 1, 1500 FROM workouts w JOIN workout_sets s ON s.workout_id = w.id AND s.set_no = 1;");
   }
   const n = counts(dir);
-  for (const t of [...(before0016 ? [] : ['workout_slots']), 'users', 'exercises', 'exercise_substitutes', 'programs', 'workouts', 'workout_sets', 'body_weights', 'reminders_sent', 'chat_turns']) {
+  for (const t of [...(before0016 ? [] : ['workout_slots', 'pain_events']), 'users', 'exercises', 'exercise_substitutes', 'programs', 'workouts', 'workout_sets', 'body_weights', 'reminders_sent', 'chat_turns']) {
     if (!(n[t] > 0)) throw new Error(`фікстура: у джерелі ${t} = ${n[t]}`);
   }
   return n;
@@ -148,8 +149,8 @@ const oldDst = restore(backup(old, 'old'), 'old-dst', BEFORE_0016);
 report('відновлення дампу, знятого до 0016', beforeOld, counts(oldDst));
 configure(oldDst, MIGRATIONS);
 for (let run = 0; run < 2; run++) wrangler(oldDst, ['d1', 'migrations', 'apply', DB, '--local']);
-// Знімків у старому дампі немає: таблицю створює 0017, і заповнення в ній немає навмисно.
-report('після міграцій 0016+ (двічі) — як джерело після 0016', { ...before, workout_slots: 0 }, counts(oldDst));
+// Знімків і позначок «болить» (0021) у старому дампі немає: таблицю знімків створює 0017, і заповнення в ній немає навмисно.
+report('після міграцій 0016+ (двічі) — як джерело після 0016', { ...before, workout_slots: 0, pain_events: 0 }, counts(oldDst));
 const same = JSON.stringify(catalog(oldDst)) === JSON.stringify(catalog(src));
 if (!same) failed++;
 console.log(`${same ? 'ok  ' : 'FAIL'} вправи й заміни після міграції 0016 побайтно ті самі, що в джерелі`);

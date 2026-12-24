@@ -69,6 +69,14 @@ export const GOAL_BANDS: Record<GoalKey, { add: number; cut: number }> = {
   other: { add: -45, cut: 45 },
 };
 
+// --- «Болить» (docs/spec/phase-8-pain.md) ---
+
+/** Скільки днів живе позначка: вісім щотижневих сесій - усе вікно правил росту. Стирає крон. */
+export const PAIN_KEEP_DAYS = 60;
+export const PAIN_TTL_MS = PAIN_KEEP_DAYS * 24 * 60 * 60 * 1000;
+/** Легша вага - стільки відсотків від поточної. */
+export const PAIN_LIGHTER_PCT = 80;
+
 // --- Фаза 4: ШІ-тренер (docs/spec/phase-4.md, розділи 1–2; ціни й ліміти виклику чату додає 4.2). ---
 
 /** Пропозиція ШІ живе стільки від створення, потім `expired` (ледаче й кроном). */
