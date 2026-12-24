@@ -408,9 +408,14 @@ describe("P7.6 застій, стеля, повернення", () => {
     const seen: WorkoutRecord[] = [{ startedAt: T0, slots: [{ slotId: 9, fresh: null, rows: [{ exerciseId: 7, skipped: false }] }] }];
     const mid = card(d, s, { ...NOVICE, level: "mid" }, { justDone: new Set([1]), history: seen });
     expect(swapOffer(mid)!.to).toBe(idOf("barbell-front-squat"));
-    // Штангу не міняємо на гантель, доки є тренажер, навіть уже знайомий; немає — тоді гантель.
-    expect(swapOffer({ ...input, history: seen })!.to).toBe(7);
+    // Тренажер уже пробували або він у програмі — тоді гантель: між двома вправами по колу не ганяємо.
+    expect(swapOffer({ ...input, history: seen })!.to).toBe(idOf("goblet-squat"));
     expect(swapOffer(card(day([[1, 3, 6, 10], [7, 3, 6, 10]]), s, NOVICE, { justDone: new Set([1]) }))!.to).toBe(idOf("goblet-squat"));
+    // Вправу поставила картка — застій доводять лише сесії після неї; картка іншого слота чи вправи ні до чого.
+    const placedAt = (n: number) => ({ ...input, placed: [{ slotId: 1, to: 1, at: T0 + n * 3 * DAY }] });
+    expect(swapOffer(placedAt(0))).toBe(null);
+    expect(swapOffer(placedAt(-1))).not.toBe(null);
+    expect(swapOffer({ ...input, placed: [{ slotId: 2, to: 1, at: T0 + 30 * DAY }, { slotId: 1, to: 7, at: T0 + 30 * DAY }] })).not.toBe(null);
   });
 
   it("P7.6.1 опору не міняють на ізоляцію, навіть коли інших кандидатів немає", () => {

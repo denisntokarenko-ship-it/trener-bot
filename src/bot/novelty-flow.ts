@@ -3,7 +3,7 @@
 // Нічого не змінює без згоди: рівень `off` і NULL — той самий бот, що до Фази 7.
 import { GrammyError, InlineKeyboard, type Context } from "grammy";
 import { CARD_MIN_DONE, NOVELTY_OFFER_AFTER } from "../config";
-import { parseLimits, type NoveltyState, type OfferKind, type OfferPayload, type ProfileRow, type Repo, type Workout, type WorkoutSetRow } from "../db/repo";
+import { parseLimits, type NoveltyContext, type NoveltyState, type OfferKind, type OfferPayload, type ProfileRow, type Repo, type Workout, type WorkoutSetRow } from "../db/repo";
 import { guideFor } from "../domain/exercise-guide";
 import {
   CHALLENGES, blockDue, blockGrowth, blockVariants, canAddSets, challengeDue, challengeOptions, ladderOffer, noveltyLevel, pickChallenge, pickFresh, setsChange, swapOffer,
@@ -63,6 +63,15 @@ interface Card {
   keyboard: (id: number) => InlineKeyboard;
 }
 
+/** Назви замін. Вправа стоїть у двох днях програми — підписуємо, у якому міняємо: в іншому вона лишається. */
+function swapNames({ program, dayNames, catalog }: Pick<NoveltyContext, "program" | "dayNames" | "catalog">, pairs: OfferPayload["a"]): { from: string; to: string }[] {
+  const name = (id: number): string => catalog.get(id)?.nameUk ?? "";
+  return pairs.map(([slotId, from, to]) => {
+    const day = program.filter((d) => d.slots.some((s) => s.exerciseId === from)).length > 1 ? program.find((d) => d.slots.some((s) => s.id === slotId)) : undefined;
+    return { from: day ? `${name(from)} (${dayNames.get(day.id) ?? ""})` : name(from), to: name(to) };
+  });
+}
+
 export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolean) {
   /** Одноразова пропозиція рівня; заявку вже взято. Відправка не вдалась — знімаємо її, спитаємо наступного разу. */
   async function sendLevel(ctx: Context, userId: number, claimedAt: number): Promise<void> {
@@ -78,12 +87,7 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
   /** Перша картка, що підходить; `blockEmpty` — блок скінчився, та міняти нема на що (лічильник однаково йде з нуля). */
   function chooseCard(s: NoveltyState, input: Omit<CardInput, "offered">): { card: Card | null; blockEmpty: boolean } {
     const name = (id: number): string => s.catalog.get(id)?.nameUk ?? "";
-    // Та сама вправа в двох днях — два рядки з різними замінами: підписуємо, де який.
-    const names = (swaps: readonly Swap[]) =>
-      swaps.map((x) => {
-        const day = swaps.filter((y) => y.from === x.from).length > 1 ? s.program.find((d) => d.slots.some((slot) => slot.id === x.slotId)) : undefined;
-        return { from: day ? `${name(x.from)} (${s.dayNames.get(day.id) ?? ""})` : name(x.from), to: name(x.to) };
-      });
+    const names = (swaps: readonly Swap[]) => swapNames(s, pairs(swaps));
     const pairs = (swaps: readonly Swap[]): OfferPayload["a"] => swaps.map((x) => [x.slotId, x.from, x.to]);
 
     const since = Math.max(s.programCreatedAt, ...s.offers.filter((o) => o.kind === "block").map((o) => o.createdAt));
@@ -104,7 +108,8 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     }
     // Щойно вирішили — даємо попрацювати.
     if (inBlock < CARD_MIN_DONE) return { card: null, blockEmpty };
-    const card: CardInput = { ...input, offered: s.offers.flatMap((o) => (o.kind !== "block" && o.slotId !== null && o.createdAt >= since ? [{ kind: o.kind, slotId: o.slotId, from: o.payload.a[0]![1] }] : [])) };
+    const placed = s.offers.flatMap((o) => (o.status === "a" || o.status === "b" ? o.payload[o.status].map(([slotId, , to]) => ({ slotId, to, at: o.decidedAt ?? o.createdAt })) : []));
+    const card: CardInput = { ...input, placed, offered: s.offers.flatMap((o) => (o.kind !== "block" && o.slotId !== null && o.createdAt >= since ? [{ kind: o.kind, slotId: o.slotId, from: o.payload.a[0]![1] }] : [])) };
     const accepted = s.offers.flatMap((o) => (o.kind === "harder" && o.status === "a" ? [{ slotId: o.payload.a[0]![0], from: o.payload.a[0]![1], to: o.payload.a[0]![2], decidedAt: o.decidedAt ?? o.createdAt }] : []));
     const offer: Offer | null = ladderOffer(card, accepted) ?? swapOffer(card);
     if (!offer) return { card: null, blockEmpty };
@@ -113,7 +118,7 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     return {
       card: {
         kind: offer.kind, slotId: offer.slotId, payload: { a: pairs([offer]), b: [] },
-        text: offerText(offer.why, name(offer.from), to.nameUk, s.catalog.get(offer.from)?.equipment === "bodyweight", easier),
+        text: offerText(offer.why, names([offer])[0]!.from, to.nameUk, s.catalog.get(offer.from)?.equipment === "bodyweight", easier),
         keyboard: (id) => new InlineKeyboard().text(offer.kind === "easier" ? OFFER_BTN.back : OFFER_BTN.take, `z:o:${id}:a`).text(OFFER_BTN.keep, `z:o:${id}:n`),
       },
       blockEmpty,
@@ -202,9 +207,12 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
   async function decide(ctx: Context, userId: number, id: number, choice: "a" | "b" | "n"): Promise<string | undefined> {
     const offer = await repo.getNoveltyOffer(userId, id);
     if (!offer) return NOVELTY_STALE;
+    let applied: { from: string; to: string }[] = [];
     if (choice !== "n" && offer.status === "pending") {
       // Обмеження, рівень чи місце могли змінити після картки: звіряємо всю заміну за поточним профілем.
-      const [{ catalog }, profile] = await Promise.all([repo.getNoveltyContext(userId), repo.getProfile(userId)]);
+      const [context, profile] = await Promise.all([repo.getNoveltyContext(userId), repo.getProfile(userId)]);
+      const { catalog } = context;
+      applied = swapNames(context, offer.payload[choice]);
       const plan = planProfile(profile);
       if (!offer.payload[choice].every(([, , to]) => catalog.has(to) && fitsProfile(catalog.get(to)!, plan))) await repo.expireNoveltyOffer(userId, id, now());
     }
@@ -222,12 +230,9 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
       case "kept":
         await quietEdit(() => ctx.editMessageText(OFFER_KEPT));
         return undefined;
-      case "applied": {
-        const pairs = offer.payload[choice as "a" | "b"];
-        const names = new Map((await repo.getExercises(pairs.flatMap(([, from, to]) => [from, to]))).map((e) => [e.id, e.nameUk]));
-        await quietEdit(() => ctx.editMessageText(offerAppliedText(pairs.map(([, from, to]) => ({ from: names.get(from) ?? "", to: names.get(to) ?? "" })))));
+      case "applied":
+        await quietEdit(() => ctx.editMessageText(offerAppliedText(applied)));
         return undefined;
-      }
     }
   }
 

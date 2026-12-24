@@ -145,6 +145,14 @@ describe("P7.5 оновлення блоку", () => {
     await run("UPDATE program_exercises SET exercise_id = 3 WHERE id = 8");
     await series(12);
     expect(bot.view().text).toMatch(/<b>А:<\/b> Тяга верхнього блока \(Все тіло A\) → <b>.+<\/b>; Тяга верхнього блока \(Все тіло B\) → /);
+    await bot.press("Взяти А");
+    expect(bot.view().text).toMatch(/^✅ Програму оновлено: Тяга верхнього блока \(Все тіло A\) → <b>.+<\/b>; Тяга верхнього блока \(Все тіло B\) → /);
+  });
+
+  it("міняємо вправу в одному дні, а в іншому вона лишається — день підписано", async () => {
+    await run("UPDATE program_exercises SET exercise_id = 1 WHERE id = 6");
+    await series(7, (s, n) => ({ weight: 60, reps: s.exercise.id === 1 ? 8 : wave(n) }));
+    expect(bot.view().text).toContain("<b>Присідання зі штангою (Все тіло A)</b> - давно без зростання.");
   });
 
   it("після скороченого тренування картки немає, рівня не питають; наступне повне — питає", async () => {
@@ -343,7 +351,19 @@ describe("P7.6 застій і важчий варіант", () => {
     await bot.fresh();
     await repo.setNovelty(OWNER, "some", T0);
     await series(9, weights([40, 45, 40, 45, 40]));
-    expect(bot.view().text).toContain("<i>Чому: вага вдруге повернулась до 40 кг.</i>");
+    expect(bot.view().text).toContain("<i>Чому: вага вдруге відкотилась, зараз 40 кг.</i>");
+  });
+
+  it("вправу щойно повернула картка — після одного тренування знову міняти не пропонуємо; застій рахуємо наново", async () => {
+    await series(7, flat);
+    await run("UPDATE novelty_offers SET payload_json = '{\"a\":[[1,7,1]],\"b\":[]}', kind = 'swap', status = 'a', decided_at = ?, created_at = ?", bot.now - 1, T0 - 1);
+    await run("UPDATE programs SET created_at = ?", bot.now - 1); // до кінця блоку далеко
+    await series(4, flat, { from: 7 }); // дні A після картки: 8, 10
+    expect((await offers()).length).toBe(1);
+    await series(2, flat, { from: 11 }); // 12 — третій
+    expect((await offers()).length).toBe(1);
+    await series(2, flat, { from: 13 }); // 14 — четвертий
+    expect((await offers()).filter((o) => o.kind === "swap")).toHaveLength(2);
   });
 
   it("опорі, що щойно отримала +1, заміни не пропонуємо", async () => {

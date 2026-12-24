@@ -181,6 +181,8 @@ export interface PrescriptionHistory {
 /** Вхід вибору новизни: програма, каталог вправ (з назвами для карток) і минулі тренування людини. */
 export interface NoveltyContext {
   program: ProgramDayRef[];
+  /** program_days.id → назва дня, як на екранах. */
+  dayNames: Map<number, string>;
   catalog: Map<number, NoveltyExercise & { nameUk: string }>;
   history: WorkoutRecord[];
 }
@@ -207,8 +209,6 @@ export type DecideOutcome = "applied" | "kept" | "already" | "active" | "changed
 export interface NoveltyState extends NoveltyContext {
   programId: number;
   programCreatedAt: number;
-  /** program_days.id → назва дня, як на екранах. */
-  dayNames: Map<number, string>;
   /** Початки `done`-тренувань активної програми. */
   doneStarts: number[];
   /** Оцінки останніх `done` людини, від старших. */
@@ -491,6 +491,8 @@ function toProposal(r: ProposalRow): ProposalView {
 }
 interface SlotRow {
   day_id: number;
+  day_code: string;
+  day_title: string | null;
   id: number;
   position: number;
   exercise_id: number;
@@ -518,7 +520,7 @@ function contextStatements(d1: D1Database, userId: number): D1PreparedStatement[
   return [
     d1
       .prepare(
-        `SELECT d.id AS day_id, pe.id, pe.position, pe.exercise_id, pe.sets, pe.rep_min, pe.rep_max
+        `SELECT d.id AS day_id, d.code AS day_code, d.title AS day_title, pe.id, pe.position, pe.exercise_id, pe.sets, pe.rep_min, pe.rep_max
          FROM programs p JOIN program_days d ON d.program_id = p.id JOIN program_exercises pe ON pe.program_day_id = d.id
          WHERE p.user_id = ? AND p.active = 1 ORDER BY d.position, pe.position`,
       )
@@ -556,7 +558,8 @@ function readContext([slots, items, seen]: ContextResults): NoveltyContext {
     if (last?.id !== r.id) history.push((last = { id: r.id, record: { startedAt: r.started_at, slots: [] } }));
     last.record.slots.push({ slotId: r.slot_id, fresh: r.fresh, rows: [{ exerciseId: r.exercise_id, skipped: r.skipped === 1 }] });
   }
-  return { program, catalog, history: history.map((h) => h.record) };
+  const dayNames = new Map(slots.results.map((r) => [r.day_id, r.day_title?.trim() ? r.day_title : `День ${r.day_code}`]));
+  return { program, dayNames, catalog, history: history.map((h) => h.record) };
 }
 
 interface StateSetRow {
@@ -976,7 +979,7 @@ export function createRepo(db: Db) {
       const active = "(SELECT p.id FROM programs p WHERE p.user_id = ?1 AND p.active = 1)";
       const res = await d1.batch([
         ...contextStatements(d1, userId),
-        d1.prepare("SELECT p.id, p.created_at, d.id AS day_id, d.code, d.title FROM programs p JOIN program_days d ON d.program_id = p.id WHERE p.user_id = ? AND p.active = 1").bind(userId),
+        d1.prepare("SELECT id, created_at FROM programs WHERE user_id = ? AND active = 1").bind(userId),
         d1
           .prepare(
             `SELECT w.started_at FROM workouts w JOIN program_days d ON d.id = w.program_day_id
@@ -1008,7 +1011,7 @@ export function createRepo(db: Db) {
         d1.prepare(`SELECT ${OFFER_COLUMNS} FROM novelty_offers WHERE user_id = ?1 AND program_id = ${active} ORDER BY id`).bind(userId),
         d1.prepare("SELECT code, created_at AS at, value FROM challenges WHERE user_id = ? ORDER BY id").bind(userId),
       ]);
-      const [program, done, recent, sets, offers, challenges] = res.slice(3) as [D1Result<{ id: number; created_at: number; day_id: number; code: string; title: string | null }>, D1Result<{ started_at: number }>, D1Result<{ effort: number | null; shortened: number }>, D1Result<StateSetRow>, D1Result<OfferRow>, D1Result<NoveltyState["challenges"][number]>];
+      const [program, done, recent, sets, offers, challenges] = res.slice(3) as [D1Result<{ id: number; created_at: number }>, D1Result<{ started_at: number }>, D1Result<{ effort: number | null; shortened: number }>, D1Result<StateSetRow>, D1Result<OfferRow>, D1Result<NoveltyState["challenges"][number]>];
       const own = program.results[0];
       if (!own) return null;
       const byExercise = new Map<number, { session: SlotSession & HistorySession; planSets: number }[]>();
@@ -1026,7 +1029,6 @@ export function createRepo(db: Db) {
         ...readContext(res.slice(0, 3) as ContextResults),
         programId: own.id,
         programCreatedAt: own.created_at,
-        dayNames: new Map(program.results.map((d) => [d.day_id, d.title?.trim() ? d.title : `День ${d.code}`])),
         doneStarts: done.results.map((r) => r.started_at),
         recent: recent.results.map((r) => ({ effort: r.effort, shortened: r.shortened === 1 })).reverse(),
         sessions: new Map([...byExercise].map(([id, list]) => [id, skipCut(list)])),

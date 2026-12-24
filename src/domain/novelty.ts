@@ -314,11 +314,13 @@ function window(all: Sessions, exercise: NoveltyExercise, slot: ProgressionSlot,
 /**
  * Застій опори: три переходи поспіль без росту, або коло великого кроку — за 8 сесій вага вдруге відкотилась до того
  * самого рівня (чи нижче) і зараз стоїть на ньому. Відкати, кожен вищий за попередній, і новий максимум — це ріст.
+ * `since` — коли вправу поставила в слот картка: сесії до того не доводять, що вона не росте тепер.
  */
-export function stallReason(all: Sessions, exercise: NoveltyExercise, slot: ProgressionSlot): "flat" | "circle" | null {
-  const four = window(all, exercise, slot, { n: 4 });
+export function stallReason(all: Sessions, exercise: NoveltyExercise, slot: ProgressionSlot, since = 0): "flat" | "circle" | null {
+  const keep = (s: SlotSession): boolean => s.startedAt > since;
+  const four = window(all, exercise, slot, { n: 4, keep });
   if (four && four.every((x, i) => i === 0 || !grew(four[i - 1]!.a, x.a))) return "flat";
-  const eight = window(all, exercise, slot, { n: 8, min: 3 });
+  const eight = window(all, exercise, slot, { n: 8, min: 3, keep });
   const weights = eight?.map((x) => x.a.weightKg) ?? [];
   const [before, low] = weights.filter((w, i) => i > 0 && w < weights[i - 1]!).slice(-2);
   return low !== undefined && low <= before! && weights.at(-1) === low ? "circle" : null;
@@ -352,6 +354,8 @@ export interface CardInput extends PickContext {
   sessions: Sessions;
   history: readonly WorkoutRecord[];
   offered: readonly OfferedInBlock[];
+  /** Вправи, які в слот поставила прийнята картка будь-якого виду, і коли. */
+  placed?: readonly { slotId: number; to: number; at: number }[];
 }
 
 /** Слоти щойно закінченого дня, чия вправа програми справді робилась, за position. */
@@ -409,7 +413,7 @@ export function ladderOffer(input: CardInput, accepted: readonly AcceptedHarder[
   return null;
 }
 
-/** Снаряди, де вага росте далеко: опору на них не міняємо на гантелі, доки є рівня їй. */
+/** Снаряди, де вага росте далеко: опору на них міняємо на гантелі, лише коли всі такі вже пробували. */
 const LOADABLE = new Set(["barbell", "machine", "cable"]);
 
 /** Заміна опори після застою: один варіант того самого пулу, лише багатосуглобовий. */
@@ -418,11 +422,12 @@ export function swapOffer(input: CardInput): Offer | null {
   const seen = lastSeen(input.history);
   for (const { slot, ex } of doneSlots(input, referenceSlots(input.day, input.catalog))) {
     if (offeredBefore(input, "swap", slot)) continue;
-    const reason = stallReason(input.sessions, ex, slot);
+    const since = Math.max(0, ...(input.placed ?? []).filter((p) => p.slotId === slot.id && p.to === ex.id).map((p) => p.at));
+    const reason = stallReason(input.sessions, ex, slot, since);
     if (!reason) continue;
     const list = candidates(slot, [ex.pool], input, new Set()).filter((e) => e.kind === "compound");
     const ranked = rankPool(list, ex.kind, seen);
-    const best = (LOADABLE.has(ex.equipment) ? ranked.find((e) => LOADABLE.has(e.equipment)) : undefined) ?? ranked[0];
+    const best = (LOADABLE.has(ex.equipment) ? ranked.find((e) => LOADABLE.has(e.equipment) && !seen.has(e.id)) : undefined) ?? ranked[0];
     if (!best) continue;
     const weightKg = analyzeSession(counted(input.sessions.byExercise.get(ex.id)).at(-1)!, slot)!.weightKg;
     return { kind: "swap", slotId: slot.id, from: ex.id, to: best.id, why: { code: "stall", kind: reason, weightKg } };

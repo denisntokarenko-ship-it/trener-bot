@@ -1083,7 +1083,7 @@ export function offerText(why: Why, from: string, to: string, bodyweight: boolea
     case "easier":
       return [`↩️ ${a} поки заважко. Повернути ${b}?`, `<i>Чому: двічі не вийшло ${why.repMin} повторів.</i>`].join("\n");
     case "stall": {
-      const reason = bodyweight ? "4 тренування без зростання повторів" : why.kind === "flat" ? `4 тренування без зростання, зараз ${fmtKg(why.weightKg)} кг` : `вага вдруге повернулась до ${fmtKg(why.weightKg)} кг`;
+      const reason = bodyweight ? "4 тренування без зростання повторів" : why.kind === "flat" ? `4 тренування без зростання, зараз ${fmtKg(why.weightKg)} кг` : `вага вдруге відкотилась, зараз ${fmtKg(why.weightKg)} кг`;
       return [`🔁 ${a} - давно без зростання. Можна змінити на ${b}.`, `<i>Чому: ${reason}.</i>`].join("\n");
     }
     default:
