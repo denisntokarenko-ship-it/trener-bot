@@ -1,0 +1,69 @@
+# Мутанти Z «безпечні заміни»: обмеження й місце діють для меню заміни й пропозицій ШІ.
+test = "npx vitest run --reporter=dot test/safe-substitutes.test.ts"
+timeout = 90
+
+[[mutant]]
+id = "Z1"
+file = "src/db/repo.ts"
+old = '''NOT EXISTS (SELECT 1 FROM exercises fe'''
+new = '''1 OR NOT EXISTS (SELECT 1 FROM exercises fe'''
+why = "фільтра немає"
+match = "заміни враховують"
+
+[[mutant]]
+id = "Z2"
+file = "src/db/repo.ts"
+old = '''(fp.place = 'home' AND COALESCE(fe.place, 'gym') <> 'both') OR '''
+new = ''''''
+why = "удома пропонує вправи із залу"
+match = "усі поєднання"
+
+[[mutant]]
+id = "Z3"
+file = "src/db/repo.ts"
+old = '''fp.user_id = ${user} WHERE'''
+new = '''1 = 1 WHERE'''
+why = "обмеження чужої людини"
+match = "інша людина"
+
+[[mutant]]
+id = "Z4"
+file = "src/db/repo.ts"
+old = '''                 AND ${fitsUser("?6", "?3")}
+'''
+new = ''''''
+why = "стара картка ставить протипоказану вправу"
+match = "стара картка"
+
+[[mutant]]
+id = "Z5"
+file = "src/db/repo.ts"
+old = '''${LIMITS.map('''
+new = '''${LIMITS.slice(1).map('''
+why = "одне обмеження не враховано"
+match = "усі поєднання"
+
+[[mutant]]
+id = "Z6"
+file = "src/bot/workout-flow.ts"
+old = '''repo.getSubstitutes(userId, slot.exercise.id)'''
+new = '''repo.getSubstitutes(0, slot.exercise.id)'''
+why = "кнопка «Замінити» без фільтра"
+match = "меню"
+
+[[mutant]]
+id = "Z7"
+file = "src/ai/tools.ts"
+old = '''c.repo.getSubstitutes(c.userId, slot.exercise.id);'''
+new = '''c.repo.getSubstitutes(0, slot.exercise.id);'''
+why = "ШІ бачить протипоказані заміни"
+match = "get_program"
+
+[[mutant]]
+id = "Z8"
+file = "src/bot/chat-flow.ts"
+old = '''  unfit: PROPOSAL_UNFIT,
+'''
+new = ''''''
+why = "причину відмови приховано"
+match = "справжню причину"
