@@ -155,7 +155,7 @@ async function seedWorkout(day: ProgramDay, at: number, weight: number, reps = 8
 }
 async function squatSwap(): Promise<{ slotId: number; toId: number; fromId: number }> {
   const slot = dayA.slots[0]!;
-  const to = (await repo.getSubstitutes(slot.exercise.id)).find((s) => !dayA.slots.some((x) => x.exercise.id === s.id))!;
+  const to = (await repo.getSubstitutes(OWNER, slot.exercise.id)).find((s) => !dayA.slots.some((x) => x.exercise.id === s.id))!;
   return { slotId: slot.id, toId: to.id, fromId: slot.exercise.id };
 }
 const proposeSwap = async (id = "tu1"): Promise<Block> => {

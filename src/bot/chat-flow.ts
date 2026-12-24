@@ -50,6 +50,7 @@ import {
   PROPOSAL_NEW_EXERCISE,
   PROPOSAL_REJECTED,
   PROPOSAL_STALE,
+  PROPOSAL_UNFIT,
   PROPOSAL_TARGET_TODAY,
   SOMETHING_WRONG,
   esc,
@@ -79,6 +80,7 @@ const OUTCOME_TOAST: Partial<Record<ApplyOutcome, string>> = {
   target_today: PROPOSAL_TARGET_TODAY,
   duplicate: PROPOSAL_DUPLICATE,
   stale: PROPOSAL_STALE,
+  unfit: PROPOSAL_UNFIT,
   missing: PROPOSAL_GONE,
 };
 /** Тимчасові відмови: пропозиція лишається `pending`, кнопки лишаються. */

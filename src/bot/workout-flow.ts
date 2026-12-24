@@ -139,13 +139,13 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
   };
 
   /** Заміни, доступні слоту: каталог мінус вправи дня мінус уже виконані в тренуванні. */
-  async function available(day: ProgramDay, sets: readonly WorkoutSetRow[], slot: Slot): Promise<Exercise[]> {
+  async function available(userId: number, day: ProgramDay, sets: readonly WorkoutSetRow[], slot: Slot): Promise<Exercise[]> {
     const used = new Set([...day.slots.map((s) => s.exercise.id), ...sets.map((s) => s.exerciseId)]);
-    return (await repo.getSubstitutes(slot.exercise.id)).filter((x) => !used.has(x.id));
+    return (await repo.getSubstitutes(userId, slot.exercise.id)).filter((x) => !used.has(x.id));
   }
 
   /** Перевірка p/e з кнопки за таблицею «Перевірка кнопки»; null — «Кнопка застаріла». */
-  async function resolve(day: ProgramDay, sets: readonly WorkoutSetRow[], p: number, e: number): Promise<Resolved | null> {
+  async function resolve(userId: number, day: ProgramDay, sets: readonly WorkoutSetRow[], p: number, e: number): Promise<Resolved | null> {
     const slot = day.slots.find((s) => s.id === p);
     if (!slot) return null;
     const rows = sets.filter((s) => s.programExerciseId === slot.id);
@@ -156,7 +156,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       return exercise ? { slot, rows, exercise } : null;
     }
     if (e === slot.exercise.id) return { slot, rows, exercise: slot.exercise };
-    const sub = (await available(day, sets, slot)).find((x) => x.id === e);
+    const sub = (await available(userId, day, sets, slot)).find((x) => x.id === e);
     return sub ? { slot, rows, exercise: sub } : null;
   }
 
@@ -186,7 +186,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       calibration: pres.reason === "calibration",
       easedFrom: pres.easedFrom,
       done: [...rows].sort((a, b) => a.setNo - b.setNo),
-      canSwap: rows.length === 0 && (await available(day, sets, slot)).length > 0,
+      canSwap: rows.length === 0 && (await available(userId, day, sets, slot)).length > 0,
       showCues: o.cues ?? false,
     };
   }
@@ -360,7 +360,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       case "k":
         return skip(ctx, userId, cb, workout, day, sets, current, memo);
       case "v": {
-        const v = await resolve(day, sets, cb.p, cb.e);
+        const v = await resolve(userId, day, sets, cb.p, cb.e);
         if (!v || v.exercise.equipment === "bodyweight") return current(ANSWER.stale);
         if (cb.n !== v.rows.length + 1) return current(ANSWER.staleShowCurrent);
         const state: AwaitState = { p: cb.p, e: cb.e, n: cb.n, r: cb.r, m: messageId ?? 0 };
@@ -376,17 +376,17 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         await edit(ctx, await screen(userId, workout, day, sets));
         return undefined;
       case "x": {
-        const v = await resolve(day, sets, cb.p, cb.e);
+        const v = await resolve(userId, day, sets, cb.p, cb.e);
         if (!v || v.rows.length > 0) return current(ANSWER.stale);
         const m = await model(userId, workout, day, sets, { exercise: v.exercise, g: cb.g, r: cb.r });
         if (!m) return current(ANSWER.stale);
         const view: ScreenView = { p: cb.p, n: m.setNo, e: cb.e, g: cb.g, r: cb.r };
         await track(view);
-        await edit(ctx, swapMenu(m, await available(day, sets, v.slot)), view);
+        await edit(ctx, swapMenu(m, await available(userId, day, sets, v.slot)), view);
         return undefined;
       }
       case "y": {
-        const v = await resolve(day, sets, cb.p, cb.e);
+        const v = await resolve(userId, day, sets, cb.p, cb.e);
         if (!v || v.rows.length > 0 || v.exercise.id === v.slot.exercise.id) return current(ANSWER.stale);
         const view: ScreenView = { p: cb.p, n: 1, e: cb.e };
         await track(view);
@@ -395,7 +395,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       }
       case "a":
       case "t": {
-        const v = await resolve(day, sets, cb.p, cb.e);
+        const v = await resolve(userId, day, sets, cb.p, cb.e);
         if (!v) return current(ANSWER.stale);
         if (cb.n !== v.rows.length + 1) return current(ANSWER.staleShowCurrent);
         const cues = cb.a === "t" && cb.t === 1;
@@ -429,7 +429,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     current: (text: string) => Promise<string>,
     memo: Memo,
   ): Promise<string | undefined> {
-    const v = await resolve(day, sets, cb.p, cb.e);
+    const v = await resolve(userId, day, sets, cb.p, cb.e);
     if (!v) return current(ANSWER.stale);
     const { slot, rows, exercise } = v;
     // set_no — з кнопки, а не з лічильника в БД: повторне натискання влучає в той самий рядок.
@@ -475,7 +475,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     current: (text: string) => Promise<string>,
     memo: Memo,
   ): Promise<string | undefined> {
-    const v = await resolve(day, sets, cb.p, cb.e);
+    const v = await resolve(userId, day, sets, cb.p, cb.e);
     if (!v) return current(ANSWER.stale);
     const { slot, rows, exercise } = v;
     if (cb.n === rows.length + 1 && cb.n <= slot.sets) {
@@ -516,7 +516,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       if (!pos) return null;
       let o: ScreenOpts = {};
       if (view && pos.slot.id === view.p && pos.rows.length + 1 === view.n) {
-        const v = await resolve(day, sets, view.p, view.e);
+        const v = await resolve(userId, day, sets, view.p, view.e);
         if (v) o = { exercise: v.exercise, g: view.g, r: view.r, cues: view.cues };
       }
       const m = await model(userId, w, day, sets, o);
@@ -647,7 +647,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       }
       const day = await repo.getProgramDay(userId, workout.dayCode);
       const sets = await repo.getWorkoutSets(userId, workout.id);
-      const v = day ? await resolve(day, sets, state.p, state.e) : null;
+      const v = day ? await resolve(userId, day, sets, state.p, state.e) : null;
       if (!day || !v) {
         await repo.setAwaitInput(userId, workout.id, null);
         await ctx.reply(hint ? `${NOT_UNDERSTOOD}\n${hint}` : NOT_UNDERSTOOD);
