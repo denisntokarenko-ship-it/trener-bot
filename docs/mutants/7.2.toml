@@ -120,8 +120,8 @@ match = "P7.7.3"
 [[mutant]]
 id = "M18"
 file = "src/domain/novelty.ts"
-old = '''return (s) => s.startedAt > cut && s.plannedSets === slot.sets;'''
-new = '''return (s) => s.startedAt > cut;'''
+old = '''s.plannedSets === slot.sets && a.performed'''
+new = '''a.performed'''
 why = "+1 за сесіями з іншою кількістю підходів"
 match = "P7.7.2"
 
@@ -302,9 +302,17 @@ match = "P7.6.9"
 [[mutant]]
 id = "M79"
 file = "src/domain/novelty.ts"
-old = '''return (s) => s.startedAt > cut && s.plannedSets === slot.sets;'''
-new = '''return (s) => s.startedAt !== cut && s.plannedSets === slot.sets;'''
+old = '''keep: (s) => s.slotId === slot.id });'''
+new = '''keep: (s) => s.plannedSets === slot.sets });'''
 why = "знятий підхід одразу повертається за старими сесіями"
+match = "P7.7.2"
+
+[[mutant]]
+id = "M79b"
+file = "src/domain/novelty.ts"
+old = '''keep: (s) => s.slotId === slot.id });'''
+new = '''keep: (s) => s.slotId > 0 });'''
+why = "+1 рахує сесії тієї ж вправи в іншому дні"
 match = "P7.7.2"
 
 [[mutant]]

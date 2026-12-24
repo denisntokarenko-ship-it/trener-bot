@@ -27,11 +27,12 @@ import {
   type Program,
   type ProgramDayRef,
   type Sessions,
+  type SlotSession,
   type WorkoutRecord,
 } from "../src/domain/novelty";
 import { fitsProfile, type Limit, type PlanProfile } from "../src/domain/plan";
 import { analyzeSession } from "../src/domain/progression";
-import { prescribeWithReturn, type DatedSession } from "../src/domain/return-break";
+import { prescribeWithReturn } from "../src/domain/return-break";
 import { AB, DAY, T0, TZ, allowed, catalog, day, idOf, programOf, session, sessionsOf, workout } from "./novelty-kit";
 
 const NOVICE: PlanProfile = { goal: "muscle", level: "novice", daysPerWeek: 3, sessionMin: 60, place: "gym", limits: [] };
@@ -211,7 +212,7 @@ describe("P7.4 свіжий слот", () => {
   it("P7.4.15 раз на місяць: опора росте, як без новизни; допоміжна — через раз, а не ніколи", () => {
     /** Ваги десяти появ вправи з такою паузою; людина тренується кожні 3 дні й щоразу робить повну стелю. */
     const weights = (level: Novelty, reference: boolean, gapDays: number): number[] => {
-      const sessions: DatedSession[] = [];
+      const sessions: SlotSession[] = [];
       const starts = Array.from({ length: 200 }, (_, i) => T0 + i * 3 * DAY);
       for (let n = 0; n < 7; n++) {
         const at = T0 + n * gapDays * DAY;
@@ -230,7 +231,7 @@ describe("P7.4 свіжий слот", () => {
   it("P7.4.15 утримання рахується лише після такої самої паузи й на тій самій вазі", () => {
     const at = T0 + 100 * DAY;
     const last = { ...session(0, 60, [10, 10, 10]), startedAt: at - 30 * DAY };
-    const hold = (prev: DatedSession) => holdAfterLongPause({ weightKg: 65, targetReps: 6, reason: "increase", easedFrom: null }, { level: "some", reference: false, sessions: [prev, last], slot, at, tz: TZ }).reason;
+    const hold = (prev: SlotSession) => holdAfterLongPause({ weightKg: 65, targetReps: 6, reason: "increase", easedFrom: null }, { level: "some", reference: false, sessions: [prev, last], slot, at, tz: TZ }).reason;
     const prev = (days: number, weightKg = 60, reps = [10, 10, 10]) => ({ ...session(0, weightKg, reps), startedAt: last.startedAt - days * DAY });
     expect(hold(prev(28))).toBe("increase");
     expect(hold(prev(27))).toBe("resume");
@@ -413,7 +414,7 @@ describe("P7.6 застій, стеля, повернення", () => {
 
   const HANG = idOf("hanging-leg-raise");
   const hang = day([[HANG, 3]]);
-  const twelve = (n: number): DatedSession[] => Array.from({ length: n }, (_, i) => session(i, 0, [12, 12, 12]));
+  const twelve = (n: number): SlotSession[] => Array.from({ length: n }, (_, i) => session(i, 0, [12, 12, 12]));
   const top = (n: number, profile: PlanProfile, extra: Partial<CardInput> = {}) => ladderOffer(card(hang, sessionsOf([[HANG, twelve(n)]]), profile, extra), []);
 
   it("P7.6.2 стеля: adv — носки до перекладини; novice, mid і shoulder — ні; одна сесія — ні", () => {
@@ -446,7 +447,7 @@ describe("P7.6 застій, стеля, повернення", () => {
     const LYING = idOf("lying-leg-raise");
     const d = day([[BUG, 3], [LYING, 3]]);
     const s = sessionsOf([[BUG, twelve(2)], [LYING, twelve(2)]]);
-    const next = (lying: DatedSession[]) => ladderOffer(card(d, sessionsOf([[BUG, twelve(2)], [LYING, lying]]), NOVICE, { justDone: new Set([BUG]) }), []);
+    const next = (lying: SlotSession[]) => ladderOffer(card(d, sessionsOf([[BUG, twelve(2)], [LYING, lying]]), NOVICE, { justDone: new Set([BUG]) }), []);
     expect(next([])).toBe(null);
     expect(next([session(0, 0, [6, 5, 5]), session(1, 0, [7, 6, 5])])).toBe(null);
     expect(next([session(0, 0, [9, 9, 9]), session(1, 0, [12, 12, 12])])).toBe(null);
@@ -454,7 +455,7 @@ describe("P7.6 застій, стеля, повернення", () => {
     expect(ladderOffer(card(d, s, { ...NOVICE, limits: ["shoulder"] }, { justDone: new Set([BUG]) }), [])).toBe(null);
   });
 
-  const paused = (gapDays: number, after: number): DatedSession[] => {
+  const paused = (gapDays: number, after: number): SlotSession[] => {
     const before = [0, 1, 2, 3].map((i) => session(i, 0, [12, 12, 12]));
     const back = before.at(-1)!.startedAt + gapDays * DAY;
     return [...before, ...Array.from({ length: after }, (_, i) => ({ ...session(0, 0, [12, 12, 12]), startedAt: back + i * 3 * DAY }))];
@@ -511,10 +512,10 @@ describe("P7.6 застій, стеля, повернення", () => {
 describe("P7.7 підходи", () => {
   /** День A: 3, 3, 3, 2 багатосуглобових і 3 ізоляції — 49 хв. */
   const A = day([[1, 3, 6, 10], [2, 3, 6, 10], [3, 3], [4, 2], [5, 3, 10, 15]]);
-  const grown: DatedSession[] = [session(0, 60, [10, 10, 10]), session(1, 65, [6, 6, 6]), session(2, 65, [7, 7, 7], { effort: 2 })];
-  const flat: DatedSession[] = [session(0, 60, [8, 8, 8]), session(1, 60, [8, 8, 8]), session(2, 60, [8, 8, 8])];
-  const change = (sessions: DatedSession[], extra: Partial<Parameters<typeof setsChange>[0]> = {}, d = A) =>
-    setsChange({ level: "some", day: d, program: [d], catalog, profile: NOVICE, justDone: new Set([1]), sessions: sessionsOf([[1, sessions]]), recent: [{ effort: 3, shortened: false }], ...extra });
+  const grown: SlotSession[] = [session(0, 60, [10, 10, 10]), session(1, 65, [6, 6, 6]), session(2, 65, [7, 7, 7], { effort: 2 })];
+  const flat: SlotSession[] = [session(0, 60, [8, 8, 8]), session(1, 60, [8, 8, 8]), session(2, 60, [8, 8, 8])];
+  const change = (sessions: SlotSession[], extra: Partial<Parameters<typeof setsChange>[0]> = {}, d = A) =>
+    setsChange({ level: "some", day: d, catalog, profile: NOVICE, justDone: new Set([1]), sessions: sessionsOf([[1, sessions]]), recent: [{ effort: 3, shortened: false }], ...extra });
 
   it("P7.7.1 приклад розділу 8: +1; оцінка 4, пропуск, перехід без росту — ні", () => {
     expect(dayMinutes(A.slots, catalog)).toBe(49);
@@ -540,21 +541,21 @@ describe("P7.7 підходи", () => {
 
   it("P7.7.1 дві опори готові — +1 тій, де підходів менше, хоч вона й нижче", () => {
     const d = day([[1, 4, 6, 10], [2, 3, 6, 10]]);
-    const up = (sets: number) => [0, 1, 2].map((i) => session(i, 60, Array.from({ length: sets }, () => 7 + i)));
-    const both = { level: "some", day: d, program: [d], catalog, profile: ADV, justDone: new Set([1, 2]), sessions: sessionsOf([[1, up(4)], [2, up(3)]]), recent: [{ effort: 3, shortened: false }] } as const;
+    const up = (slotId: number, sets: number) => [0, 1, 2].map((i) => session(i, 60, Array.from({ length: sets }, () => 7 + i), { slotId }));
+    const both = { level: "some", day: d, catalog, profile: ADV, justDone: new Set([1, 2]), sessions: sessionsOf([[1, up(1, 4)], [2, up(2, 3)]]), recent: [{ effort: 3, shortened: false }] } as const;
     expect(setsChange(both)).toEqual({ slotId: 2, from: 3, to: 4 });
   });
 
-  it("P7.7.2 опора у двох днях: рахуються лише сесії з підходами цього слота", () => {
-    const a = day([[1, 4, 6, 10], [2, 3]]);
+  it("P7.7.2 опора у двох днях: рахуються лише сесії цього слота, усі три — вже з поточною кількістю", () => {
     const b: ProgramDayRef = { id: 2, slots: [{ id: 11, position: 1, exerciseId: 1, sets: 3, repMin: 6, repMax: 10 }] };
-    // Дні чергуються: 4 підходи в A, 3 у B; повтори ростуть щоразу.
-    const mixed = [3, 4, 3, 4, 3].map((n, i) => session(i, 60, Array.from({ length: n }, () => 6 + i)));
-    const on = (d: ProgramDayRef, sessions: DatedSession[], program: Program = [a, b]) => change(sessions, { program }, d);
-    expect(on(b, mixed)).toEqual({ slotId: 11, from: 3, to: 4 });
-    expect(on(b, mixed.slice(1))).toBe(null);
-    // Чотирьох підходів у програмі вже немає (бот зняв один): сесії до зняття не дають одразу повернути підхід.
-    expect(on(b, mixed, [b])).toBe(null);
+    /** Дні A (слот 1) і B (слот 11) чергуються; повтори ростуть щоразу. */
+    const mixed = (...sets: number[]) => sets.map((n, i) => session(i, 60 + i * 5, Array.from({ length: n }, () => 8), { slotId: i % 2 ? 1 : 11 }));
+    expect(change(mixed(3, 4, 3, 4, 3), {}, b)).toEqual({ slotId: 11, from: 3, to: 4 });
+    expect(change(mixed(3, 4, 3, 4), {}, b)).toBe(null);
+    // B: 3 → 4 → знято до 3, а в A лишилось 4: давні сесії по 3 підходу не повертають, доки не буде трьох нових.
+    expect(change(mixed(3, 3, 3, 4, 4, 4, 4, 4, 3), {}, b)).toBe(null);
+    expect(change(mixed(3, 3, 3, 4, 4, 4, 4, 4, 3, 4, 3), {}, b)).toBe(null);
+    expect(change(mixed(3, 3, 3, 4, 4, 4, 4, 4, 3, 4, 3, 4, 3), {}, b)).toEqual({ slotId: 11, from: 3, to: 4 });
   });
 
   it("P7.7.8 тривалість дня: одностороння вправа — 80 с на підхід, двостороння — 40", () => {
@@ -582,16 +583,17 @@ describe("P7.7 підходи", () => {
   it("P7.7.8 health, день 43 хв, ліміт 30: перший +1 так (46), другий ні (49)", () => {
     const d = day([[1, 2], [2, 2], [3, 2], [4, 2], [23, 2], [27, 2]]);
     const profile: PlanProfile = { ...NOVICE, goal: "health", sessionMin: 30 };
-    const up = (i: number): DatedSession => session(i, 60, [10 + i, 10 + i]);
-    const up3 = (i: number): DatedSession => session(i, 60, [10 + i, 10 + i, 10 + i]);
-    const run = (slots: typeof d, bySessions: Array<[number, DatedSession[]]>) =>
-      setsChange({ level: "some", day: slots, program: [slots], catalog, profile, justDone: new Set([1, 2]), sessions: sessionsOf(bySessions), recent: [{ effort: 3, shortened: false }] });
+    const up = (i: number): SlotSession => session(i, 60, [10 + i, 10 + i]);
+    const up3 = (i: number): SlotSession => session(i, 60, [10 + i, 10 + i, 10 + i]);
+    const ofSecond = (list: SlotSession[]) => list.map((s) => ({ ...s, slotId: 2 }));
+    const run = (slots: typeof d, bySessions: Array<[number, SlotSession[]]>) =>
+      setsChange({ level: "some", day: slots, catalog, profile, justDone: new Set([1, 2]), sessions: sessionsOf(bySessions), recent: [{ effort: 3, shortened: false }] });
     expect(dayMinutes(d.slots, catalog)).toBe(43);
-    expect(run(d, [[1, [up(0), up(1), up(2)]], [2, [up(0), up(1), up(2)]]])).toEqual({ slotId: 1, from: 2, to: 3 });
+    expect(run(d, [[1, [up(0), up(1), up(2)]], [2, ofSecond([up(0), up(1), up(2)])]])).toEqual({ slotId: 1, from: 2, to: 3 });
     const grown = { ...d, slots: d.slots.map((s) => (s.id === 1 ? { ...s, sets: 3 } : s)) };
     expect(dayMinutes(grown.slots, catalog)).toBe(46);
     expect(dayMinutes(grown.slots.map((s) => (s.id === 2 ? { ...s, sets: 3 } : s)), catalog)).toBe(49);
-    expect(run(grown, [[1, [up3(0), up3(1), up3(2)]], [2, [up(0), up(1), up(2)]]])).toBe(null);
+    expect(run(grown, [[1, [up3(0), up3(1), up3(2)]], [2, ofSecond([up(0), up(1), up(2)])]])).toBe(null);
   });
 });
 

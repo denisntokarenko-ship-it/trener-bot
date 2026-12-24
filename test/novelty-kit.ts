@@ -1,8 +1,7 @@
 // Спільне для тестів рушія новизни (7.2): каталог сиду, програми A/B і з анкети, побудова історії й сесій.
 import { CATALOG, PROGRAM_DAYS } from "../scripts/seed-core";
-import type { NoveltyExercise, Program, ProgramDayRef, Sessions, WorkoutRecord } from "../src/domain/novelty";
+import type { NoveltyExercise, Program, ProgramDayRef, Sessions, SlotSession, WorkoutRecord } from "../src/domain/novelty";
 import { buildPlan, type PlanProfile } from "../src/domain/plan";
-import type { DatedSession } from "../src/domain/return-break";
 
 export const catalog: ReadonlyMap<number, NoveltyExercise> = new Map(
   CATALOG.map((e) => [e.id, { ...e, weightStepKg: e.stepKg, minWeightKg: e.minKg }]),
@@ -54,8 +53,9 @@ export function workout(d: ProgramDayRef, at: number, picks: readonly { slotId: 
 }
 
 /** Сесія: вага, повтори підходів; `planned` — sets слота (типово стільки ж, скільки підходів), `null` у повторах — пропуск. */
-export function session(n: number, weightKg: number, reps: Array<number | null>, opts: { planned?: number; effort?: number | null } = {}): DatedSession {
+export function session(n: number, weightKg: number, reps: Array<number | null>, opts: { planned?: number; effort?: number | null; slotId?: number } = {}): SlotSession {
   return {
+    slotId: opts.slotId ?? 1,
     startedAt: T0 + n * 3 * DAY,
     plannedSets: opts.planned ?? reps.length,
     effort: opts.effort === undefined ? 3 : opts.effort,
@@ -64,7 +64,7 @@ export function session(n: number, weightKg: number, reps: Array<number | null>,
 }
 
 /** Сесії вправ і ритм людини; `at` — старт щойно закінченого тренування (останньої сесії). */
-export function sessionsOf(byExercise: Array<[number, DatedSession[]]>, extraStarts: number[] = []): Sessions {
+export function sessionsOf(byExercise: Array<[number, SlotSession[]]>, extraStarts: number[] = []): Sessions {
   const starts = [...new Set([...byExercise.flatMap(([, s]) => s.map((x) => x.startedAt)), ...extraStarts])].sort((a, b) => a - b);
   return { byExercise: new Map(byExercise), starts, at: starts.at(-1) ?? T0, tz: TZ };
 }

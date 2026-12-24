@@ -79,9 +79,13 @@ export interface PickContext {
   profile: PlanProfile;
 }
 
+/** Сесія вправи й слот програми, в якому її робили (`workout_sets.program_exercise_id`): опора може стояти у двох днях. */
+export interface SlotSession extends DatedSession {
+  slotId: number;
+}
 /** Сесії вправ, як їх віддає `cut: 'skip'` (phase-7-snapshot.md), і ритм тренувань людини. */
 export interface Sessions extends TrainingContext {
-  byExercise: ReadonlyMap<number, readonly DatedSession[]>;
+  byExercise: ReadonlyMap<number, readonly SlotSession[]>;
 }
 
 export interface Swap {
@@ -232,7 +236,7 @@ export const RESUME_AFTER_DAYS = 28;
 
 const performed = (s: DatedSession): boolean => s.sets.some((x) => !x.skipped);
 /** Зараховані сесії (з хоч одним зробленим підходом), від старшої до новішої. */
-const counted = (sessions: readonly DatedSession[] | undefined): DatedSession[] =>
+const counted = <S extends DatedSession>(sessions: readonly S[] | undefined): S[] =>
   (sessions ?? []).filter(performed).sort((a, b) => a.startedAt - b.startedAt);
 
 const daysBetween = (from: number, to: number, tz: string): number => localDayNo(to, tz) - localDayNo(from, tz);
@@ -285,7 +289,7 @@ interface WindowSize {
   /** Менше стількох — правило мовчить; типово `n`. */
   min?: number;
   /** Які сесії рахувати; типово всі. */
-  keep?: (s: DatedSession) => boolean;
+  keep?: (s: SlotSession) => boolean;
 }
 
 /**
@@ -337,6 +341,7 @@ export interface CardInput extends PickContext {
   day: ProgramDayRef;
   /** Вправи, у яких щойно зроблено хоч один підхід. */
   justDone: ReadonlySet<number>;
+  /** Сесії вправ дня й тих ланок драбини, що вже є в програмі (без них важчий варіант не пропонується). */
   sessions: Sessions;
   history: readonly WorkoutRecord[];
   offered: readonly OfferedInBlock[];
@@ -541,7 +546,7 @@ function fitsTime(input: Pick<CardInput, "day" | "catalog" | "profile">, slot: P
   return dayMinutes(day.slots.map((s) => (s.id === slot.id ? { ...s, sets: s.sets + 1 } : s)), catalog) <= limit;
 }
 
-export interface SetsInput extends Pick<CardInput, "level" | "day" | "program" | "catalog" | "profile" | "justDone" | "sessions"> {
+export interface SetsInput extends Pick<CardInput, "level" | "day" | "catalog" | "profile" | "justDone" | "sessions"> {
   /**
    * `done`-тренування людини від старшого до новішого, останнє — щойно оцінене. Потрібна вся серія п'ятірок: правило −1
    * дивиться на її парність, і обрізаний список переплутав би другу з третьою.
@@ -571,24 +576,17 @@ export function setsChange(input: SetsInput): SetsChange | null {
     }
   }
 
-  /**
-   * Сесії саме цього слота. Опора може стояти у двох днях із різною кількістю підходів: чужі сесії не рахуємо, інакше
-   * після +1 в одному дні трьох однакових поспіль не було б ніколи. Кількість, якої в програмі вже немає (до −1), обриває ряд.
-   */
-  const ofSlot = (slot: ProgramSlot): ((s: DatedSession) => boolean) => {
-    const own = new Set(input.program.flatMap((d) => d.slots).filter((s) => s.exerciseId === slot.exerciseId).map((s) => s.sets));
-    const cut = counted(input.sessions.byExercise.get(slot.exerciseId)).filter((s) => !own.has(s.plannedSets)).at(-1)?.startedAt ?? -Infinity;
-    return (s) => s.startedAt > cut && s.plannedSets === slot.sets;
-  };
   const max = MAX_SETS[input.profile.level ?? DEFAULTS.level];
   const ready = reference
     .filter((slot) => {
       const ex = input.catalog.get(slot.exerciseId);
       if (!ex || !input.justDone.has(ex.id) || slot.sets + 1 > max) return false;
-      const three = window(input.sessions, ex, slot, { n: 3, keep: ofSlot(slot) });
+      // Лише сесії цього слота: опора може стояти у двох днях із різною кількістю підходів, і трьох однакових поспіль
+      // інакше не було б ніколи. Усі три — вже з поточною кількістю: після +1 чи −1 потрібні три нові.
+      const three = window(input.sessions, ex, slot, { n: 3, keep: (s) => s.slotId === slot.id });
       return (
         three !== null &&
-        three.every(({ s, a }) => a.performed === s.plannedSets && s.effort !== null && s.effort <= EASY_MAX) &&
+        three.every(({ s, a }) => s.plannedSets === slot.sets && a.performed === s.plannedSets && s.effort !== null && s.effort <= EASY_MAX) &&
         three.every((x, i) => i === 0 || grew(three[i - 1]!.a, x.a)) &&
         fitsTime(input, slot)
       );

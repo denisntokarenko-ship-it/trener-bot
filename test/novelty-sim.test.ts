@@ -16,10 +16,11 @@ import {
   type Novelty,
   type OfferedInBlock,
   type Program,
+  type SlotSession,
   type WorkoutRecord,
 } from "../src/domain/novelty";
 import { planSets, type Goal, type Level, type Limit, type PlanProfile } from "../src/domain/plan";
-import { prescribeWithReturn, type DatedSession } from "../src/domain/return-break";
+import { prescribeWithReturn } from "../src/domain/return-break";
 import { DAY, T0, TZ, allowed, catalog, programOf } from "./novelty-kit";
 
 const WEEKS = 12;
@@ -47,7 +48,7 @@ interface Result {
 function simulate(profile: PlanProfile, start: Program, level: Novelty, athlete: Athlete, cards: Cards): Result {
   let program = start;
   const history: WorkoutRecord[] = [];
-  const sessions = new Map<number, DatedSession[]>();
+  const sessions = new Map<number, SlotSession[]>();
   const starts: number[] = [];
   const recent: { effort: number | null; shortened: boolean }[] = [];
   const offered: (OfferedInBlock & { at: number })[] = [];
@@ -91,7 +92,7 @@ function simulate(profile: PlanProfile, start: Program, level: Novelty, athlete:
       const past = sessions.get(ex.id) ?? [];
       const p = holdAfterLongPause(prescribeWithReturn(past, ex, slot, null, { starts, at, tz: TZ }), { level, reference: anchors.has(ex.id), sessions: past, slot, at, tz: TZ });
       const reps = Math.min(slot.repMax, athlete === "grows" ? p.targetReps + 1 : p.targetReps);
-      past.push({ startedAt: at, plannedSets: slot.sets, effort, sets: Array.from({ length: slot.sets }, (_, i) => ({ setNo: i + 1, weightKg: p.weightKg, reps, skipped: false })) });
+      past.push({ slotId: slot.id, startedAt: at, plannedSets: slot.sets, effort, sets: Array.from({ length: slot.sets }, (_, i) => ({ setNo: i + 1, weightKg: p.weightKg, reps, skipped: false })) });
       sessions.set(ex.id, past);
       done.add(ex.id);
       distinct.add(ex.id);
@@ -120,7 +121,7 @@ function simulate(profile: PlanProfile, start: Program, level: Novelty, athlete:
 
     if (level === "off") continue;
     const context = { byExercise: sessions, starts, at, tz: TZ };
-    const change = setsChange({ level, day, program, catalog, profile, justDone: done, sessions: context, recent });
+    const change = setsChange({ level, day, catalog, profile, justDone: done, sessions: context, recent });
     if (change) {
       program = program.map((d) => ({ ...d, slots: d.slots.map((s) => (s.id === change.slotId ? { ...s, sets: change.to } : s)) }));
       if (change.to > change.from) r.setsUp++;
