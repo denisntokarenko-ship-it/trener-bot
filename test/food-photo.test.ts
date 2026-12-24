@@ -339,6 +339,14 @@ describe("P3.3.4 дедлайн і помилки API", () => {
     });
   }
 
+  it.each([[500, MEAL_BUSY], [401, MEAL_UNAVAILABLE]] as const)("HTTP %i зі словами про ліміт — не «кошти»: збій сервера чи ключа лишається собою", async (status, text) => {
+    ai = fakeAi({ status, body: { type: "error", error: { type: "api_error", message: "You have reached your API usage limits" } } });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await photo();
+    expect(lastText()).toBe(text);
+    errors.mockRestore();
+  });
+
   const http: [number, string, string][] = [
     [429, "rate_limit_error", MEAL_BUSY],
     [500, "api_error", MEAL_BUSY],

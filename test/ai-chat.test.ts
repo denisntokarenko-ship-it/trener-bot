@@ -511,6 +511,17 @@ describe("P4.2.5 збої, облік, тексти", () => {
     }
   });
 
+  it("кошти скінчились на другому запиті ходу → оплачений перший лишається в обліку, пропозицію погашено", async () => {
+    ai = fakeAi(msg([await proposeSwap()]), { status: 402, body: { type: "error", error: { type: "billing_error", message: "x" } } });
+    await say("заміни");
+    expect(sentTexts()).toEqual([CHAT_FUNDS]);
+    const u = await usage();
+    expect(u).toHaveLength(1);
+    expect(u[0]!.i).toBeGreaterThan(0);
+    expect(u[0]!.c).toBe(chatRequestCost({ input_tokens: u[0]!.i, output_tokens: u[0]!.o }));
+    expect((await proposals()).map((p) => p.status)).toEqual(["expired"]);
+  });
+
   it("401 → «тимчасово недоступний»; 400 → «Не вдалося отримати відповідь»; обрив мережі — оцінка лишається", async () => {
     ai = fakeAi(apiError(401));
     await say("а");
