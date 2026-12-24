@@ -2,7 +2,7 @@
 import { InlineKeyboard } from "grammy";
 import type { Exercise } from "../db/repo";
 import { isVideoUrl } from "../domain/video";
-import type { WarmupPulse } from "../domain/warmup";
+import type { RampSet, WarmupPulse } from "../domain/warmup";
 import { MAX_REPS, encodeCb } from "./callbacks";
 import { whyCb } from "./why-flow";
 import { BTN, ANSWER, NOT_UNDERSTOOD, NO_PROGRAM, RATING_TEXT, moreTitle, screenText as renderScreen, summaryText, swapTitle, warmupText, weightPromptText, badWeightText } from "./texts";
@@ -33,6 +33,8 @@ export interface ScreenModel {
   weightKg: number;
   reps: number;
   calibration: boolean;
+  /** Сходинки розігріву перед першим підходом. */
+  ramp?: readonly RampSet[];
   /** Повна вага й повтори, коли призначення легше через перерву. */
   easedFrom: { weightKg: number; targetReps: number } | null;
   last: ScreenTextModel["last"];

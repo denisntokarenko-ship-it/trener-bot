@@ -1,0 +1,120 @@
+# Мутанти 8.1: docs/spec/phase-8-warmup.md.
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot"
+timeout = 300
+
+[[mutant]]
+id = "W1"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot -t P8.1.1"
+old = '''rows.length === 0 && !sets.some'''
+new = '''!sets.some'''
+why = "розігрів і перед другим підходом"
+match = "P8.1.1"
+
+[[mutant]]
+id = "W2"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot -t P8.1.4"
+old = '''!sets.some((r) => !r.skipped && r.compoundGroup === exercise.muscleGroup)'''
+new = '''true'''
+why = "друга важка на ту саму групу знову з розігрівом"
+match = "P8.1.4"
+
+[[mutant]]
+id = "W3"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot -t P8.1.4"
+old = '''(r) => !r.skipped && r.compoundGroup'''
+new = '''(r) => r.compoundGroup'''
+why = "пропущена вправа «розігріла»"
+match = "P8.1.4"
+
+[[mutant]]
+id = "W4"
+file = "src/db/repo.ts"
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot -t P8.1.4"
+old = '''CASE WHEN ${exercises.kind} = 'compound' THEN ${exercises.muscleGroup} END'''
+new = '''${exercises.muscleGroup}'''
+why = "ізоляція рахується як розігрів"
+match = "P8.1.4"
+
+[[mutant]]
+id = "W5"
+file = "src/domain/warmup.ts"
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot -t P8.1.4"
+old = '''e.kind === "compound" ? e.muscleGroup : null'''
+new = '''null'''
+why = "щойно записаний підхід не рахується до перезавантаження"
+match = "P8.1.4"
+
+[[mutant]]
+id = "W6"
+file = "src/domain/warmup.ts"
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot -t сходинки"
+old = '''if (e.kind !== "compound" || '''
+new = '''if ('''
+why = "сходинки перед ізоляцією"
+match = "сходинки"
+
+[[mutant]]
+id = "W7"
+file = "src/domain/warmup.ts"
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot -t сходинки"
+old = ''' || e.equipment === "bodyweight"'''
+new = ''''''
+why = "сходинки для вправ із вагою тіла"
+match = "сходинки"
+
+[[mutant]]
+id = "W8"
+file = "src/domain/warmup.ts"
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot -t сходинки"
+old = '''Math.max(min, Math.floor((weight * share) / step) * step)'''
+new = '''Math.floor((weight * share) / step) * step'''
+why = "штанга легша за гриф"
+match = "сходинки"
+
+[[mutant]]
+id = "W9"
+file = "src/domain/warmup.ts"
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot -t сходинки"
+old = '''Math.floor((weight * share) / step)'''
+new = '''Math.round((weight * share) / step)'''
+why = "округлення вгору"
+match = "сходинки"
+
+[[mutant]]
+id = "W11"
+file = "src/domain/warmup.ts"
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot -t сходинки"
+old = '''if (g > (out.at(-1)?.g ?? 0))'''
+new = '''if (g >= (out.at(-1)?.g ?? 0))'''
+why = "дві однакові сходинки"
+match = "сходинки"
+
+[[mutant]]
+id = "W12"
+file = "src/domain/warmup.ts"
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot -t сходинки"
+old = ''' || weight - out[0].g < RAMP_MIN_STEPS * step'''
+new = ''''''
+why = "розігрів перед легкою вагою"
+match = "сходинки"
+
+[[mutant]]
+id = "W13"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot -t P8.1.2"
+old = '''rampSets(weightKg, exercise)'''
+new = '''rampSets(pres.weightKg, exercise)'''
+why = "сходинки від призначеної, а не від ваги на екрані"
+match = "P8.1.2"
+
+[[mutant]]
+id = "W14"
+file = "src/bot/texts.ts"
+test = "npx vitest run test/warmup-sets.test.ts --reporter=dot -t P8.1.6"
+old = '''...(u.side ? [`на кожну ${u.side}`] : [])'''
+new = ''''''
+why = "односторонню не підписано"
+match = "P8.1.6"

@@ -11,7 +11,7 @@ import { position } from "./position";
 import { prescribeSlot, type SlotPrescription } from "./prescribe";
 import { buildProgress } from "../domain/records";
 import { addDays, localDate } from "../domain/time";
-import { ageFromBirthYear, warmupPulse } from "../domain/warmup";
+import { ageFromBirthYear, heavyGroup, rampSets, warmupPulse } from "../domain/warmup";
 import { unitsOf } from "../domain/units";
 import { PROGRESS_BACK_CB, PROGRESS_RECENT_CB, fullProgressText, programText, progressKeyboard, progressText, recentKeyboard, weightModel } from "./progress-view";
 import { NOVELTY_STALE, PROGRESS_EMPTY, WEIGHT_STALE, lateRatingText, recordReps, recordWeight, weightEcho, withRestHint } from "./texts";
@@ -235,6 +235,8 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       last: pres.last,
       // Людина поставила свою вагу — пояснення призначеної вже не про неї.
       reason: weightKg === pres.weightKg && why ? { kind: why, reps: pres.targetReps } : null,
+      // Перед першим підходом і лише доки сьогодні не було базової вправи на ту саму групу.
+      ramp: rows.length === 0 && !sets.some((r) => !r.skipped && r.compoundGroup === exercise.muscleGroup) ? rampSets(weightKg, exercise) : [],
       done: [...rows].sort((a, b) => a.setNo - b.setNo),
       canSwap: rows.length === 0 && (await swapsFor(userId, day, sets, slot, exercise.id)).length > 0,
       canPostpone: canPostpone(day, sets, slot),
@@ -553,6 +555,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       skipped: false,
       prescribedWeightKg: pres.weightKg,
       prescribedReps: pres.targetReps,
+      compoundGroup: heavyGroup(exercise),
     };
     const after = [...sets, row];
     const next = position(day, after);
@@ -597,6 +600,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
           skipped: true,
           prescribedWeightKg: pres.weightKg,
           prescribedReps: pres.targetReps,
+          compoundGroup: heavyGroup(exercise),
         };
         if (!(await repo.upsertSet(userId, { workoutId: workout.id, position: slot.position, ...toInput(row) }))) return current(ANSWER.stale);
         added.push(row);
