@@ -109,7 +109,7 @@ describe("P2.3.1 нагадування про тренування", () => {
 
   it("P7.3.7 правило «28 днів» у нагадуванні — лише з увімкненою новизною, хоч рівень і збережено", async () => {
     await onlyTrain();
-    await repo.setNovelty(OWNER, "some");
+    await repo.setNovelty(OWNER, "some", MON_0800);
     await env.DB.prepare("UPDATE program_exercises SET rep_min = 6, rep_max = 10 WHERE id = 3").run();
     const day = (await repo.getProgramDay(OWNER, "A"))!;
     const DAY = 24 * 60 * MIN;

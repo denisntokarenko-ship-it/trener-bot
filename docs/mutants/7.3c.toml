@@ -135,3 +135,12 @@ old = '''o.id = ? AND o.user_id = ? AND o.status = ? AND o.decided_at = ?)'''
 new = '''o.id = ? AND o.user_id = ? AND (o.status = ? OR 1) AND (o.decided_at = ? OR 1))'''
 why = "заміна без прийнятого рішення"
 match = "P7.5"
+
+[[mutant]]
+id = "R10"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t видалили"
+old = '''/not modified|message to edit not found/i'''
+new = '''/not modified/i'''
+why = "кнопка на видаленому повідомленні пише збій у лог"
+match = "видалили"

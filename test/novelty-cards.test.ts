@@ -210,6 +210,19 @@ describe("P7.5 оновлення блоку", () => {
     expect(bot.view().text).toContain("13 тренувань позаду");
   });
 
+  it("повідомлення з карткою щойно видалили — рішення записано, збою немає", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await series(12);
+    const data = bot.dataOf("Взяти А");
+    bot.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("/editMessageText") ? new Response(JSON.stringify({ ok: false, error_code: 400, description: "Bad Request: message to edit not found" }), { status: 400 }) : bot.tg.fetch(input, init)) as typeof fetch;
+    await bot.tap(data);
+    await bot.tap("z:l:more");
+    expect(await offers()).toEqual([{ kind: "block", status: "a" }]);
+    expect(await all("SELECT novelty FROM users WHERE id = ?", OWNER)).toEqual([{ novelty: "more" }]);
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it("P7.3.4 «Без змін» гасить картку; її кнопка нічого не міняє; новинок немає", async () => {
     await series(12);
     const a = bot.dataOf("Взяти А");

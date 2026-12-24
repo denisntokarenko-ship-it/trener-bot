@@ -236,11 +236,11 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
   };
 }
 
-/** Друге натискання: повідомлення вже таке саме. */
+/** Друге натискання: повідомлення вже таке саме або його щойно видалили — рішення записано, тож це не збій. */
 async function quietEdit(edit: () => Promise<unknown>): Promise<void> {
   try {
     await edit();
   } catch (e) {
-    if (!(e instanceof GrammyError && /not modified/i.test(e.description))) throw e;
+    if (!(e instanceof GrammyError && /not modified|message to edit not found/i.test(e.description))) throw e;
   }
 }

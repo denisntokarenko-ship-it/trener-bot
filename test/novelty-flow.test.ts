@@ -455,7 +455,7 @@ describe("P7.4.11, P7.4.15 «Чому» і вага після паузи у в�
   it("рівень змінили посеред вправи — другий підхід за призначенням першого", async () => {
     await pause(28, { level: "off" });
     await bot.press("✅");
-    await repo.setNovelty(OWNER, "some");
+    await repo.setNovelty(OWNER, "some", bot.now);
     await bot.say("/trening");
     expect(bot.view().text).toContain("Підхід 2/3 · ціль <b>65 кг × 6</b>");
     await bot.press("✅");
