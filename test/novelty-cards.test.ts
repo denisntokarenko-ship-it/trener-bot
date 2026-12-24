@@ -25,7 +25,7 @@ const wave = (n: number): number => 7 + (Math.floor(n / 2) % 2);
 const steady: Rows = (_s, n) => ({ weight: 40, reps: wave(n) });
 
 /** Тренування наступного дня: підходи — напряму, оцінка — кнопкою, коли `rate` не вимкнено. */
-async function workout(n: number, rows: Rows = steady, o: { effort?: number; tap?: boolean } = {}): Promise<number> {
+async function workout(n: number, rows: Rows = steady, o: { effort?: number; tap?: boolean; cut?: boolean } = {}): Promise<number> {
   const day = (await repo.getProgramDay(OWNER, n % 2 ? "B" : "A"))!;
   const { workout: w } = (await repo.startWorkout(OWNER, day.id, bot.now))!;
   for (const slot of (await repo.getWorkoutDay(OWNER, w))!.slots)
@@ -35,6 +35,8 @@ async function workout(n: number, rows: Rows = steady, o: { effort?: number; tap
         await repo.upsertSet(OWNER, { workoutId: w.id, programExerciseId: slot.id, exerciseId: slot.exercise.id, setNo: i, weightKg: r?.weight ?? null, reps: r?.reps ?? null, prescribedWeightKg: 40, prescribedReps: 8, skipped: !r }),
       ).toBe(true);
     }
+  // Скорочений слот: за програмою підходів було більше.
+  if (o.cut) await run("UPDATE workout_slots SET plan_sets = plan_sets + 1 WHERE workout_id = ? AND position = 1", w.id);
   bot.now += 40 * MIN;
   if (o.tap) await bot.tap(`f:${w.id}:${o.effort ?? 3}`);
   else expect(await repo.finishWorkout(OWNER, w.id, o.effort ?? 3, bot.now)).toBe(true);
@@ -67,7 +69,7 @@ describe("P7.5 оновлення блоку", () => {
       [
         "🔄 <b>12 тренувань позаду</b>",
         "Виросло: Підйом ніг у висі 7 → 8 повт.",
-        "Оновимо допоміжні? Базові лишаються.",
+        "Оновимо допоміжні вправи? Базові лишаються.",
         "<i>Чому: ці вправи ти робиш найдовше без змін.</i>",
         "<b>А:</b> Тяга верхнього блока → <b>Верхній блок вузько</b>; Тяга горизонтального блока → <b>Тяга гантелі в нахилі</b>",
         "<b>Б:</b> Тяга верхнього блока → <b>Верхній блок, одна рука</b>; Тяга горизонтального блока → <b>Тяга гантелей на лаві</b>",
@@ -131,6 +133,56 @@ describe("P7.5 оновлення блоку", () => {
     expect(await offers()).toEqual([{ kind: "block", status: "expired" }]);
   });
 
+  it("P7.5.7 після картки прийнято новий план — 0 змін у старому", async () => {
+    await series(12);
+    await run("UPDATE programs SET active = 0");
+    await bot.tap(bot.dataOf("Взяти А"));
+    expect(bot.answer()).toBe("Програма вже змінилась");
+    expect(await exercises()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it("та сама вправа в двох днях — у картці видно, де який день", async () => {
+    await run("UPDATE program_exercises SET exercise_id = 3 WHERE id = 8");
+    await series(12);
+    expect(bot.view().text).toMatch(/<b>А:<\/b> Тяга верхнього блока \(Все тіло A\) → <b>.+<\/b>; Тяга верхнього блока \(Все тіло B\) → /);
+  });
+
+  it("після скороченого тренування картки немає, рівня не питають; наступне повне — питає", async () => {
+    await series(11);
+    await workout(11, steady, { tap: true, cut: true });
+    expect(await offers()).toEqual([]);
+    await series(1, steady, { from: 12 });
+    expect(await offers()).toEqual([{ kind: "block", status: "pending" }]);
+    await bot.fresh();
+    await series(5);
+    await workout(5, steady, { tap: true, cut: true });
+    const asked = () => sent().filter((t) => t.includes("Додати трохи новизни"));
+    expect(asked()).toEqual([]);
+    await series(1, steady, { from: 6 });
+    expect(asked()).toHaveLength(1);
+  });
+
+  it("підсумок не дійшов — заявку рівня знято, спитаємо після наступного", async () => {
+    await run("UPDATE users SET novelty = NULL");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await series(5);
+    bot.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("/editMessageText") ? new Response(JSON.stringify({ ok: false, error_code: 500, description: "x" }), { status: 500 }) : bot.tg.fetch(input, init)) as typeof fetch;
+    await workout(5, steady, { tap: true }).catch(() => undefined);
+    expect(await all("SELECT novelty_offered_at AS at FROM users WHERE id = ?", OWNER)).toEqual([{ at: null }]);
+    expect(await all("SELECT status FROM workouts WHERE id = 6")).toEqual([{ status: "done" }]);
+  });
+
+  it("«Без змін» натиснули, поки бот рахував, — ні картки, ні ±1", async () => {
+    const programId = (await repo.getNoveltyState(OWNER))!.programId;
+    const card = { programId, kind: "swap" as const, slotId: 1, payload: { a: [[1, 1, 7]] as [number, number, number][], b: [] } };
+    expect(await repo.createNoveltyOffer(OWNER, card, T0)).not.toBe(null);
+    await repo.setNovelty(OWNER, "off", T0);
+    expect(await repo.createNoveltyOffer(OWNER, card, T0)).toBe(null);
+    expect(await repo.changeSlotSets(OWNER, 1, 3, 4)).toBe(false);
+    expect(await offers()).toEqual([{ kind: "swap", status: "expired" }]);
+  });
+
   it("P7.5.7 нова вправа вже стоїть у програмі — 0 змін", async () => {
     await series(12);
     await run("UPDATE program_exercises SET exercise_id = 16 WHERE id = 9");
@@ -145,10 +197,11 @@ describe("P7.5 оновлення блоку", () => {
     const limit = (await all<{ stress: string }>("SELECT stress FROM exercises WHERE id IN (44, 16) AND stress <> ''"))[0]!.stress.split(",")[0]!;
     await repo.upsertProfile(OWNER, { limits: limit }, bot.now);
     expect(await repo.decideNoveltyOffer(OWNER, id, "a", bot.now)).toBe("changed");
+    expect(await repo.decideNoveltyOffer(OWNER, id, "a", bot.now)).toBe("expired");
     expect(await exercises()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     await run("UPDATE novelty_offers SET status = 'pending', decided_at = NULL");
     await bot.tap(bot.dataOf("Взяти А"));
-    expect(bot.answer()).toBe("Програма вже змінилась");
+    expect(bot.answer()).toBe("Ця пропозиція вже неактуальна");
     expect(await exercises()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 
@@ -158,7 +211,7 @@ describe("P7.5 оновлення блоку", () => {
     await run("UPDATE novelty_offers SET payload_json = '{\"a\":[[5,5,52]],\"b\":[]}'"); // носки до перекладини, рівень 3
     await repo.upsertProfile(OWNER, { level: "novice" }, bot.now);
     await bot.tap(bot.dataOf("Взяти А"));
-    expect(bot.answer()).toBe("Програма вже змінилась");
+    expect(bot.answer()).toBe("Ця пропозиція вже неактуальна");
     expect((await exercises())[4]).toBe(5);
   });
 
@@ -229,7 +282,7 @@ describe("P7.5 оновлення блоку", () => {
     await bot.tap("s:n:off");
     expect(await offers()).toEqual([{ kind: "block", status: "expired" }]);
     await bot.tap(a);
-    expect(bot.answer()).toBe("Програма вже змінилась");
+    expect(bot.answer()).toBe("Ця пропозиція вже неактуальна");
     expect((await exercises())[2]).toBe(3);
     await bot.say("/trening");
     expect(await all("SELECT SUM(fresh) AS f FROM workout_slots WHERE workout_id = (SELECT MAX(id) FROM workouts)")).toEqual([{ f: 0 }]);
@@ -264,7 +317,7 @@ describe("P7.6 застій і важчий варіант", () => {
 
   it("P7.6.1, P7.6.4 чотири однакові присідання — картка заміни; «Лишити» — до кінця блоку не питаємо", async () => {
     await series(7, flat);
-    expect(bot.view().text).toBe("🔁 <b>Присідання зі штангою</b> давно на одній вазі. Можна змінити на <b>Жим ногами</b>.\n<i>Чому: 4 тренування по 60 кг без зростання.</i>".replace("Жим ногами", bot.view().text.match(/на <b>(.*?)<\/b>\./)![1]!));
+    expect(bot.view().text).toBe("🔁 <b>Присідання зі штангою</b> - давно без зростання. Можна змінити на <b>Гоблет-присідання</b>.\n<i>Чому: 4 тренування без зростання, зараз 60 кг.</i>");
     expect(buttons()).toEqual(["Спробувати", "Лишити"]);
     expect(await offers()).toEqual([{ kind: "swap", status: "pending" }]);
     await bot.press("Лишити");
@@ -280,6 +333,58 @@ describe("P7.6 застій і важчий варіант", () => {
     expect(now[0]).not.toBe(1);
     expect(now.slice(1)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(await repo.getExerciseHistory(OWNER, 1, 10)).toHaveLength(4);
+  });
+
+  it("P7.6.1 вага з відкатами росте й рекорд сьогодні — картки заміни немає; відкат до того ж рівня вдруге — є", async () => {
+    const weights = (list: number[]): Rows => (s, n) => (s.id === 1 ? { weight: list[n / 2]!, reps: 6 } : { weight: 40, reps: wave(n) });
+    await series(11, weights([45, 40, 45, 40, 45, 50]));
+    expect(bot.view().text).toContain("Присідання зі штангою — <b>50 кг");
+    expect((await offers()).filter((o) => o.kind === "swap")).toEqual([]);
+    await bot.fresh();
+    await repo.setNovelty(OWNER, "some", T0);
+    await series(9, weights([40, 45, 40, 45, 40]));
+    expect(bot.view().text).toContain("<i>Чому: вага вдруге повернулась до 40 кг.</i>");
+  });
+
+  it("опорі, що щойно отримала +1, заміни не пропонуємо", async () => {
+    const reps = [6, 6, 6, 6, 7, 8];
+    await series(11, (s, n) => (s.id === 1 ? { weight: [45, 40, 45, 40, 40, 40][n / 2]!, reps: reps[n / 2]! } : { weight: 40, reps: wave(n) }));
+    expect(bot.view().text).toContain("➕ Присідання зі штангою");
+    expect(await offers()).toEqual([]);
+  });
+
+  it("скорочена сесія не йде у вікно застою", async () => {
+    for (let n = 0; n < 8; n++) await workout(n, flat, { cut: n === 4 });
+    const counts = (await repo.getNoveltyState(OWNER))!.sessions;
+    expect(counts.get(1)!.map((s) => s.startedAt)).toHaveLength(3);
+    expect(counts.get(2)).toHaveLength(4);
+  });
+
+  /** Допоміжним міняти нема на що, а тязі з підлоги (опора дня B) — є. */
+  const onlyHinge = () => run("UPDATE exercises SET pool = NULL WHERE COALESCE(pool, '') <> 'hinge' AND id NOT IN (SELECT exercise_id FROM program_exercises)");
+  const flatB: Rows = (s, n) => ({ weight: 60, reps: s.id === 6 ? 8 : wave(n) });
+
+  it("блок скінчився, а міняти нема на що — черга йде далі, до застою; у тому ж блоці вдруге не питаємо", async () => {
+    await onlyHinge();
+    await series(12, flatB);
+    expect(await offers()).toEqual([{ kind: "block", status: "expired" }, { kind: "swap", status: "pending" }]);
+    await bot.press("Лишити");
+    await run("UPDATE novelty_offers SET created_at = (SELECT MIN(created_at) FROM novelty_offers)");
+    for (const n of [12, 13, 14, 15]) await series(1, flatB, { from: n });
+    expect(await offers()).toEqual([{ kind: "block", status: "expired" }, { kind: "swap", status: "keep" }]);
+  });
+
+  it("порожній блок не гасить відкритої картки; у новому блоці про той самий застій питаємо знову", async () => {
+    await onlyHinge();
+    await series(8, flatB);
+    const take = bot.dataOf("Спробувати");
+    await series(4, flatB, { from: 8 });
+    expect((await offers()).slice(0, 2)).toEqual([{ kind: "swap", status: "pending" }, { kind: "block", status: "expired" }]);
+    await series(4, flatB, { from: 12 });
+    expect(await offers()).toEqual([{ kind: "swap", status: "expired" }, { kind: "block", status: "expired" }, { kind: "swap", status: "pending" }]);
+    await bot.tap(take);
+    expect(bot.answer()).toBe("Ця пропозиція вже неактуальна");
+    expect((await exercises())[5]).toBe(6);
   });
 
   it("P7.5.10 щойно вирішили блок: два тренування картка застою мовчить, на третьому приходить", async () => {
@@ -306,7 +411,7 @@ describe("P7.6 застій і важчий варіант", () => {
     await series(2, hard, { from: 4 });
     expect((await offers()).filter((o) => o.kind === "easier")).toEqual([]);
     await series(2, hard, { from: 6 });
-    expect(bot.view().text).toMatch(/^↩️ <b>.+<\/b> поки заважка\. Повернути <b>Підйом ніг у висі<\/b>\?\n<i>Чому: двічі не вийшло \d+ повторів\.<\/i>$/);
+    expect(bot.view().text).toMatch(/^↩️ <b>.+<\/b> поки заважко\. Повернути <b>Підйом ніг у висі<\/b>\?\n<i>Чому: двічі не вийшло \d+ повторів\.<\/i>$/);
     expect(buttons()).toEqual(["Повернути", "Лишити"]);
     await bot.press("Повернути");
     expect((await exercises())[9]).toBe(HANG);
@@ -335,6 +440,7 @@ describe("P7.7 підходи за прогресом", () => {
     const top: Rows = (s) => ({ weight: 60, reps: s.id === 1 ? 10 : 8 });
     for (const snapshot of [true, false]) {
       await bot.fresh();
+      await repo.setNovelty(OWNER, "some", T0);
       await workout(0, top);
       if (!snapshot) await run("DELETE FROM workout_slots");
       expect(await repo.changeSlotSets(OWNER, 1, 3, 4)).toBe(true);
