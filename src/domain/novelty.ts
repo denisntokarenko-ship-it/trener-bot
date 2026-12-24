@@ -1,7 +1,7 @@
 // Новизна без втрати прогресу (docs/spec/phase-7.md, розділи 2-9; виклик дня — phase-7-challenge.md).
 // Чисті функції: без I/O, без Date.now і без випадковості — ті самі дані дають той самий вибір. БД, екрани,
 // заявки на картки й вимикач NOVELTY_ENABLED — завдання 7.3. Рівень `off` усюди означає «нічого».
-import { REST_ACCESSORY_SEC, REST_COMPOUND_SEC } from "../config";
+import { REST_ACCESSORY_SEC, REST_COMPOUND_SEC, SHORT_WORKOUT_MIN } from "../config";
 import {
   DEFAULTS,
   fitsProfile,
@@ -255,6 +255,8 @@ export interface HoldInput {
   /** Вправа — опора хоч в одному дні програми (`referenceExercises`): опори ростуть точно як без новизни. */
   reference: boolean;
   sessions: readonly DatedSession[];
+  /** Коли вправу робили справді востаннє: скорочена сесія до `sessions` могла не ввійти. */
+  latestAt?: number;
   slot: ProgressionSlot;
   at: number;
   tz: string;
@@ -265,10 +267,10 @@ export interface HoldInput {
  * сама вага й повтори, що востаннє. Не двічі поспіль за тієї самої ваги (як правило 5 у progression.ts): інакше вправа,
  * що трапляється раз на місяць, не росла б ніколи. Перерва в тренуваннях головніша: тоді причина вже `return`.
  */
-export function holdAfterLongPause(p: ReturnPrescription, { level, reference, sessions, slot, at, tz }: HoldInput): ReturnPrescription {
+export function holdAfterLongPause(p: ReturnPrescription, { level, reference, sessions, latestAt = 0, slot, at, tz }: HoldInput): ReturnPrescription {
   if (level === "off" || reference || p.reason !== "increase") return p;
   const [prev, last] = [counted(sessions).at(-2), counted(sessions).at(-1)];
-  if (!last || daysBetween(last.startedAt, at, tz) < RESUME_AFTER_DAYS) return p;
+  if (!last || daysBetween(Math.max(last.startedAt, latestAt), at, tz) < RESUME_AFTER_DAYS) return p;
   const a = analyzeSession(last, slot)!;
   const before = prev && analyzeSession(prev, slot)!;
   // Попередній раз теж був успіх на цій вазі після такої самої паузи — тоді вже й утримали.
@@ -539,14 +541,60 @@ const MAX_SETS = { novice: 4, mid: 4, adv: 5 } as const;
 const HARD = 5;
 const EASY_MAX = 3;
 
-/** Тривалість дня за програмою, хв: розминка, підходи з відпочинком, переходи між слотами. */
-export function dayMinutes(slots: readonly Pick<ProgramSlot, "exerciseId" | "sets">[], catalog: Catalog): number {
+type Timed = { sets: number; kind?: ExerciseKind | null; unilateral?: boolean };
+const minutesOf = (slots: readonly Timed[]): number => {
   const seconds = slots.reduce((total, s) => {
-    const ex = catalog.get(s.exerciseId);
-    const rest = ex?.kind === "compound" ? REST_COMPOUND_SEC : REST_ACCESSORY_SEC;
-    return total + s.sets * (rest + (ex?.unilateral ? UNILATERAL_SET_SEC : SET_SEC)) + SLOT_SEC;
+    if (s.sets === 0) return total; // слот прибрано на сьогодні
+    const rest = s.kind === "compound" ? REST_COMPOUND_SEC : REST_ACCESSORY_SEC;
+    return total + s.sets * (rest + (s.unilateral ? UNILATERAL_SET_SEC : SET_SEC)) + SLOT_SEC;
   }, 0);
   return Math.ceil((WARMUP_MIN * 60 + seconds) / 60);
+};
+
+/** Тривалість дня за програмою, хв: розминка, підходи з відпочинком, переходи між слотами. */
+export const dayMinutes = (slots: readonly Pick<ProgramSlot, "exerciseId" | "sets">[], catalog: Catalog): number =>
+  minutesOf(slots.map((s) => ({ sets: s.sets, kind: catalog.get(s.exerciseId)?.kind, unilateral: catalog.get(s.exerciseId)?.unilateral })));
+
+// --- «Коротше» (phase-7-workout.md, розділ 3) ---
+
+export interface ShortSlot {
+  /** program_exercises.id */
+  id: number;
+  /** Підходів за програмою. */
+  planSets: number;
+  kind?: ExerciseKind | null;
+  unilateral?: boolean;
+  /** Низ тіла: другу вправу беремо з іншої половини. */
+  lower?: boolean;
+}
+
+/**
+ * Скільки підходів лишити кожному слоту дня (за порядком), щоб уміститись у `SHORT_WORKOUT_MIN`; 0 — сьогодні без нього.
+ * Спершу дві головні по два підходи — перша базова дня й перша базова іншої половини тіла (немає такої — друга базова):
+ * хто завжди тренується коротко, інакше не робив би, скажімо, спини ніколи; далі їм же — до повних, починаючи з тієї, яку минулого разу скоротили
+ * (`wasCut`): так обидві по черзі мають повну сесію. Лишився час — решта слотів, які вміщаються.
+ */
+export function shortPlan(slots: readonly ShortSlot[], wasCut: ReadonlySet<number>): Map<number, number> {
+  const sets = new Map(slots.map((s) => [s.id, 0]));
+  const give = (s: ShortSlot, n: number): boolean => {
+    const before = sets.get(s.id)!;
+    if (n <= before || n > s.planSets) return false;
+    sets.set(s.id, n);
+    if (minutesOf(slots.map((x) => ({ ...x, sets: sets.get(x.id)! }))) <= SHORT_WORKOUT_MIN) return true;
+    sets.set(s.id, before);
+    return false;
+  };
+  const compound = slots.filter((s) => s.kind === "compound");
+  const [first] = compound;
+  const second = compound.find((s) => s.lower !== first!.lower) ?? compound[1];
+  const pair = [first, second].filter((s) => s !== undefined);
+  const main = [...pair, ...slots.filter((s) => !pair.includes(s))].slice(0, 2);
+  const start = (s: ShortSlot): number => Math.min(s.planSets, MIN_SETS);
+  for (const s of main) sets.set(s.id, start(s));
+  const order = [...main].sort((a, b) => Number(wasCut.has(b.id)) - Number(wasCut.has(a.id)));
+  while (order.map((s) => give(s, sets.get(s.id)! + 1)).includes(true));
+  for (const s of slots) if (!main.includes(s)) give(s, start(s));
+  return sets;
 }
 
 /** Чи вміститься +1 підхід: не довше за ліміт людини чи початкову тривалість дня (опори — з підходами плану) плюс 5 хв. */

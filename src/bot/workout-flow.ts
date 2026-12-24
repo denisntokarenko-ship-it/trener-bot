@@ -3,7 +3,7 @@
 import { GrammyError, type Context } from "grammy";
 import type { Exercise, ProgramDay, Repo, Slot, Workout, WorkoutDay, WorkoutDaySlot, WorkoutSetRow } from "../db/repo";
 import { NOVELTY_ENABLED, STALE_AFTER_MS } from "../config";
-import { noveltyLevel } from "../domain/novelty";
+import { noveltyLevel, shortPlan } from "../domain/novelty";
 import { nextDayCode } from "../domain/progression";
 import { MAX_WEIGHT_KG, parseCb, type Cb } from "./callbacks";
 import { chooseFresh, createNoveltyFlow } from "./novelty-flow";
@@ -14,7 +14,7 @@ import { addDays, localDate } from "../domain/time";
 import { ageFromBirthYear, warmupPulse } from "../domain/warmup";
 import { unitsOf } from "../domain/units";
 import { PROGRESS_BACK_CB, PROGRESS_RECENT_CB, fullProgressText, programText, progressKeyboard, progressText, recentKeyboard, weightModel } from "./progress-view";
-import { PROGRESS_EMPTY, WEIGHT_STALE, lateRatingText, recordReps, recordWeight, weightEcho, withRestHint } from "./texts";
+import { NOVELTY_STALE, PROGRESS_EMPTY, WEIGHT_STALE, lateRatingText, recordReps, recordWeight, weightEcho, withRestHint } from "./texts";
 import { restDueAt, restHhmm, slotOrder, type RestTimerPort, type ScreenView } from "../domain/rest";
 import {
   ANSWER,
@@ -24,6 +24,7 @@ import {
   badWeight,
   dayLabel,
   dayName,
+  moreMenu,
   ratingKeyboard,
   screenKeyboard,
   screenText,
@@ -151,6 +152,10 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     return [...usual, ...(await repo.getSubstitutes(userId, usual.length ? slot.base.id : slot.exercise.id))].filter((x) => !used.has(x.id));
   }
 
+  /** Заміни вправі на екрані: у свіжому слоті до звичної вже могли повернутись — її саму замінити на неї не пропонуємо. */
+  const swapsFor = async (userId: number, day: WorkoutDay, sets: readonly WorkoutSetRow[], slot: WorkoutDaySlot, shown: number): Promise<Exercise[]> =>
+    (await available(userId, day, sets, slot)).filter((x) => !slot.fresh || x.id !== shown);
+
   /** Вправа слота за id без запиту: сьогоднішня або звична. */
   const inSlot = (slot: WorkoutDaySlot, id: number): Exercise | null => [slot.exercise, slot.base].find((e) => e.id === id) ?? null;
 
@@ -176,6 +181,27 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
    */
   const isCurrent = (day: WorkoutDay, sets: readonly WorkoutSetRow[], slot: Slot): boolean => position(day, sets)?.slot.id === slot.id;
 
+  /** Відкласти можна вправу без підходів, коли далі є ще незроблений слот. */
+  const canPostpone = (day: WorkoutDay, sets: readonly WorkoutSetRow[], slot: Slot): boolean => {
+    const undone = day.slots.filter((s) => sets.filter((r) => r.programExerciseId === s.id).length < s.sets);
+    return noveltyEnabled && undone.length > 1 && !sets.some((r) => r.programExerciseId === slot.id);
+  };
+
+  /** Підходи «Коротше» за програмою: порядок сьогоднішній («Зробити пізніше») опор не міняє. */
+  const shortened = (day: WorkoutDay, wasCut: ReadonlySet<number>): Map<number, number> =>
+    shortPlan(
+      [...day.slots].sort((a, b) => a.planPosition - b.planPosition).map((s) => ({ id: s.id, planSets: s.planSets, kind: s.base.kind, unilateral: s.base.unilateral, lower: s.base.muscleGroup === "legs" })),
+      wasCut,
+    );
+
+  /** Розминка нового тренування; «Коротше» — лише коли день справді стане коротшим. `today` — вправи вже скороченого. */
+  function warmup(workoutId: number, day: WorkoutDay, about: { profile: Awaited<ReturnType<Repo["getProfile"]>>; tz: string }, today: string[] = []): Rendered {
+    const age = ageFromBirthYear(about.profile?.birthYear, Number(localDate(now(), about.tz).slice(0, 4)));
+    const plan = shortened(day, new Set());
+    const canShorten = noveltyEnabled && day.slots.some((s) => plan.get(s.id)! < s.planSets);
+    return warmupScreen(dayName(day), about.profile?.place === "home", workoutId, warmupPulse(age), canShorten, today);
+  }
+
   async function model(userId: number, w: Workout, day: WorkoutDay, sets: readonly WorkoutSetRow[], o: ScreenOpts): Promise<ScreenModel | null> {
     const pos = position(day, sets);
     if (!pos) return null;
@@ -187,7 +213,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       : (o.exercise ?? slot.exercise);
     const pres = started(rows, await prescribe(userId, exercise, slot, o.memo));
     // Свіжа, доки її не почали й не повернули звичну; підпис — з тих самих даних, що й у нагадуванні таймера.
-    const fresh = slot.fresh && rows.length === 0 && exercise.id === slot.exercise.id ? { base: slot.base.nameUk, why: pres.why, surveyed: pres.surveyed } : null;
+    const fresh = slot.fresh && rows.length === 0 && exercise.id === slot.exercise.id ? { base: slot.base.nameUk, why: pres.why, surveyedKg: pres.surveyedKg } : null;
     const lastWorked = rows.filter((r) => !r.skipped).at(-1);
     const weightKg = o.g !== undefined ? o.g / 10 : (lastWorked?.weightKg ?? pres.weightKg);
     return {
@@ -205,9 +231,10 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       easedFrom: pres.easedFrom,
       last: pres.last,
       // Людина поставила свою вагу — пояснення призначеної вже не про неї.
-      reason: weightKg === pres.weightKg ? { kind: pres.reason, reps: pres.targetReps } : null,
+      reason: weightKg === pres.weightKg ? { kind: pres.short && pres.reason !== "return" ? "short" : pres.reason, reps: pres.targetReps } : null,
       done: [...rows].sort((a, b) => a.setNo - b.setNo),
-      canSwap: rows.length === 0 && (await available(userId, day, sets, slot)).length > 0,
+      canSwap: rows.length === 0 && (await swapsFor(userId, day, sets, slot, exercise.id)).length > 0,
+      canPostpone: canPostpone(day, sets, slot),
       novelty: fresh,
       // Нової вправи людина ще не бачила: техніку показуємо одразу.
       showCues: o.cues ?? (fresh !== null && pres.last.length === 0),
@@ -299,6 +326,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       volumeKg: worked.reduce((a, s) => a + (s.weightKg ?? 0) * (s.reps ?? 0), 0),
       effort: w.effort ?? 0,
       records,
+      shortened: day.slots.some((s) => s.sets < s.planSets),
       notes,
       nextDayName: nextDay ? dayLabel(nextDay) : dayLabel(day),
     };
@@ -338,6 +366,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     const userId = ctx.from!.id;
     const cb = parseCb(ctx.callbackQuery?.data ?? "");
     if (!cb) return ANSWER.stale;
+    if (!noveltyEnabled && (cb.a === "j" || cb.a === "d" || cb.a === "b")) return NOVELTY_STALE;
     const workout = await repo.getWorkout(userId, cb.w);
     if (!workout) {
       await dropKeyboard(ctx);
@@ -377,6 +406,13 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       return text;
     };
 
+    /** Порядок чи підходи щойно змінились (тут або в паралельному натисканні): екран — з перечитаного дня. */
+    const fromDb = async (text: string | undefined): Promise<string | undefined> => {
+      const [d, s] = await Promise.all([repo.getWorkoutDay(userId, workout), repo.getWorkoutSets(userId, workout.id)]);
+      await edit(ctx, await screen(userId, workout, d ?? day, s));
+      return text;
+    };
+
     const messageId = ctx.callbackQuery?.message?.message_id;
     /** Натиснуте повідомлення тепер показує цей слот із цим вибором (`v` null — звичайний екран). */
     const track = (view: ScreenView | null): Promise<void> => trackScreen(userId, workout.id, messageId, view);
@@ -410,8 +446,34 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         if (!m) return current(ANSWER.stale);
         const view: ScreenView = { p: cb.p, n: m.setNo, e: cb.e, g: cb.g, r: cb.r };
         await track(view);
-        // До звичної вже повернулись — її саму замінити на неї не пропонуємо.
-        await edit(ctx, swapMenu(m, (await available(userId, day, sets, v.slot)).filter((x) => !v.slot.fresh || x.id !== v.exercise.id)), view);
+        await edit(ctx, swapMenu(m, await swapsFor(userId, day, sets, v.slot, v.exercise.id)), view);
+        return undefined;
+      }
+      case "j": {
+        const v = await resolve(userId, day, sets, cb.p, cb.e);
+        if (!v || cb.n !== v.rows.length + 1 || !isCurrent(day, sets, v.slot) || !canPostpone(day, sets, v.slot)) return current(ANSWER.stale);
+        const m = await model(userId, workout, day, sets, { memo, exercise: v.exercise, g: cb.g, r: cb.r });
+        if (!m) return current(ANSWER.stale);
+        const view: ScreenView = { p: cb.p, n: cb.n, e: cb.e, g: cb.g, r: cb.r };
+        await track(view);
+        await edit(ctx, moreMenu(m), view);
+        return undefined;
+      }
+      case "d": {
+        const slot = day.slots.find((s) => s.id === cb.p);
+        if (!slot || !isCurrent(day, sets, slot) || !canPostpone(day, sets, slot)) return current(ANSWER.stale);
+        const moved = await repo.postponeSlot(userId, workout.id, slot.id, slot.position);
+        await track(null);
+        return fromDb(moved ? ANSWER.postponed : ANSWER.stale);
+      }
+      case "b": {
+        if (sets.length > 0) return current(ANSWER.started);
+        const plan = shortened(day, await repo.getLastCutSlots(userId, workout.id));
+        if (!(await repo.shortenWorkout(userId, workout.id, plan))) return fromDb(ANSWER.started);
+        // Розминка лишається: вона — третина короткого тренування.
+        const [profile, tz] = await Promise.all([repo.getProfile(userId), repo.getUserTz(userId)]);
+        const today = day.slots.filter((s) => plan.get(s.id)! > 0).map((s) => s.base.nameUk);
+        await edit(ctx, warmup(workout.id, day, { profile, tz: tz ?? "Europe/Kyiv" }, today));
         return undefined;
       }
       case "y": {
@@ -646,9 +708,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         return;
       }
       if (fresh && about) {
-        const { profile, tz } = about;
-        const age = ageFromBirthYear(profile?.birthYear, Number(localDate(now(), tz).slice(0, 4)));
-        const w = warmupScreen(dayName(day), profile?.place === "home", workout.id, warmupPulse(age));
+        const w = warmup(workout.id, day, about);
         await ctx.reply(w.text, { reply_markup: w.keyboard });
         return;
       }

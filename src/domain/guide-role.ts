@@ -1,7 +1,7 @@
 // Персональний рядок розбору вправи (docs/spec/exercise-guide.md, розділ 4): роль вправи в дні людини й у її цілі.
 // Лише факти з програми й профілю; чиста функція без I/O і без ШІ. Повертає текст без розмітки — екранує рендер.
 import { GOAL_LABELS, type ExerciseKind, type Goal } from "./plan";
-import { NO_UNITS, repsTail, type ExerciseUnits } from "./units";
+import { NO_UNITS, quoted, repsTail, type ExerciseUnits } from "./units";
 
 export interface RoleSlot {
   exerciseId: number;
@@ -103,7 +103,7 @@ export function roleLine(x: RoleInput): string | null {
   } else if (x.swap) {
     const s = x.swap;
     const place = `вправа ${s.position} з ${s.slotCount}, ${s.sets} × ${s.repMin}–${s.repMax}${tail}.`;
-    parts.push(s.done ? `сьогодні вона стоїть замість «${short(s.nameUk)}»: ${place}` : `сьогодні вона може замінити «${short(s.nameUk)}»: ${place}`);
+    parts.push(s.done ? `сьогодні вона стоїть замість ${quoted(short(s.nameUk))}: ${place}` : `сьогодні вона може замінити ${quoted(short(s.nameUk))}: ${place}`);
   } else if (x.days.length > 0) {
     parts.push("зараз її немає у твоєму плані.");
   }

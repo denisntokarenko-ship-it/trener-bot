@@ -148,6 +148,8 @@ export const NOVELTY_ENABLED = false;
 export const NOVELTY_OFFER_AFTER = 6;
 /** Картки про одну вправу мовчать, доки після попереднього рішення блоку не минуло стількох `done`. */
 export const CARD_MIN_DONE = 3;
+/** «Коротше»: межа тривалості тренування разом із розминкою, хв. */
+export const SHORT_WORKOUT_MIN = 25;
 
 // --- Фаза 6: гостьові запрошення (docs/spec/phase-6.md, розділ 3). ---
 

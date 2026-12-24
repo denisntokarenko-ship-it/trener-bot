@@ -7,13 +7,13 @@
 //         🎥 відео · ⚖️ вага · 🔁 заміна · ⏭ пропуск · 🏆 рекорд · 🍽 їжа · 😴 сон.
 import type { Exercise, ProfileRow, ProgramDay, StartWeight } from "../db/repo";
 // `.ts` — бо scripts/set-webhook.ts і set-bot-profile.ts запускає голий node (зняття типів не дописує розширень): значення з src — лише з розширенням.
-import { GUESTS_MAX, INVITES_PER_DAY } from "../config.ts";
+import { GUESTS_MAX, INVITES_PER_DAY, SHORT_WORKOUT_MIN } from "../config.ts";
 import type { Novelty, Why } from "../domain/novelty.ts";
 import { GOAL_LABELS, type Goal, type Plan } from "../domain/plan.ts";
 import type { PrescriptionReason } from "../domain/progression.ts";
 import type { WarmupPulse } from "../domain/warmup.ts";
 import { videoSourceFor, type VideoSource } from "../domain/video-source.ts";
-import { NO_UNITS, kgUnit, repsTail, unitsNote, unitsOf, type ExerciseUnits } from "../domain/units.ts";
+import { NO_UNITS, kgUnit, quoted, repsTail, unitsNote, unitsOf, type ExerciseUnits } from "../domain/units.ts";
 
 /** Пояснення одиниць із великої літери: «Вага — однієї гантелі · повтори — на кожну ногу»; null — звичайна вправа. */
 function unitsHint(u: ExerciseUnits): string | null {
@@ -140,6 +140,8 @@ export const ANSWER = {
   finished: "Тренування вже завершене. /trening — нове",
   ratedAlready: "Оцінку вже записано",
   recorded: "Записано",
+  postponed: "Гаразд, повернемось до неї пізніше",
+  started: "Тренування вже йде",
 } as const;
 
 // --- Кнопки (одна емодзі на кнопці, ≤ 24 символи) ---
@@ -172,6 +174,9 @@ export const BTN = {
   cancel: "↩️ Скасувати",
   backToSet: "↩️ Назад",
   warmupDone: "✅ Розминку зроблено",
+  more: "⋯ Ще",
+  later: "⏳ Зробити пізніше",
+  shorter: `⏱ Коротше, до ${SHORT_WORKOUT_MIN} хв`,
 } as const;
 
 // --- Тренування: екран вправи ---
@@ -190,11 +195,11 @@ export interface ScreenTextModel {
   /** Зроблені підходи минулої сесії цієї вправи; порожньо — історії немає. */
   last: ReadonlyArray<{ weightKg: number; reps: number }>;
   /** Чому саме така вага; `reps` — призначені повтори ([−1]/[+1] їх не міняють); null — вагу обрала людина. */
-  reason: { kind: PrescriptionReason; reps: number } | null;
+  reason: { kind: PrescriptionReason | "short"; reps: number } | null;
   done: ReadonlyArray<{ setNo: number; weightKg: number | null; reps: number | null; skipped: boolean }>;
   showCues: boolean;
-  /** Свіжа вправа замість звичної `base`; `why` — чому саме зараз; `surveyed` — вагу людина вже назвала в анкеті. */
-  novelty?: { base: string; why: Why; surveyed: boolean } | null;
+  /** Свіжа вправа замість звичної `base`; `why` — чому саме зараз; `surveyedKg` — вагу людина вже назвала в анкеті. */
+  novelty?: { base: string; why: Why; surveyedKg: number | null } | null;
 }
 
 const isBodyweight = (e: Pick<Exercise, "equipment">): boolean => e.equipment === "bodyweight";
@@ -245,6 +250,8 @@ export function reasonLine(m: Pick<ScreenTextModel, "last" | "reason" | "weightK
       return target > Math.min(...atWeight) ? weight + cap(`тягнемо всі підходи до ${target}`) : null;
     case "hold":
       return same ? weight + cap("минулого разу було на межі") : null;
+    case "short":
+      return "Минулого разу було коротко, тож ціль та сама";
     case "deload":
       // Вага вже мінімальна або власна: легше нікуди, тож слова «легше» немає.
       if (m.weightKg < prev.weightKg) return "Трохи легше, щоб рушити далі";
@@ -260,14 +267,13 @@ export function reasonLine(m: Pick<ScreenTextModel, "last" | "reason" | "weightK
  */
 function noveltyLines(m: ScreenTextModel, bodyweight: boolean): string[] {
   if (!m.novelty) return [];
-  const { base, why, surveyed } = m.novelty;
+  const { base, why, surveyedKg } = m.novelty;
   // Робочу вагу назвали в анкеті — вправа людині знайома, і ціль на екрані вже її.
-  const first = why.code !== "back" && !surveyed;
-  // «Мертвий жук» у каталозі вже в лапках.
-  const usual = base.startsWith("«") ? esc(base) : `«${esc(base)}»`;
-  const head = `🆕 Сьогодні ${first ? "нове" : "інше"} - замість ${usual}.${first && !bodyweight ? " Почни з легкої ваги." : ""}`;
+  const first = why.code !== "back" && surveyedKg === null;
+  const head = `🆕 Сьогодні ${first ? "нове" : "інше"} - замість ${esc(quoted(base))}.${first && !bodyweight ? " Почни з легкої ваги." : ""}`;
   if (m.easedFrom) return [head];
-  if (surveyed) return [head, `<i>Чому: працює на те саме, що звична.${bodyweight ? "" : " Вага - з анкети."}</i>`];
+  // Повторів в анкеті замало чи вагу щойно змінили кнопкою — на екрані вже не анкетна.
+  if (surveyedKg !== null) return [head, `<i>Чому: працює на те саме, що звична.${!bodyweight && m.weightKg === surveyedKg ? " Вага - з анкети." : ""}</i>`];
   return [head, `<i>${whyText(why, !bodyweight && m.last.at(-1)?.weightKg === m.weightKg)}</i>`];
 }
 
@@ -342,7 +348,7 @@ export const GUIDE_STOP =
 
 // --- Тренування: екран розминки (перед першою вправою нового тренування) ---
 
-export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse): string {
+export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse, canShorten = false, today: readonly string[] = []): string {
   const cardio = home
     ? "швидка ходьба або стрибки на місці"
     : "доріжка, велосипед або скакалка";
@@ -351,6 +357,7 @@ export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse): 
     `🔥 <b>Розминка</b> · <i>${esc(dayName)}</i>`,
     `<b>Кардіо, 5–7 хв:</b> ${cardio}. ${bpm}; дихання частішає, але можеш говорити реченнями.`,
     "<b>Суглоби, 2–3 хв:</b> кола плечима й тазом, 10 присідань без ваги, 10 ягідичних містків.",
+    ...(today.length > 0 ? [`⏱ Сьогодні коротко, до ${SHORT_WORKOUT_MIN} хв: <b>${today.map(esc).join(", ")}</b>`] : canShorten ? ["Мало часу чи сил? Зробимо головне."] : []),
   ].join("\n");
 }
 
@@ -381,6 +388,9 @@ export const restRemind2Set = (nameUk: string, n: number, k: number): string => 
 export const restRemind2Next = (nameUk: string, i: number, m: number): string => `⏰ Нагадую ще раз: чекає ${esc(nameUk)} (вправа ${i}/${m})`;
 
 export const swapTitle = (name: string): string => `🔁 Чим замінити <b>${esc(name)}</b>?`;
+/** Меню [⋯ Ще]. */
+export const moreTitle = (name: string, canSwap: boolean): string =>
+  `⏳ <b>Зайнято чи незручно зараз?</b>\n${esc(name)}: зроби цю вправу останньою${canSwap ? " або візьми схожу" : ""}.`;
 /** Запас повторів — зрозуміла мірка для оцінки: 5 тримає вагу ще на раз (phase-1.md, правило 5). */
 const EFFORT_HINT = "<i>1 — легко, 3 — лишалось 1–2 повтори в запасі, 5 — на межі.</i>";
 export const RATING_TEXT = `✅ <b>Готово!</b> Наскільки було важко?\n${EFFORT_HINT}`;
@@ -418,6 +428,8 @@ export interface SummaryTextModel {
   setsSkipped: number;
   volumeKg: number;
   effort: number;
+  /** Є скорочений слот («Коротше»). */
+  shortened?: boolean;
   /** Готові рядки рекордів (`recordReps` / `recordWeight`). */
   records: string[];
   nextDayName: string;
@@ -435,6 +447,7 @@ export function summaryText(m: SummaryTextModel): string {
       : `Підходів: <b>${m.setsDone} з ${m.setsTotal}</b>`,
     `Обсяг: <b>${fmtInt(m.volumeKg)} кг</b>`,
     `Складність: <b>${m.effort}/5</b>`,
+    ...(m.shortened ? ["⏱ Коротке тренування: робимо головне."] : []),
   ];
   if (m.records.length > 0) lines.push("", "🏆 <b>Рекорди</b>", ...m.records.map((r) => `• ${r}`));
   if (m.notes?.length) lines.push("", ...m.notes);

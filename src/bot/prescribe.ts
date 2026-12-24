@@ -12,26 +12,27 @@ export interface LastSet {
   reps: number;
 }
 /**
- * Призначення й те, від чого воно рахувалось: підходи останньої зарахованої сесії (немає історії — порожньо).
- * `surveyed` — історії немає, але робочу вагу людина назвала в анкеті. `why` — чим ця вправа була б як новинка: ще не робили чи скільки тижнів тому.
+ * Призначення й те, що було востаннє (немає історії — порожньо).
+ * `last` — підходи справді останньої сесії; `short` — вона скорочена й призначення не змінила.
+ * `surveyedKg` — історії немає, але робочу вагу людина назвала в анкеті. `why` — чим ця вправа була б як новинка: ще не робили чи скільки тижнів тому.
  */
-export type SlotPrescription = ReturnPrescription & { last: LastSet[]; why: Why; surveyed: boolean };
+export type SlotPrescription = ReturnPrescription & { last: LastSet[]; why: Why; surveyedKg: number | null; short: boolean };
 
 const DEFAULT_TZ = "Europe/Kyiv";
 const PRESCRIPTION_SESSIONS = 12;
 
 export async function prescribeSlot(repo: Repo, userId: number, exercise: Exercise, slot: Slot, now: number, noveltyEnabled: boolean = NOVELTY_ENABLED): Promise<SlotPrescription> {
   // Рушію досить двох останніх зарахованих сесій; запас — на легкі дні після перерви: рівень до неї має лишатись у вікні.
-  const { sessions, starts, activeStartedAt, tz: savedTz, novelty, reference } = await repo.getPrescriptionHistory(userId, exercise.id, PRESCRIPTION_SESSIONS, "skip");
+  const { sessions, latest, starts, activeStartedAt, tz: savedTz, novelty, reference } = await repo.getPrescriptionHistory(userId, exercise.id, PRESCRIPTION_SESSIONS, "skip");
   // Робоча вага з анкети діє лише без історії вправи (phase-1b.md, §2).
   const start = sessions.length === 0 ? await repo.getStartWeight(userId, exercise.id) : null;
   const at = activeStartedAt ?? now;
   const tz = usableTz(savedTz) ?? DEFAULT_TZ;
   const p = holdAfterLongPause(prescribeWithReturn(sessions, exercise, slot, start, { starts, at, tz }), {
-    level: noveltyLevel(novelty, noveltyEnabled), reference, sessions, slot, at, tz,
+    level: noveltyLevel(novelty, noveltyEnabled), reference, sessions, latestAt: latest?.startedAt, slot, at, tz,
   });
-  const last = [...(sessions.at(-1)?.sets ?? [])]
+  const last = [...(latest?.sets ?? [])]
     .sort((a, b) => a.setNo - b.setNo)
     .flatMap((s) => (s.skipped || s.weightKg === null || s.reps === null ? [] : [{ weightKg: s.weightKg, reps: s.reps }]));
-  return { ...p, last, why: whyNow({ pool: exercise.pool ?? "core" }, sessions, at, tz), surveyed: start !== null };
+  return { ...p, last, why: whyNow({ pool: exercise.pool ?? "core" }, latest ? [latest] : [], at, tz), surveyedKg: start?.weightKg ?? null, short: latest?.workoutId !== sessions.at(-1)?.workoutId };
 }

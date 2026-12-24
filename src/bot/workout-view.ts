@@ -5,7 +5,7 @@ import { isVideoUrl } from "../domain/video";
 import type { WarmupPulse } from "../domain/warmup";
 import { MAX_REPS, encodeCb } from "./callbacks";
 import { whyCb } from "./why-flow";
-import { BTN, ANSWER, NOT_UNDERSTOOD, NO_PROGRAM, RATING_TEXT, screenText as renderScreen, summaryText, swapTitle, warmupText, weightPromptText, badWeightText } from "./texts";
+import { BTN, ANSWER, NOT_UNDERSTOOD, NO_PROGRAM, RATING_TEXT, moreTitle, screenText as renderScreen, summaryText, swapTitle, warmupText, weightPromptText, badWeightText } from "./texts";
 
 // Повторний експорт: решта коду й тести імпортують ці імена звідси.
 export { ANSWER, NOT_UNDERSTOOD, NO_PROGRAM, RATING_TEXT, summaryText };
@@ -41,6 +41,8 @@ export interface ScreenModel {
   /** Свіжа вправа, доки в слоті немає підходів. */
   novelty?: ScreenTextModel["novelty"];
   canSwap: boolean;
+  /** Вправу можна відкласти: підходів у ній ще немає, а попереду є інша. */
+  canPostpone?: boolean;
   showCues: boolean;
 }
 
@@ -60,7 +62,17 @@ export function screenKeyboard(m: ScreenModel): InlineKeyboard {
   kb.row().text(BTN.cues, encodeCb("t", { ...base, r: m.reps, t: 1 })).text(BTN.why, whyCb(m.exercise.id));
   // URL-кнопка без callback_data; окремим рядком. Невалідне чи відсутнє посилання — кнопки немає.
   if (isVideoUrl(m.exercise.videoUrl)) kb.row().url(BTN.video, m.exercise.videoUrl);
+  else if (m.canPostpone) kb.row();
+  if (m.canPostpone) kb.text(BTN.more, encodeCb("j", { ...base, r: m.reps }));
   return kb;
+}
+
+/** Меню [⋯ Ще]: рідкісні дії, яким не місце на екрані вправи. */
+export function moreMenu(m: ScreenModel): { text: string; keyboard: InlineKeyboard } {
+  const base = { w: m.workoutId, p: m.programExerciseId, e: m.exercise.id, n: m.setNo, r: m.reps, g: Math.round(m.weightKg * 10) };
+  const keyboard = new InlineKeyboard().text(BTN.later, encodeCb("d", base)).row();
+  if (m.canSwap) keyboard.text(BTN.swap, encodeCb("x", base)).row();
+  return { text: moreTitle(m.exercise.nameUk, m.canSwap), keyboard: keyboard.text(BTN.backToSet, encodeCb("a", base)) };
 }
 
 export function swapMenu(m: ScreenModel, subs: readonly Exercise[]): { text: string; keyboard: InlineKeyboard } {
@@ -81,10 +93,11 @@ export function weightPrompt(e: Exercise, workoutId: number): { text: string; ke
   return { text: weightPromptText(e), keyboard: new InlineKeyboard().text(BTN.cancel, encodeCb("c", { w: workoutId })) };
 }
 
-/** Екран розминки перед першою вправою нового тренування: обидві кнопки однаково ведуть до вправи. */
-export function warmupScreen(dayName: string, home: boolean, workoutId: number, pulse: WarmupPulse): { text: string; keyboard: InlineKeyboard } {
+/** Екран розминки перед першою вправою нового тренування: перші дві кнопки однаково ведуть до вправи, третя скорочує день; `today` — вправи вже скороченого. */
+export function warmupScreen(dayName: string, home: boolean, workoutId: number, pulse: WarmupPulse, canShorten = false, today: readonly string[] = []): { text: string; keyboard: InlineKeyboard } {
   const keyboard = new InlineKeyboard().text(BTN.warmupDone, encodeCb("u", { w: workoutId, t: 1 })).text(BTN.skip, encodeCb("u", { w: workoutId, t: 0 }));
-  return { text: warmupText(dayName, home, pulse), keyboard };
+  if (canShorten && today.length === 0) keyboard.row().text(BTN.shorter, encodeCb("b", { w: workoutId }));
+  return { text: warmupText(dayName, home, pulse, canShorten, today), keyboard };
 }
 
 export const badWeight = (e: Exercise): string => badWeightText(e);

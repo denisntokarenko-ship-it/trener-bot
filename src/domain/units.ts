@@ -40,3 +40,6 @@ export function unitsNote(u: ExerciseUnits): string | null {
   if (u.side) parts.push(`повтори — на кожну ${u.side}`);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
+
+/** Назва в лапках; «Мертвий жук» у каталозі вже в них. */
+export const quoted = (name: string): string => (name.startsWith("«") ? name : `«${name}»`);
