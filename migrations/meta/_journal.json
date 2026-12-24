@@ -127,6 +127,13 @@
       "when": 1798070400000,
       "tag": "0017_workout_slots",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798074000000,
+      "tag": "0018_users_novelty",
+      "breakpoints": true
     }
   ]
 }

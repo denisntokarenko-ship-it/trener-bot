@@ -1319,6 +1319,23 @@ describe("нагадування — новий екран вправи замі
     expect(doCalls).toEqual([]);
   });
 
+  it("P7.4.6 відпочинок перед свіжим слотом: у нагадуванні назва свіжої вправи, «🆕» і її кнопки; ✅ з нього записується", async () => {
+    const day = (await repo.getProgramDay(OWNER, "A"))!;
+    await repo.startWorkout(OWNER, day.id, nowMs, [{ slotId: 3, exerciseId: 44 }]);
+    await say("/trening");
+    await press("⏭");
+    for (let i = 0; i < 3; i++) await press("✅");
+    await alarm();
+    const name = (await repo.getExercise(44))!.nameUk;
+    expect(sent[0]!.text.split("\n")[0]).toContain(name);
+    expect(sent[0]!.text).toContain("вправа 3/5");
+    expect(sent[0]!.text).toContain("🆕 Сьогодні нове - замість «Тяга верхнього блока».");
+    const ok = buttonsOf(sent[0]!).find((b) => b.text.startsWith("✅"))!.callback_data;
+    expect(ok.split(":")[3]).toBe("44");
+    await tap(ok, OWNER, 50);
+    expect(await env.DB.prepare("SELECT program_exercise_id AS p FROM workout_sets WHERE exercise_id = 44").first("p")).toBe(3);
+  });
+
   it("RS11: тренування вже не active, а t лишився → тиша: ні send, ні delete", async () => {
     await rest();
     await env.DB.prepare("UPDATE workouts SET status = 'abandoned', finished_at = ?").bind(Date.now()).run();

@@ -8,6 +8,7 @@
 import type { Exercise, ProfileRow, ProgramDay, StartWeight } from "../db/repo";
 // `.ts` — бо scripts/set-webhook.ts і set-bot-profile.ts запускає голий node (зняття типів не дописує розширень): значення з src — лише з розширенням.
 import { GUESTS_MAX, INVITES_PER_DAY } from "../config.ts";
+import type { Novelty, Why } from "../domain/novelty.ts";
 import { GOAL_LABELS, type Goal, type Plan } from "../domain/plan.ts";
 import type { PrescriptionReason } from "../domain/progression.ts";
 import type { WarmupPulse } from "../domain/warmup.ts";
@@ -192,6 +193,8 @@ export interface ScreenTextModel {
   reason: { kind: PrescriptionReason; reps: number } | null;
   done: ReadonlyArray<{ setNo: number; weightKg: number | null; reps: number | null; skipped: boolean }>;
   showCues: boolean;
+  /** Свіжа вправа замість звичної `base`; `why` — чому саме зараз. */
+  novelty?: { base: string; why: Why } | null;
 }
 
 const isBodyweight = (e: Pick<Exercise, "equipment">): boolean => e.equipment === "bodyweight";
@@ -251,6 +254,32 @@ export function reasonLine(m: Pick<ScreenTextModel, "last" | "reason" | "weightK
   }
 }
 
+/**
+ * «🆕 …» і «Чому: …» свіжої вправи (phase-7.md, розділи 9 і 11). Про «останню вагу» кажемо, лише коли вона справді
+ * остання; після перерви вагу пояснює рядок перерви, двох пояснень не показуємо.
+ */
+function noveltyLines(m: ScreenTextModel, bodyweight: boolean): string[] {
+  if (!m.novelty) return [];
+  const { base, why } = m.novelty;
+  const first = why.code !== "back";
+  const head = `🆕 Сьогодні ${first ? "нове" : "інше"} - замість «${esc(base)}».${first && !bodyweight ? " Почни з легкої ваги." : ""}`;
+  if (m.easedFrom) return [head];
+  return [head, `<i>${whyText(why, m.last.at(-1)?.weightKg === m.weightKg)}</i>`];
+}
+
+function whyText(why: Why, sameWeight: boolean): string {
+  switch (why.code) {
+    case "arms":
+      return "Чому: окремої вправи на руки в програмі немає.";
+    case "back":
+      if (why.weeks === 0) return "Чому: чергуємо, щоб не набридало.";
+      if (why.weeks < 4) return `Чому: не робили ${why.weeks} тиж. Продовжуємо, де зупинились.`;
+      return `Чому: не робили ${why.weeks} тиж.${sameWeight ? " Беремо останню вагу." : ""}`;
+    default:
+      return "Чому: ще не пробували, а працює на те саме, що звична.";
+  }
+}
+
 export function screenText(m: ScreenTextModel): string {
   const u = unitsOf(m.exercise);
   const load = isBodyweight(m.exercise) ? "власна вага" : `${fmtKg(m.weightKg)} ${kgUnit(u)}`;
@@ -263,6 +292,7 @@ export function screenText(m: ScreenTextModel): string {
     lines.push("<i>Калібрування: підбери робочу вагу кнопкою ⚖️ — таку, щоб лишалось 1–2 повтори в запасі</i>");
   }
   const bodyweight = isBodyweight(m.exercise);
+  lines.push(...noveltyLines(m, bodyweight));
   if (m.last.length > 0) lines.push(`<i>${lastTimeLine(m.last, bodyweight)}</i>`);
   const why = m.setNo === 1 ? reasonLine(m, bodyweight, u) : null;
   if (why) lines.push(`<i>${why}</i>`);
@@ -500,6 +530,7 @@ export interface ProgramTextModel {
   next: { dayName: string; lines: NextSlotLine[] };
   /** Назва дня активного тренування, якщо воно є. */
   activeDayName: string | null;
+  novelty?: Novelty;
 }
 
 export function programText(m: ProgramTextModel): string {
@@ -513,6 +544,7 @@ export function programText(m: ProgramTextModel): string {
     (l) => `${esc(l.nameUk)} — ${l.bodyweight ? "власна вага" : `${fmtKg(l.weightKg)} ${kgUnit(l.units)}`} × ${l.targetReps}${repsTail(l.units)}`,
   );
   parts.push([`➡️ <b>${NEXT_WORKOUT}: ${esc(m.next.dayName)}</b>`, ...next].join("\n"));
+  if (m.novelty && m.novelty !== "off") parts.push(noveltyProgramLine(m.novelty));
   if (m.activeDayName) parts.push(`🏋️ Зараз триває: <b>${esc(m.activeDayName)}</b> — /trening, щоб продовжити`);
   return clip(parts.join("\n\n"));
 }
@@ -943,6 +975,35 @@ export function weeklyReportText(m: WeeklyReportTextModel): string {
 
 export const WEEKDAYS_UK = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"] as const;
 
+// --- Новизна (docs/spec/phase-7.md, розділ 11) ---
+
+export const NOVELTY_LEVEL: Readonly<Record<Novelty, string>> = { off: "Без змін", some: "Трохи", more: "Більше" };
+export const NOVELTY_BTN = NOVELTY_LEVEL;
+export const NOVELTY_STALE = "Це вже неактуально";
+
+/** Одноразова пропозиція; `canGrow` — чи може бот додати підхід хоч одній базовій (ні — не обіцяємо). */
+export const noveltyOfferText = (canGrow: boolean): string =>
+  [
+    "🆕 <b>Додати трохи новизни?</b>",
+    `Базові вправи й прогрес лишаються. Час від часу одна допоміжна вправа буде іншою, тож допоміжні ростуть трохи повільніше. ${canGrow ? "Підходи базових бот підлаштує сам." : "Якщо двічі поспіль буде на межі, бот зніме один підхід."}`,
+    "<i>Обмеження з анкети враховую: /profil</i>",
+  ].join("\n");
+export const noveltySavedText = (level: Novelty): string => `✅ Новизна: <b>${NOVELTY_LEVEL[level]}</b>. Змінити - /nalashtuvannia`;
+
+/** Екран рівня в /nalashtuvannia. */
+export const noveltySettingsText = (level: Novelty): string =>
+  [
+    `🆕 <b>Новизна: ${NOVELTY_LEVEL[level]}</b>`,
+    "<b>Трохи</b> - час від часу одна допоміжна вправа буде іншою.",
+    "<b>Більше</b> - одна-дві на кожному тренуванні.",
+    "<b>Без змін</b> - програма як є.",
+    "<i>Базові вправи лишаються завжди. Що частіше нове, то повільніше ростуть допоміжні. Діє з наступного тренування.</i>",
+  ].join("\n");
+
+/** Рядок у /prohrama. */
+export const noveltyProgramLine = (level: Exclude<Novelty, "off">): string =>
+  level === "some" ? "🆕 Час від часу одна допоміжна вправа буде іншою" : "🆕 На тренуванні одна-дві допоміжні вправи будуть іншими";
+
 export const SETTINGS_BTN = {
   days: "📅 Дні",
   remind: "🏋️ Час",
@@ -955,6 +1016,7 @@ export const SETTINGS_BTN = {
   /** Вимикач таймера відпочинку (phase-5.md, 5.2): кнопка несе цільове значення (`s:r:0` / `s:r:1`). */
   restOff: "⏱ Вимкнути таймер",
   restOn: "⏱ Увімкнути таймер",
+  novelty: "🆕 Новизна",
 } as const;
 
 export const SETTINGS_MSG = {
@@ -974,13 +1036,14 @@ export const settingsTimeTitle = (kind: "remind" | "weigh", hour?: number): stri
 /** Рядок налаштувань про таймер відпочинку (phase-5.md, розділ 5). */
 export const settingsRestLine = (on: boolean): string => `⏱ Таймер відпочинку: ${on ? "увімкнено" : "вимкнено"}`;
 
-export function settingsText(s: { days: readonly number[]; remindTime: string | null; weighTime: string | null; tz: string; planDays: number | null; restReminders: boolean }): string {
+export function settingsText(s: { days: readonly number[]; remindTime: string | null; weighTime: string | null; tz: string; planDays: number | null; restReminders: boolean; novelty?: Novelty }): string {
   const lines = [
     "⚙️ <b>Налаштування</b>",
     `📅 Дні тренувань: ${s.days.map((d) => WEEKDAYS_UK[d - 1]).join(", ")}`,
     `🏋️ Нагадування про тренування: ${s.remindTime ?? "вимкнено"}`,
     `⚖️ Нагадування про вагу: ${s.weighTime ?? "вимкнено"}`,
     settingsRestLine(s.restReminders),
+    ...(s.novelty ? [`🆕 Новизна: ${NOVELTY_LEVEL[s.novelty]}`] : []),
     `🌍 Часовий пояс: ${esc(s.tz)}`,
   ];
   if (s.planDays !== null && s.planDays !== s.days.length) {

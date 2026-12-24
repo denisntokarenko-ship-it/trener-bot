@@ -1,0 +1,141 @@
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot"
+timeout = 300
+
+[[mutant]]
+id = "M23"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.3.1"
+old = '''(enabled && saved ? saved : "off")'''
+new = '''(enabled ? (saved ?? "some") : "off")'''
+why = "хто не вибирав рівня, отримує новинки без згоди"
+match = "P7.3.1"
+
+[[mutant]]
+id = "M24"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.3.2"
+old = '''AND novelty IS NULL AND novelty_offered_at IS NULL'''
+new = '''AND novelty IS NULL'''
+why = "картка рівня після кожного тренування"
+match = "P7.3.2"
+
+[[mutant]]
+id = "M24b"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.3.5"
+old = '''          await repo.releaseNoveltyOffer(userId, at);
+'''
+new = ''''''
+why = "картка не дійшла, а заявка лишилась: людину не спитають ніколи"
+match = "P7.3.5"
+
+[[mutant]]
+id = "M25"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.4.4"
+old = '''WHERE program_exercise_id = ?4 AND fresh = 0'''
+new = '''WHERE program_exercise_id = ?4'''
+why = "другий старт міняє вже вибрану вправу"
+match = "P7.4.4"
+
+[[mutant]]
+id = "M25b"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.4.4"
+old = '''               AND NOT EXISTS (SELECT 1 FROM workout_slots o WHERE o.workout_id = workout_slots.workout_id AND o.exercise_id = ?3)
+'''
+new = ''''''
+why = "вправа, що вже в дні, валить знімок"
+match = "P7.4.4"
+
+[[mutant]]
+id = "M27"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.4.7"
+old = '''const usual = slot.fresh ? [slot.base] : [];'''
+new = '''const usual: Exercise[] = [];'''
+why = "зі свіжої не можна повернутись до звичної"
+match = "P7.4.7"
+
+[[mutant]]
+id = "M27b"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.4.7"
+old = '''.flatMap((s) => [s.exercise.id, s.base.id])'''
+new = '''.map((s) => s.exercise.id)'''
+why = "інший слот забирає звичну вправу свіжого"
+match = "P7.4.7"
+
+[[mutant]]
+id = "M28"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.4.5"
+old = '''IN (pe.exercise_id, sl.exercise_id)'''
+new = '''IN (pe.exercise_id)'''
+why = "підхід свіжої вправи не записується"
+match = "P7.4.5"
+
+[[mutant]]
+id = "M62"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.4.16"
+old = '''
+               AND ${fitsUser("?3", "?1")}`,
+          )
+          .bind(userId, now, f.exerciseId'''
+new = '''`,
+          )
+          .bind(userId, now, f.exerciseId'''
+why = "свіжа всупереч новому обмеженню"
+match = "P7.4.16"
+
+[[mutant]]
+id = "M67"
+file = "src/bot/prescribe.ts"
+old = '''level: noveltyLevel(novelty, noveltyEnabled)'''
+new = '''level: "some"'''
+why = "правило 28 днів діє без згоди"
+match = "рівень off"
+
+[[mutant]]
+id = "M67b"
+file = "src/db/repo.ts"
+old = '''reference: meta?.reference === 1,'''
+new = '''reference: false,'''
+why = "опора після паузи не росте"
+match = "«опора» в SQL"
+
+[[mutant]]
+id = "M68"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.3.7"
+old = '''(enabled && saved ? saved : "off")'''
+new = '''(saved ?? "off")'''
+why = "вимикач не вимикає збереженого рівня"
+match = "P7.3.7"
+
+[[mutant]]
+id = "M88"
+file = "src/bot/texts.ts"
+old = '''sameWeight ? " Беремо останню вагу." : ""'''
+new = '''sameWeight || !sameWeight ? " Беремо останню вагу." : ""'''
+why = "текст каже «остання вага», коли вага інша"
+match = "рівень off"
+
+[[mutant]]
+id = "M89"
+file = "src/bot/workout-flow.ts"
+test = "npx vitest run test/novelty-flow.test.ts --reporter=dot -t P7.4.9"
+old = '''fresh !== null && pres.last.length === 0'''
+new = '''false'''
+why = "техніки нової вправи не показано"
+match = "P7.4.9"
+
+[[mutant]]
+id = "M26"
+file = "src/rest/timer-do.ts"
+test = "npx vitest run test/rest-timer.test.ts --reporter=dot -t P7.4.6"
+old = '''await repo.getWorkoutDay(s0.userId, workout)'''
+new = '''((await repo.getProgramDay(s0.userId, workout.dayCode)) as Awaited<ReturnType<typeof repo.getWorkoutDay>>)'''
+why = "нагадування показує вправу програми замість свіжої"
+match = "P7.4.6"

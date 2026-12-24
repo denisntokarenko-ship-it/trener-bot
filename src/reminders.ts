@@ -4,7 +4,7 @@ import { generateWeeklyComment } from "./ai/weekly-comment";
 import { prescribeSlot } from "./bot/prescribe";
 import { trendKeyboard } from "./bot/trend-flow";
 import { WEIGH_REMINDER, dayLabel, recordReps, recordWeight, trainReminderText, trendText, weeklyReportText, type TrainReminderLine, type WeeklyReportTextModel } from "./bot/texts";
-import { REPORT_LOCAL_MINUTES, TELEGRAM_SEND_TIMEOUT_MS, TREND_MIN_DAYS, WEEKLY_COMMENT_TIMEOUT_MS } from "./config";
+import { NOVELTY_ENABLED, REPORT_LOCAL_MINUTES, TELEGRAM_SEND_TIMEOUT_MS, TREND_MIN_DAYS, WEEKLY_COMMENT_TIMEOUT_MS } from "./config";
 import type { ActiveProgram, ProgramDay, Repo } from "./db/repo";
 import type { ReminderKind } from "./db/schema";
 import { nextDayCode } from "./domain/progression";
@@ -33,6 +33,8 @@ export interface ReminderOptions {
   commentTimeoutMs?: number;
   /** Доступ (`accessFilter`, src/access.ts): крон лише по тих, кому бот відповідає. Не задано — без фільтра (прямі виклики в тестах); `runCron` передає завжди. */
   access?: (userId: number) => boolean;
+  /** Новизна (Фаза 7); типово — `NOVELTY_ENABLED`. */
+  noveltyEnabled?: boolean;
 }
 
 // blocked — 403 (бот заблокований): заявку лишено, повтору в цей день немає; у лічильниках — «skipped», це не збій системи.
@@ -109,6 +111,7 @@ interface PairCtx {
   apiKey: string | undefined;
   anthropicFetch: typeof fetch | undefined;
   commentTimeoutMs: number;
+  noveltyEnabled: boolean;
 }
 
 interface UserRow {
@@ -124,12 +127,12 @@ async function nextProgramDay(repo: Repo, userId: number, program: ActiveProgram
 }
 
 /** Текст нагадування про тренування; null — немає чого показати (програма зникла між перевіркою й побудовою). */
-async function buildTrain(repo: Repo, userId: number, program: ActiveProgram | null, now: number): Promise<string | null> {
+async function buildTrain(repo: Repo, userId: number, program: ActiveProgram | null, now: number, noveltyEnabled: boolean): Promise<string | null> {
   const day = await nextProgramDay(repo, userId, program);
   if (!day) return null;
   const lines: TrainReminderLine[] = await Promise.all(
     day.slots.map(async (slot) => {
-      const p = await prescribeSlot(repo, userId, slot.exercise, slot, now);
+      const p = await prescribeSlot(repo, userId, slot.exercise, slot, now, noveltyEnabled);
       return { nameUk: slot.exercise.nameUk, bodyweight: slot.exercise.equipment === "bodyweight", units: unitsOf(slot.exercise), weightKg: p.weightKg, targetReps: p.targetReps, calibration: p.reason === "calibration" };
     }),
   );
@@ -222,7 +225,7 @@ async function processPair(c: PairCtx, user: UserRow, kind: ReminderKind, date: 
       kind === "weigh"
         ? WEIGH_REMINDER
         : kind === "train"
-          ? await buildTrain(c.repo, user.id, program, c.now)
+          ? await buildTrain(c.repo, user.id, program, c.now, c.noveltyEnabled)
           : kind === "trend"
             ? trendText({ from: formatKg(trend!.proposal.avg1Dg), to: formatKg(trend!.proposal.avg0Dg), pace: formatPace(trend!.proposal.paceCenti), delta: trend!.proposal.delta, oldKcal: trend!.oldKcal, newKcal: trend!.proposal.newKcal, carbsDeltaG: trend!.proposal.carbsDeltaG })
             : weeklyReportText(report!);
@@ -268,6 +271,7 @@ export async function runReminders(repo: Repo, token: string | undefined, now: n
     apiKey: opts.anthropicApiKey,
     anthropicFetch: opts.anthropicFetch,
     commentTimeoutMs: opts.commentTimeoutMs ?? WEEKLY_COMMENT_TIMEOUT_MS,
+    noveltyEnabled: opts.noveltyEnabled ?? NOVELTY_ENABLED,
   };
   const counters: Counters = { sent: 0, skipped: 0, released: 0, errors: 0 };
   const tasks: Promise<Outcome>[] = [];

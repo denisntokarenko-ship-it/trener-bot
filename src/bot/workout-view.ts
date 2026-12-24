@@ -38,6 +38,8 @@ export interface ScreenModel {
   last: ScreenTextModel["last"];
   reason: ScreenTextModel["reason"];
   done: ScreenSet[];
+  /** Свіжа вправа, доки в слоті немає підходів. */
+  novelty?: ScreenTextModel["novelty"];
   canSwap: boolean;
   showCues: boolean;
 }

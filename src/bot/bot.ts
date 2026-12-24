@@ -3,12 +3,13 @@ import { Bot, BotError } from "grammy";
 import type { UserFromGetMe } from "grammy/types";
 import type { Repo } from "../db/repo";
 import type { RestTimerPort } from "../domain/rest";
-import { CHAT_TIMEOUT_MS, FOOD_TIMEOUT_MS } from "../config";
+import { CHAT_TIMEOUT_MS, FOOD_TIMEOUT_MS, NOVELTY_ENABLED } from "../config";
 import { guestLastDay } from "../domain/invite";
 import { createChatFlow, isProposalCb } from "./chat-flow";
 import { createFoodFlow, isFoodCb } from "./food-flow";
 import { createInviteFlow } from "./invite-flow";
 import { createMealFlow, isMealCb } from "./meal-flow";
+import { isNoveltyCb } from "./novelty-flow";
 import { createOnboardingFlow } from "./onboarding";
 import { createSettingsFlow, isSettingsCb } from "./settings-flow";
 import { createTrendFlow, isTrendCb } from "./trend-flow";
@@ -38,10 +39,13 @@ export interface BotOptions {
    * Дійшов до обробника й не учасник — отже, активний гість (Фаза 6, розділ 5). Немає — ніхто не учасник (без запрошень).
    */
   isMember?: (userId: number) => boolean;
+  /** Новизна (Фаза 7); типово — `NOVELTY_ENABLED` з config.ts, тести вмикають явно. */
+  noveltyEnabled?: boolean;
 }
 
 export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot {
   const now = opts.now ?? Date.now;
+  const noveltyEnabled = opts.noveltyEnabled ?? NOVELTY_ENABLED;
   const isMember = opts.isMember ?? (() => false);
   const bot = new Bot(token, {
     botInfo: opts.botInfo,
@@ -61,14 +65,14 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
     await next();
   });
 
-  const flow = createWorkoutFlow(repo, now, opts.restTimer);
+  const flow = createWorkoutFlow(repo, now, opts.restTimer, noveltyEnabled);
   const why = createWhyFlow(repo);
   const onboarding = createOnboardingFlow(repo, now);
   const weight = createWeightFlow(repo, now);
   const food = createFoodFlow(repo, now);
   const trend = createTrendFlow(repo, now);
   const invite = createInviteFlow(repo, now);
-  const settings = createSettingsFlow(repo, (ctx) => onboarding.profil(ctx), opts.restTimer);
+  const settings = createSettingsFlow(repo, (ctx) => onboarding.profil(ctx), opts.restTimer, noveltyEnabled);
   const meal = createMealFlow(repo, now, {
     token,
     apiKey: opts.anthropicApiKey,
@@ -121,6 +125,7 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
     if (isMealCb(d)) return meal.callback(ctx);
     if (isTrendCb(d)) return trend.callback(ctx); // n:a|d:… — пропозиція корекції норми за трендом
     if (isProposalCb(d)) return chat.callback(ctx); // i:y|n:<id> — пропозиція ШІ-тренера
+    if (isNoveltyCb(d)) return flow.noveltyCallback(ctx); // z:l:<рівень> — новизна
     return isSettingsCb(d) ? settings.callback(ctx) : flow.callback(ctx);
   });
   bot.on("callback_query", (ctx) => ctx.answerCallbackQuery());

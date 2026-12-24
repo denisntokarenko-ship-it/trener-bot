@@ -18,10 +18,14 @@ export const users = sqliteTable(
     weighTime: text("weigh_time").default("07:30"),
     // Міграція 0014 (phase-5.md, 5.2): вимикач таймера відпочинку; true — увімкнено. CHECK — і в SQL міграції.
     restReminders: integer("rest_reminders", { mode: "boolean" }).notNull().default(true),
+    // Міграція 0018 (phase-7.md, розділ 2): рівень новизни; NULL — не вибирала, поводиться як off.
+    novelty: text("novelty", { enum: ["off", "some", "more"] }),
+    noveltyOfferedAt: integer("novelty_offered_at"),
   },
   (t) => [
     check("users_first_name_len", sql`length(${t.firstName}) <= ${sql.raw(String(FIRST_NAME_MAX))}`),
     check("users_rest_reminders", sql`${t.restReminders} IN (0, 1)`),
+    check("users_novelty", sql`${t.novelty} IS NULL OR ${t.novelty} IN ('off', 'some', 'more')`),
   ],
 );
 

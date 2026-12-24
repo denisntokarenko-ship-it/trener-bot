@@ -36,6 +36,9 @@ export const HARDER: Readonly<Record<string, string>> = {
 
 export type Novelty = "off" | "some" | "more";
 
+/** Чинний рівень: не вибрано або новизну вимкнено (`NOVELTY_ENABLED`) — `off`, хоч би що було збережено. */
+export const noveltyLevel = (saved: Novelty | null | undefined, enabled: boolean): Novelty => (enabled && saved ? saved : "off");
+
 export interface NoveltyExercise extends FitItem, ProgressionExercise {
   id: number;
   slug: string;
@@ -544,6 +547,12 @@ function fitsTime(input: Pick<CardInput, "day" | "catalog" | "profile">, slot: P
   );
   const limit = Math.max(profile.sessionMin ?? DEFAULT_SESSION_MIN, dayMinutes(initial, catalog)) + DAY_SLACK_MIN;
   return dayMinutes(day.slots.map((s) => (s.id === slot.id ? { ...s, sets: s.sets + 1 } : s)), catalog) <= limit;
+}
+
+/** Чи є в програмі опора, якій ще можна додати підхід: ні — пропозиція рівня цього не обіцяє. */
+export function canAddSets(program: Program, catalog: Catalog, profile: PlanProfile): boolean {
+  const max = MAX_SETS[profile.level ?? DEFAULTS.level];
+  return program.some((day) => referenceSlots(day, catalog).some((s) => s.sets < max && fitsTime({ day, catalog, profile }, s)));
 }
 
 export interface SetsInput extends Pick<CardInput, "level" | "day" | "catalog" | "profile" | "justDone" | "sessions"> {

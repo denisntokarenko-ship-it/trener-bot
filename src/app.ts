@@ -196,6 +196,8 @@ export function telegramHandler(
     anthropicFetch?: typeof fetch;
     foodTimeoutMs?: number;
     chatTimeoutMs?: number;
+    /** Новизна (Фаза 7); типово — `NOVELTY_ENABLED`, тести вмикають явно. */
+    noveltyEnabled?: boolean;
     /** Порт таймера відпочинку (тести підставляють шпигуна); немає — з binding `REST_TIMER`. */
     restTimer?: RestTimerPort;
   } = {},
@@ -212,6 +214,7 @@ export function telegramHandler(
       anthropicFetch: opts.anthropicFetch,
       foodTimeoutMs: opts.foodTimeoutMs,
       chatTimeoutMs: opts.chatTimeoutMs,
+      noveltyEnabled: opts.noveltyEnabled,
       restTimer: restPortFor(env, opts.restTimer),
       isMember: (id) => isMember(env, id),
     });
