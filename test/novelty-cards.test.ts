@@ -373,6 +373,15 @@ describe("P7.6 застій і важчий варіант", () => {
     expect(await offers()).toEqual([]);
   });
 
+  it("опорі, що щойно віддала підхід (−1), заміни теж не пропонуємо", async () => {
+    await run("UPDATE program_exercises SET sets = 4 WHERE id = 1");
+    await series(5, flat);
+    await workout(5, flat, { effort: 5 });
+    await workout(6, flat, { effort: 5, tap: true });
+    expect(bot.view().text).toContain("➖ Присідання зі штангою: наступного разу 3 підходи");
+    expect(await offers()).toEqual([]);
+  });
+
   it("скорочена сесія не йде у вікно застою", async () => {
     for (let n = 0; n < 8; n++) await workout(n, flat, { cut: n === 4 });
     const counts = (await repo.getNoveltyState(OWNER))!.sessions;
@@ -479,6 +488,15 @@ describe("P7.7 підходи за прогресом", () => {
     await workout(1, steady, { effort: 5, tap: true });
     expect(bot.view().text).toMatch(/➖ .+: наступного разу 2 підходи, щоб відновитись/);
     expect(await total()).toBe(before - 1);
+  });
+
+  it("вправа у двох днях — у рядку про підходи названо день, у якому їх змінили", async () => {
+    await run("UPDATE program_exercises SET exercise_id = 1 WHERE id = 7"); // присідання і в дні B
+    await workout(0, steady, { effort: 5 });
+    await workout(1, steady, { effort: 5, tap: true });
+    expect(bot.view().text).toContain("➖ Присідання зі штангою (Все тіло B): наступного разу 2 підходи, щоб відновитись");
+    expect(await setsOf(7)).toBe(2);
+    expect(await setsOf(1)).toBe(3);
   });
 
   it("P7.7.6, Г9 нове тренування почалось раніше — sets не змінено; чуже, неактуальне чи інше `from` — теж", async () => {

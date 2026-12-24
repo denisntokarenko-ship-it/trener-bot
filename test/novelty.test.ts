@@ -97,12 +97,12 @@ describe("P7.4 свіжий слот", () => {
     expect(list.sort((a, b) => a - b)).toEqual([44, 45]);
   });
 
-  it("P7.4.1 more: кожне тренування дві новинки; some — свіжа, до якої не дійшли, через раз не рахується", () => {
+  it("P7.4.1 more: на кожному тренуванні одна новинка, слоти по черзі; some — свіжа, до якої не дійшли, через раз не рахується", () => {
     expect(run(AB, NOVICE, "more", 4).picks.map((p) => p.picked.map((x) => [x.slotId, x.exerciseId]))).toEqual([
-      [[3, 44], [4, 22]],
-      [[8, 16], [9, 12]],
-      [[5, 54]],
-      [[10, 55]],
+      [[3, 44]],
+      [[8, 16]],
+      [[4, 22]],
+      [[9, 12]],
     ]);
     const d = AB[0]!;
     const next = (w: WorkoutRecord) => pickFresh({ level: "some", day: d, program: AB, catalog, profile: NOVICE, history: [w] });
@@ -182,9 +182,9 @@ describe("P7.4 свіжий слот", () => {
     expect(blockVariants({ level: "more", program, catalog, profile: NOVICE, history: [] }).a.map((s) => s.slotId)).toEqual([14]);
   });
 
-  it("кількість свіжих: some — 1; more — 2, але не більше (допоміжних − 1), мінімум 1", () => {
+  it("кількість свіжих: одна, і на «Трохи», і на «Більше»; без допоміжних — жодної", () => {
     expect([0, 1, 2, 3, 5].map((n) => freshCount("some", n))).toEqual([0, 1, 1, 1, 1]);
-    expect([0, 1, 2, 3, 5].map((n) => freshCount("more", n))).toEqual([0, 1, 1, 2, 2]);
+    expect([0, 1, 2, 3, 5].map((n) => freshCount("more", n))).toEqual([0, 1, 1, 1, 1]);
     expect(freshCount("off", 5)).toBe(0);
   });
 

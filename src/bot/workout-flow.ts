@@ -3,7 +3,7 @@
 import { GrammyError, type Context } from "grammy";
 import type { Exercise, ProgramDay, Repo, Slot, Workout, WorkoutDay, WorkoutDaySlot, WorkoutSetRow } from "../db/repo";
 import { NOVELTY_ENABLED, STALE_AFTER_MS } from "../config";
-import { noveltyLevel, shortPlan } from "../domain/novelty";
+import { noveltyLevel, referenceExercises, shortPlan } from "../domain/novelty";
 import { nextDayCode } from "../domain/progression";
 import { MAX_WEIGHT_KG, parseCb, type Cb } from "./callbacks";
 import { chooseFresh, createNoveltyFlow } from "./novelty-flow";
@@ -658,7 +658,9 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       const active = await repo.getActiveWorkout(userId);
       const activeDay = active ? days.find((d) => d.code === active.dayCode) : undefined;
       const level = noveltyEnabled ? noveltyLevel((await repo.getNovelty(userId)).novelty, true) : "off";
-      await ctx.reply(programText({ novelty: level, name: program.name, days, next: { dayName: dayLabel(nextDay), lines }, activeDayName: activeDay ? dayName(activeDay) : null }));
+      const context = level === "off" ? null : await repo.getNoveltyContext(userId);
+      const base = context ? referenceExercises(context.program, context.catalog) : undefined;
+      await ctx.reply(programText({ novelty: level, base, name: program.name, days, next: { dayName: dayLabel(nextDay), lines }, activeDayName: activeDay ? dayName(activeDay) : null }));
     },
 
     /** /progres: вага тіла + вправи (старт → зараз, рекорд, e1RM); історія тренувань — кнопкою. */

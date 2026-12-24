@@ -76,7 +76,7 @@ describe("P7.3 згода", () => {
       [{ text: "Без змін", callback_data: "z:l:off" }],
     ]);
     expect(String(card.payload.text)).toBe(
-      "🆕 <b>Додати трохи новизни?</b>\nБазові вправи й прогрес лишаються. Час від часу одна допоміжна вправа буде іншою, тож допоміжні ростуть трохи повільніше. Підходи базових бот підлаштує сам.\n<i>Обмеження з анкети враховую: /profil</i>",
+      "🆕 <b>Додати трохи новизни?</b>\nБазові без твоєї згоди не міняю. Допоміжні інколи будуть іншими:\n<b>Трохи</b> - час від часу одна, ростимуть трохи повільніше.\n<b>Більше</b> - одна на кожному тренуванні, ростимуть помітно повільніше.\nПідходи базових бот підлаштує сам.\n<i>Обмеження з анкети враховую: /profil</i>",
     );
     for (let i = 0; i < 2; i++) await doneWorkout();
     expect(offers()).toHaveLength(1);
@@ -183,10 +183,24 @@ describe("P7.3 згода", () => {
     await bot.say("/trening");
     expect(await freshRows()).toEqual([]);
     await bot.say("/prohrama");
-    expect(bot.view().text).toContain("🆕 На тренуванні одна-дві допоміжні вправи будуть іншими");
+    expect(bot.view().text).toContain("🆕 На кожному тренуванні одна допоміжна вправа буде іншою");
     await repo.setNovelty(OWNER, "some", T0);
     await bot.say("/prohrama");
     expect(bot.view().text).toContain("🆕 Час від часу одна допоміжна вправа буде іншою");
+  });
+
+  it("/prohrama: з новизною базові вправи позначено ⭐, без неї — текст як був", async () => {
+    await bot.say("/prohrama");
+    const plain = bot.view().text;
+    expect(plain).not.toContain("⭐");
+    await repo.setNovelty(OWNER, "off", T0);
+    await bot.say("/prohrama");
+    expect(bot.view().text).toBe(plain);
+    await repo.setNovelty(OWNER, "some", T0);
+    await bot.say("/prohrama");
+    const marked = bot.view().text.split("\n").filter((l) => l.endsWith(" ⭐"));
+    expect(marked.map((l) => l.replace(/^\d\. (.*) — .*/, "$1"))).toEqual(["Присідання зі штангою", "Жим лежачи", "Румунська тяга зі штангою", "Жим ногами"]);
+    expect(bot.view().text).toContain("\n\n⭐ базова вправа: без твоєї згоди її не міняю\n\n");
   });
 });
 
@@ -288,15 +302,16 @@ describe("P7.4 свіжий слот на екрані", () => {
     await repo.setNovelty(OWNER, "more", T0);
     await bot.start();
     const first = await freshRows();
-    await goTo(5);
-    await bot.press("⏭");
+    await goTo(3);
+    await bot.press("⏭"); // саме свіжу пропущено
+    await bot.finish();
     await bot.tap(bot.view().buttons[2]!.callback_data!);
     bot.now += 2 * DAY;
     await doneWorkout();
     await bot.say("/trening");
     const last = (await freshRows()).filter((r) => r.workout_id === 3);
-    expect(first.map((r) => r.slot)).toEqual([3, 4]);
-    expect(last.map((r) => r.slot)).toEqual([5]);
+    expect(first.map((r) => r.slot)).toEqual([3]);
+    expect(last.map((r) => r.slot)).toEqual([4]); // якби пропущена не «була», знову прийшла б у слот 3
   });
 
   it("P7.4.3 вибір не змінюється до кінця тренування: повторний /trening, інший рівень, нове обмеження", async () => {
@@ -458,9 +473,10 @@ describe("P7.4.11, P7.4.15 «Чому» і вага після паузи у в�
     };
     await workout(at - days * DAY, 3, 44, 60);
     if (opts.busy !== false) for (let d = days - 3; d > 0; d -= 3) await workout(at - d * DAY, 1, 1, 60);
-    await repo.setNovelty(OWNER, opts.level ?? "some", T0);
+    await repo.setNovelty(OWNER, "some", T0); // свіжа приходить лише тому, хто хоче нового
     bot.now = at;
     await repo.startWorkout(OWNER, day.id, at, [{ slotId: 3, exerciseId: 44 }]);
+    await repo.setNovelty(OWNER, opts.level ?? "some", T0);
     await bot.say("/trening");
     await goTo(3);
     return bot.view().text;
@@ -557,6 +573,7 @@ describe("дані для вибору", () => {
   });
 
   it("P7.4.16 fitsProfile ⇒ fitsUser для кожної вправи й обмеження", async () => {
+    await repo.setNovelty(OWNER, "some", T0);
     const day = (await repo.getProgramDay(OWNER, "A"))!;
     const slot = day.slots[4]!;
     for (const place of ["gym", "home"] as const)
@@ -576,6 +593,19 @@ describe("дані для вибору", () => {
         await run("DELETE FROM workouts WHERE id = ?", workout.id);
       }
   }, 30_000);
+
+  it("«Без змін» натиснули між вибором свіжої й стартом — свіжої вже немає; з «Трохи» — є", async () => {
+    const day = (await repo.getProgramDay(OWNER, "A"))!;
+    const picks = [{ slotId: 3, exerciseId: 44 }]; // вибрано, поки рівень ще був «Трохи»
+    await repo.setNovelty(OWNER, "off", T0);
+    await repo.startWorkout(OWNER, day.id, T0, picks);
+    expect(await freshRows()).toEqual([]);
+    await run("DELETE FROM workout_slots");
+    await run("DELETE FROM workouts");
+    await repo.setNovelty(OWNER, "some", T0);
+    await repo.startWorkout(OWNER, day.id, T0, picks);
+    expect((await freshRows()).map((r) => r.e)).toEqual([44]);
+  });
 
   it("бюджет D1: старт off +0, some не більше +3; екран вправи +0", async () => {
     let n = 0;

@@ -194,9 +194,12 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
       const slots = day.slots.map((s) => (s.id === change.slotId ? { ...s, sets: change.to } : s));
       input.day = { ...day, slots };
       input.program = state.program.map((d) => (d.id === day.id ? input.day : d));
-      // Опора щойно заробила підхід: міняти її в ту саму мить — суперечити собі.
-      if (change.to > change.from) input.justDone = new Set([...input.justDone].filter((id) => id !== day.slots.find((s) => s.id === change.slotId)!.exerciseId));
-      notes.push(setsChangeLine(state.catalog.get(day.slots.find((s) => s.id === change.slotId)!.exerciseId)?.nameUk ?? "", change.from, change.to));
+      const exerciseId = day.slots.find((s) => s.id === change.slotId)!.exerciseId;
+      // Опорі щойно змінили підходи (+1 чи −1): міняти її в ту саму мить — суперечити собі.
+      input.justDone = new Set([...input.justDone].filter((id) => id !== exerciseId));
+      // Вправа у двох днях — називаємо день: «наступного разу» там інша кількість підходів.
+      const name = swapNames(state, [[change.slotId, exerciseId, exerciseId]])[0]!.from;
+      notes.push(setsChangeLine(name, change.from, change.to));
     }
     // Скорочене тренування карток не дає; за пізньої оцінки `sendCard` не викликає потік.
     const quiet = state.recent.at(-1)?.shortened !== false;

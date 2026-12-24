@@ -4,8 +4,10 @@ import { CHALLENGE_TEXT, challengeText } from "../src/bot/texts";
 import { createDb } from "../src/db/client";
 import { createRepo } from "../src/db/repo";
 import { CHALLENGES } from "../src/domain/novelty";
+import { buildPlan } from "../src/domain/plan";
 import { DAY, MIN, T0, createFlowBot } from "./flow-kit";
 import { OWNER, env, outgoingProblems } from "./helpers";
+import { planCatalog } from "./novelty-kit";
 
 const repo = createRepo(createDb(env.DB));
 const bot = createFlowBot({ noveltyEnabled: true });
@@ -21,7 +23,8 @@ const messages = () => bot.tg.calls.filter((c) => c.method === "sendMessage").le
 
 /** Готове тренування наступного дня: повтори «вгору-вниз», тож інших карток до кінця блоку немає; оцінка — кнопкою. */
 async function workout(n: number, o: { effort?: number; cut?: boolean } = {}): Promise<void> {
-  const day = (await repo.getProgramDay(OWNER, n % 2 ? "B" : "A"))!;
+  const { days } = (await repo.getActiveProgram(OWNER))!; // дні по черзі: A, B (у нового плану — FA, FB)
+  const day = (await repo.getProgramDay(OWNER, days[n % days.length]!.code))!;
   const { workout: w } = (await repo.startWorkout(OWNER, day.id, bot.now))!;
   for (const s of (await repo.getWorkoutDay(OWNER, w))!.slots)
     for (let i = 1; i <= s.sets; i++)
@@ -71,6 +74,18 @@ describe("P7.8 виклик дня", () => {
     await series(0, 12);
     expect(bot.view().text).toContain("12 тренувань позаду");
     expect((await rows()).map((r) => r.code)).toEqual(["pushup", "plank", "wallsit"]);
+  });
+
+  it("новий план — тренування для виклику рахуються з нуля", async () => {
+    await series(0, 2);
+    const plan = buildPlan({ goal: "muscle", level: "novice", daysPerWeek: 2, sessionMin: 60, place: "gym", limits: [] }, planCatalog, 0);
+    if (!plan.ok) throw new Error("план не склався");
+    expect((await repo.activatePlan(OWNER, plan.plan, bot.now)).ok).toBe(true);
+    bot.now += DAY;
+    for (const n of [2, 3]) await workout(n); // 3-тє й 4-те всього, 1-ше й 2-ге нового плану
+    expect(await rows()).toEqual([]);
+    await workout(4); // 3-тє нового плану
+    expect(await rows()).toHaveLength(1);
   });
 
   it("P7.8.2 обмеження з анкети: коліно — ні «стільця», ні присідань", async () => {

@@ -1378,6 +1378,7 @@ describe("нагадування — новий екран вправи замі
 
   it("P7.4.6 відпочинок перед свіжим слотом: у нагадуванні назва свіжої вправи, «🆕» і її кнопки; ✅ з нього записується", async () => {
     const day = (await repo.getProgramDay(OWNER, "A"))!;
+    await repo.setNovelty(OWNER, "some", nowMs);
     await repo.startWorkout(OWNER, day.id, nowMs, [{ slotId: 3, exerciseId: 44 }]);
     await say("/trening");
     await press("⏭");

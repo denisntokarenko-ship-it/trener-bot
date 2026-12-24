@@ -165,8 +165,8 @@ match = "P7.6.1"
 id = "C2"
 file = "src/bot/novelty-flow.ts"
 test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t опорі"
-old = '''if (change.to > change.from) input.justDone'''
-new = '''if (change.to > 99) input.justDone'''
+old = '''input.justDone = new Set([...input.justDone]'''
+new = '''if (change.to < change.from) input.justDone = new Set([...input.justDone]'''
 why = "в одному повідомленні +1 підхід і заміна тієї самої вправи"
 match = "щойно отримала"
 

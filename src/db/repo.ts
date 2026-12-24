@@ -1321,7 +1321,7 @@ export function createRepo(db: Db) {
                AND workout_id = (SELECT w.id FROM workouts w WHERE w.user_id = ?1 AND w.status = 'active' AND w.started_at = ?2)
                AND NOT EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = workout_slots.workout_id AND s.program_exercise_id = ?4)
                AND NOT EXISTS (SELECT 1 FROM workout_slots o WHERE o.workout_id = workout_slots.workout_id AND o.exercise_id = ?3)
-               AND ${fitsUser("?3", "?1")}`,
+               AND ${fitsUser("?3", "?1")} AND ${WANTS_NOVELTY("?1")}`,
           )
           .bind(userId, now, f.exerciseId, f.slotId),
       );

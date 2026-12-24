@@ -2,6 +2,7 @@ import { NO_UNITS } from "../src/domain/units";
 import { describe, expect, it } from "vitest";
 import { buildProgress, epley, roundHalfKg, type ProgressSetRow } from "../src/domain/records";
 import { fullProgressText, weightModel } from "../src/bot/progress-view";
+import { progressHidden } from "../src/bot/texts";
 import { TELEGRAM_TEXT_MAX } from "../src/bot/texts";
 
 const row = (o: Partial<ProgressSetRow> & { weightKg: number; reps: number }): ProgressSetRow => ({
@@ -155,5 +156,18 @@ describe("текст екрана", () => {
     expect(text).toContain("номер 80<");
     expect(text).not.toContain("номер 1<");
     expect(text.endsWith("…")).toBe(false); // відкинуто цілими блоками, а не обрізано clip-ом
+  });
+
+  it("не влізли вправи — останній рядок каже, скільки їх", () => {
+    const rows: ProgressSetRow[] = [];
+    for (let i = 1; i <= 45; i++) rows.push(row({ exerciseId: i, nameUk: `Вправа з довгою назвою номер ${i}`, workoutId: i, startedAt: i * DAY, weightKg: 50, reps: 8 }));
+    const text = fullProgressText(buildProgress(rows), emptyWeight, "Europe/Kyiv");
+    const shown = text.split("Вправа з довгою назвою").length - 1;
+    expect(shown).toBeLessThan(45);
+    expect(text.length).toBeLessThanOrEqual(TELEGRAM_TEXT_MAX);
+    expect(text.split("\n").at(-1)).toBe(progressHidden(45 - shown));
+    // Влізло все — рядка немає.
+    expect(fullProgressText(buildProgress(rows.slice(0, 3)), emptyWeight, "Europe/Kyiv")).not.toContain("…і ще");
+    expect([1, 2, 5, 11, 21, 22].map(progressHidden)).toEqual(["…і ще 1 вправа", "…і ще 2 вправи", "…і ще 5 вправ", "…і ще 11 вправ", "…і ще 21 вправа", "…і ще 22 вправи"]);
   });
 });

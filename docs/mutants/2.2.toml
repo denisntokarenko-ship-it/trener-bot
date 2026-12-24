@@ -61,8 +61,9 @@ match = "ізоляція"
 [[mutant]]
 id = "M7"
 file = "src/bot/progress-view.ts"
-old = '''...b].join("\n");
+old = '''[])].join("\n");
   while (blocks.length > 1 && join(blocks).length > TELEGRAM_TEXT_MAX) blocks.pop();'''
-new = '''...b].join("\n");'''
+new = '''[])].join("\n");'''
+test = "npx vitest run test/records.test.ts --reporter=dot"
 why = "текст > 4096 не відкидає вправи (лишається лише clip)"
 match = "> 4096"
