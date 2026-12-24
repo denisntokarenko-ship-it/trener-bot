@@ -29,8 +29,8 @@ match = "свою вагу"
 [[mutant]]
 id = "L4"
 file = "src/bot/prescribe.ts"
-old = '''s.skipped || s.weightKg === null'''
-new = '''s.weightKg === undefined'''
+old = '''s.skipped || s.weightKg === null || s.reps === null ?'''
+new = '''s.setNo < 0 ?'''
 why = "пропуск показано як підхід"
 match = "пропущений"
 
@@ -56,4 +56,4 @@ file = "src/bot/prescribe.ts"
 old = '''sessions.at(-1)?.sets'''
 new = '''sessions.at(0)?.sets'''
 why = "показано найдавнішу сесію"
-match = "остання"
+match = "останню"
