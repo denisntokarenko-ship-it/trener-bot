@@ -145,8 +145,38 @@ describe("рідкі тренування — ритм людини, а не п�
     expect(at(h, 9 * 14).weightKg).toBeGreaterThan(90);
   });
   it("справжня перерва після рідкого ритму — перерва", () => {
-    expect(at([session(0, 60, 8), session(12, 60, 8)], 12 + 18)).toMatchObject({ easedFrom: null });
-    expect(at([session(0, 60, 8), session(12, 60, 8)], 12 + 19)).toMatchObject({ weightKg: 50 });
+    const h = [session(0, 60, 8), session(12, 60, 8), session(24, 60, 8)];
+    expect(at(h, 24 + 18)).toMatchObject({ easedFrom: null });
+    expect(at(h, 24 + 19)).toMatchObject({ weightKg: 50 });
+  });
+});
+
+describe("дві довгі паузи поспіль", () => {
+  const regular = [session(0, 100, 8), session(3, 100, 8), session(6, 100, 8), session(9, 100, 8)];
+  it("одна довга пауза не стає ритмом: наступну теж видно", () => {
+    expect(pick(at([...regular, session(69, 70, 6)], 129))).toEqual([70, 6]);
+    expect(pick(at([...regular, session(69, 70, 6), session(72, 80, 6)], 152))).toEqual([70, 6]);
+    const back = [session(139, 70, 6), session(142, 80, 6), session(145, 90, 6), session(148, 100, 8)];
+    expect(pick(at([...regular, ...back], 148 + 190))).toEqual([50, 6]);
+  });
+  it("після другої паузи — не більше за те, що справді взято", () => {
+    expect(pick(at([session(0, 60, 8), session(14, 30, 8)], 44))).toEqual([30, 6]);
+    expect(pick(at([session(0, 60, 8), session(14, 20, 8)], 36))).toEqual([20, 6]);
+    expect(pick(at([session(0, 100, 8), session(30, 40, 8)], 80))).toEqual([40, 6]);
+  });
+});
+
+describe("дрібні випадки", () => {
+  it("взяв значно менше й далі виконує призначене — доходить до рівня до перерви", () => {
+    expect(follow([session(0, 60, 8), session(14, 30, 8)], [17, 20, 23, 26])).toEqual([[40, 6], [50, 6], [60, 8], [60, 9]]);
+  });
+  it("обірване й почате того ж дня тренування — та сама сходинка", () => {
+    const h = [session(0, 60, 8), session(14, 50, [6])];
+    expect(pick(at(h, 14.1))).toEqual([50, 6]);
+    expect(pick(at(h, 15))).toEqual([60, 8]);
+  });
+  it("повна вага з меншими повторами — далі звичайна прогресія, а не стрибок повторів", () => {
+    expect(pick(at([session(0, 60, 10), session(14, 60, 7)], 17))).toEqual([60, 8]);
   });
 });
 
@@ -182,16 +212,17 @@ it("після перерви крок ніколи не перевищує рі
     const top = 20 + 5 * rnd(20);
     const h = [session(0, top, 6 + rnd(5))];
     let d = 10 + rnd(200);
-    for (let i = 0; i < 1 + rnd(3); i++) {
-      h.push(session(d, 20 + 5 * rnd(20), 6 + rnd(5)));
-      d += 1 + rnd(5);
+    for (let i = 0; i < 1 + rnd(4); i++) {
+      h.push(session(d, 20 + 5 * rnd(Math.max(1, top / 5 - 3)), 6 + rnd(5)));
+      d += rnd(3) ? 1 + rnd(5) : 10 + rnd(100); // до трьох перерв поспіль
     }
     const p = at(h, d);
     const last = h.at(-1)!.sets[0]!.weightKg!;
     if (p.reason !== "return") continue;
     expect(p.weightKg).toBeLessThanOrEqual(top);
     expect(p.weightKg).toBeLessThanOrEqual(last + Math.max(5, top * 0.2));
-    expect(p.weightKg).toBeGreaterThanOrEqual(Math.min(last, top));
+    // Нижче взятого — лише після нової паузи.
+    if (T0 + d * DAY - h.at(-1)!.startedAt < 10 * DAY) expect(p.weightKg).toBeGreaterThanOrEqual(Math.min(last, top));
   }
 });
 
@@ -246,6 +277,13 @@ describe("через базу й екран", () => {
     await env.DB.prepare("INSERT INTO workouts (user_id, program_day_id, started_at, finished_at, effort, status) SELECT ?, program_day_id, ?, finished_at, effort, 'done' FROM workouts LIMIT 1").bind(other, T0 + 7 * DAY).run();
     await env.DB.prepare("INSERT INTO workout_sets (workout_id, program_exercise_id, exercise_id, set_no, weight_kg, reps, prescribed_weight_kg, prescribed_reps, skipped) SELECT (SELECT MAX(id) FROM workouts), program_exercise_id, exercise_id, set_no, weight_kg, reps, prescribed_weight_kg, prescribed_reps, skipped FROM workout_sets LIMIT 1").run();
     expect((await first(T0 + 14 * DAY)).easedFrom).not.toBeNull();
+  });
+
+  it("дві легкі сесії не витісняють рівень до перерви з історії", async () => {
+    await done(T0, 60, 8);
+    await done(T0 + 70 * DAY, 40, 6);
+    await done(T0 + 73 * DAY, 45, 6);
+    expect(pick(await first(T0 + 76 * DAY))).toEqual([50, 6]);
   });
 
   it("рівень до перерви лишається у вікні: багато тренувань без цієї вправи після легкого дня", async () => {

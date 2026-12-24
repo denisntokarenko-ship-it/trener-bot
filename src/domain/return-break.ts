@@ -14,7 +14,10 @@ import { localDate } from "./time";
 
 /** Перерва — від стількох календарних днів між тренуваннями людини. */
 export const BREAK_MIN_DAYS = 10;
-/** Пауза — перерва, лише якщо вона в стільки разів довша за найбільшу зі свіжих: хто тренується раз на два тижні, у того це ритм. */
+/**
+ * Пауза — перерва, лише якщо вона в стільки разів довша за звичну: хто тренується раз на два тижні, у того це ритм. Звична — друга за
+ * величиною з останніх пауз: одна довга відсутність ритмом не стає, і наступну після неї бот теж бачить.
+ */
 const RHYTHM_FACTOR = 1.5;
 const RHYTHM_GAPS = 5;
 /** Сходинки (відсотки) за довжиною перерви; 100 — рівень до неї. */
@@ -60,8 +63,6 @@ export interface Break {
   /** Початок першого тренування після перерви. */
   returnAt: number;
   steps: readonly number[];
-  /** Завершених тренувань після повернення, до моменту `at`. */
-  since: number;
 }
 
 /** Остання перерва перед моментом `at`; немає — null. */
@@ -73,9 +74,10 @@ export function findBreak(starts: readonly number[], at: number, tz: string): Br
     const gap = dayNo(points[i]!, tz) - dayNo(points[i - 1]!, tz);
     const row = RETURN_STEPS.find((r) => gap >= r.from);
     if (!row) continue;
-    let usual = 0;
-    for (let j = i - 1; j > 0 && j >= i - RHYTHM_GAPS; j--) usual = Math.max(usual, dayNo(points[j]!, tz) - dayNo(points[j - 1]!, tz));
-    if (gap > usual * RHYTHM_FACTOR) return { returnAt: points[i]!, steps: row.pct, since: points.length - 1 - i };
+    const recent: number[] = [];
+    for (let j = i - 1; j > 0 && j >= i - RHYTHM_GAPS; j--) recent.push(dayNo(points[j]!, tz) - dayNo(points[j - 1]!, tz));
+    const usual = recent.sort((x, y) => y - x)[1] ?? 0;
+    if (gap > usual * RHYTHM_FACTOR) return { returnAt: points[i]!, steps: row.pct };
   }
   return null;
 }
@@ -116,20 +118,31 @@ function resolve(history: readonly DatedSession[], ex: ProgressionExercise, slot
   // Рівень до перерви — без підвищення; після двох невдач — уже знижений рушієм; незакінчене попереднє повернення тримає свій.
   const next = nextPrescription(before, ex, slot);
   const lastLevel: Level = { weightKg: last.weightKg, targetReps: Math.min(slot.repMax, Math.max(slot.repMin, last.maxReps)) };
-  const top = resolve(before, ex, slot, null, { ...ctx, at: lastBefore.startedAt + 1 }).top ?? (next.weightKg < last.weightKg ? { weightKg: next.weightKg, targetReps: next.targetReps } : lastLevel);
+  const unfinished = resolve(before, ex, slot, null, { ...ctx, at: lastBefore.startedAt + DAY_MS }).top;
+  const top = unfinished ?? (next.weightKg < last.weightKg ? { weightKg: next.weightKg, targetReps: next.targetReps } : lastLevel);
   const ladder = b.steps.map((pct) => ease(top, pct, ex, slot));
   const give = (l: Level): Outcome => ({ p: { ...l, reason: "return", easedFrom: below(l, top) ? top : null }, top });
 
-  if (after.length === 0) return give(ladder[Math.min(ladder.length - 1, Math.floor(b.since / WORKOUTS_PER_STEP))]!);
-
   // Повернення закінчує сесія на рівні до перерви або справжня невдача: далі звичайна прогресія від неї.
-  const done = after.map((s) => analyzeSession(s, slot));
-  const end = done.findIndex((a) => a !== null && (a.failure || !below({ weightKg: a.weightKg, targetReps: a.maxReps }, top)));
+  const byReps = ladder[0]!.weightKg === top.weightKg;
+  const levels = after.map((s) => analyzeSession(s, slot)).filter((a) => a !== null);
+  const end = levels.findIndex((a) => a.failure || (byReps ? !below({ weightKg: a.weightKg, targetReps: a.maxReps }, top) : a.weightKg >= top.weightKg));
   if (end >= 0) return usual([...before, ...after.slice(end)]);
-  // Людина тримається нижчої ваги довше, ніж треба на всі сходинки, — це її новий рівень, не підштовхуємо.
-  if (after.length > b.steps.length) return usual(after);
+  // Три сесії поспіль на тій самій нижчій вазі — це новий рівень людини, не підштовхуємо.
+  const [x, y, z] = levels.slice(-3);
+  if (x && y && z && !byReps && y.weightKg <= x.weightKg && z.weightKg <= y.weightKg) return usual(after);
 
-  const a = done.at(-1)!;
+  // Сходинка — не частіше за раз на день: обірване й почате того ж дня тренування лишається на тій самій.
+  const today = dayNo(ctx.at, ctx.tz);
+  const past = after.filter((s) => dayNo(s.startedAt, ctx.tz) !== today);
+  if (past.length === 0) {
+    const since = ctx.starts.filter((t) => t >= b.returnAt && t < ctx.at && dayNo(t, ctx.tz) !== today).length;
+    const l = ladder[Math.min(ladder.length - 1, Math.floor(since / WORKOUTS_PER_STEP))]!;
+    // Попереднє повернення не закінчено: після нової паузи — не більше за те, що людина справді брала.
+    return give(unfinished && below(lastLevel, l) ? { weightKg: lastLevel.weightKg, targetReps: byReps ? lastLevel.targetReps : slot.repMin } : l);
+  }
+
+  const a = analyzeSession(past.at(-1)!, slot)!;
   const now: Level = { weightKg: a.weightKg, targetReps: a.maxReps };
   const step = ladder.find((l) => below(now, l)) ?? top;
   if (step.weightKg <= now.weightKg) return give(step);
