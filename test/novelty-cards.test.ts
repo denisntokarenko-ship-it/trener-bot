@@ -243,7 +243,7 @@ describe("P7.5 оновлення блоку", () => {
     await run("UPDATE exercises SET pool = NULL WHERE id NOT IN (SELECT exercise_id FROM program_exercises)");
     await series(12);
     expect(await offers()).toEqual([{ kind: "block", status: "expired" }]);
-    expect(sent()).toEqual([]);
+    expect(sent().filter((x) => !x.startsWith("🎯"))).toEqual([]); // лише виклик дня: він останній у черзі
     await series(1, steady, { from: 12 });
     expect((await offers()).filter((o) => o.kind === "block")).toHaveLength(1);
   });

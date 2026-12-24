@@ -1,21 +1,22 @@
 // Новизна (docs/spec/phase-7.md): вибір свіжої вправи на старті; після оцінки — ±1 підхід і не більше однієї картки
-// (рівень → оновлення блоку → важчий варіант чи повернення → заміна опори); кнопки `z:…`.
+// (рівень → оновлення блоку → важчий варіант чи повернення → заміна опори → виклик дня); кнопки `z:…`.
 // Нічого не змінює без згоди: рівень `off` і NULL — той самий бот, що до Фази 7.
 import { GrammyError, InlineKeyboard, type Context } from "grammy";
 import { CARD_MIN_DONE, NOVELTY_OFFER_AFTER } from "../config";
 import { parseLimits, type NoveltyState, type OfferKind, type OfferPayload, type ProfileRow, type Repo, type Workout, type WorkoutSetRow } from "../db/repo";
 import { guideFor } from "../domain/exercise-guide";
 import {
-  blockDue, blockGrowth, blockVariants, canAddSets, ladderOffer, noveltyLevel, pickFresh, setsChange, swapOffer,
+  CHALLENGES, blockDue, blockGrowth, blockVariants, canAddSets, challengeDue, challengeOptions, ladderOffer, noveltyLevel, pickChallenge, pickFresh, setsChange, swapOffer,
   type CardInput, type Novelty, type Offer, type Swap,
 } from "../domain/novelty";
 import { fitsProfile, type PlanProfile } from "../domain/plan";
 import {
-  NOVELTY_BTN, NOVELTY_STALE, OFFER_BTN, OFFER_KEPT, OFFER_MSG, blockOfferText, noveltyOfferText, noveltySavedText, offerAppliedText, offerText, setsChangeLine,
+  BTN, CHALLENGE_SKIPPED, NOVELTY_BTN, NOVELTY_STALE, OFFER_BTN, OFFER_KEPT, OFFER_MSG, blockOfferText, challengeDoneText, challengeText, noveltyOfferText, noveltySavedText, offerAppliedText, offerText, setsChangeLine,
 } from "./texts";
 
 const LEVEL_CB = /^z:l:(off|some|more)$/;
 const OFFER_CB = /^z:o:([1-9]\d{0,14}):([abn])$/;
+const CHALLENGE_CB = /^z:c:([1-9]\d{0,14}):(s|[1-9]\d{0,2})$/;
 export const isNoveltyCb = (data: string): boolean => data.startsWith("z:");
 
 /** [Трохи] [Більше] / [Без змін]; `prefix` — чия це кнопка: картка (`z:l:`) чи налаштування (`s:n:`). */
@@ -119,11 +120,42 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     };
   }
 
+  /** Виклик дня — остання в черзі: лише коли іншої картки немає. Програми, прогресії й лічильників не чіпає. */
+  async function sendChallenge(ctx: Context, userId: number, w: Workout, s: NoveltyState, input: Omit<CardInput, "offered">): Promise<void> {
+    if (!challengeDue({ level: input.level, doneNumber: s.doneStarts.length, effort: w.effort, hasCard: false, shortened: false })) return;
+    const c = pickChallenge(input.profile.limits, s.challenges);
+    if (!c) return;
+    const id = await repo.createChallenge(userId, w.id, c.code, now());
+    if (id === null) return;
+    const values = s.challenges.flatMap((x) => (x.code === c.code && x.value !== null ? [x.value] : []));
+    const record = values.length ? Math.max(...values) : null;
+    const kb = new InlineKeyboard();
+    for (const v of challengeOptions(c, record)) kb.text(String(v), `z:c:${id}:${v}`);
+    try {
+      await ctx.reply(challengeText(c, record), { reply_markup: kb.row().text(BTN.skip, `z:c:${id}:s`) });
+    } catch (e) {
+      await repo.deleteChallenge(userId, id);
+      throw e;
+    }
+  }
+
+  /** `z:c:<id>:<число|s>`; числа — лише з кнопок цього виклику. */
+  async function answerChallenge(ctx: Context, userId: number, id: number, raw: string): Promise<string | undefined> {
+    const row = await repo.getChallenge(userId, id);
+    const c = row && CHALLENGES.find((x) => x.code === row.code);
+    if (!row || !c) return NOVELTY_STALE;
+    const value = raw === "s" ? null : Number(raw);
+    if (value !== null && !challengeOptions(c, row.record).includes(value)) return NOVELTY_STALE;
+    if (!(await repo.decideChallenge(userId, id, value, now()))) return OFFER_MSG.already;
+    await quietEdit(() => ctx.editMessageText(value === null ? CHALLENGE_SKIPPED : challengeDoneText(c, value, row.record)));
+    return undefined;
+  }
+
   /** Рядок у БД — до відправки (id потрібен кнопкам); не дійшла — рядок прибираємо, нагода лишається. */
-  async function sendOffer(ctx: Context, userId: number, s: NoveltyState, input: Omit<CardInput, "offered">): Promise<void> {
+  async function sendOffer(ctx: Context, userId: number, w: Workout, s: NoveltyState, input: Omit<CardInput, "offered">): Promise<void> {
     const { card, blockEmpty } = chooseCard(s, input);
     if (blockEmpty) await repo.createNoveltyOffer(userId, { programId: s.programId, kind: "block", slotId: null, payload: { a: [], b: [] }, status: "expired" }, now());
-    if (!card) return;
+    if (!card) return sendChallenge(ctx, userId, w, s, input);
     const id = await repo.createNoveltyOffer(userId, { programId: s.programId, kind: card.kind, slotId: card.slotId, payload: card.payload }, now());
     if (id === null) return;
     try {
@@ -163,7 +195,7 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     }
     // Скорочене тренування карток не дає; за пізньої оцінки `sendCard` не викликає потік.
     const quiet = state.recent.at(-1)?.shortened !== false;
-    return { ...NOTHING, notes, sendCard: async (ctx) => (quiet ? undefined : sendOffer(ctx, userId, state, input)) };
+    return { ...NOTHING, notes, sendCard: async (ctx) => (quiet ? undefined : sendOffer(ctx, userId, w, state, input)) };
   }
 
   /** `z:o:<id>:<a|b|n>`; повертає відповідь на натискання. */
@@ -232,7 +264,9 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
         const data = ctx.callbackQuery?.data ?? "";
         const level = LEVEL_CB.exec(data)?.[1] as Novelty | undefined;
         const offer = OFFER_CB.exec(data);
+        const challenge = CHALLENGE_CB.exec(data);
         if (offer) answer = await decide(ctx, userId, Number(offer[1]), offer[2] as "a" | "b" | "n");
+        else if (challenge) answer = await answerChallenge(ctx, userId, Number(challenge[1]), challenge[2]!);
         else if (level && (await repo.setNovelty(userId, level, now()))) {
           answer = undefined;
           await quietEdit(() => ctx.editMessageText(noveltySavedText(level)));

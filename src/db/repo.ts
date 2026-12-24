@@ -216,6 +216,13 @@ export interface NoveltyState extends NoveltyContext {
   sessions: Map<number, SlotSession[]>;
   /** Усі картки активної програми. */
   offers: NoveltyOffer[];
+  /** Усі виклики людини: коли пропонували й скільки вийшло (null — пропуск чи без відповіді). */
+  challenges: { code: string; at: number; value: number | null }[];
+}
+/** Виклик дня; `record` — найкраще в інших викликах цього виду. */
+export interface ChallengeRow {
+  code: string;
+  record: number | null;
 }
 
 /** Підхід тренування як його бачить потік: слот, фактична вправа, факт і знімок призначення. */
@@ -999,8 +1006,9 @@ export function createRepo(db: Db) {
           )
           .bind(userId, 2 * NOVELTY_SESSIONS + 2),
         d1.prepare(`SELECT ${OFFER_COLUMNS} FROM novelty_offers WHERE user_id = ?1 AND program_id = ${active} ORDER BY id`).bind(userId),
+        d1.prepare("SELECT code, created_at AS at, value FROM challenges WHERE user_id = ? ORDER BY id").bind(userId),
       ]);
-      const [program, done, recent, sets, offers] = res.slice(3) as [D1Result<{ id: number; created_at: number; day_id: number; code: string; title: string | null }>, D1Result<{ started_at: number }>, D1Result<{ effort: number | null; shortened: number }>, D1Result<StateSetRow>, D1Result<OfferRow>];
+      const [program, done, recent, sets, offers, challenges] = res.slice(3) as [D1Result<{ id: number; created_at: number; day_id: number; code: string; title: string | null }>, D1Result<{ started_at: number }>, D1Result<{ effort: number | null; shortened: number }>, D1Result<StateSetRow>, D1Result<OfferRow>, D1Result<NoveltyState["challenges"][number]>];
       const own = program.results[0];
       if (!own) return null;
       const byExercise = new Map<number, { session: SlotSession & HistorySession; planSets: number }[]>();
@@ -1023,6 +1031,7 @@ export function createRepo(db: Db) {
         recent: recent.results.map((r) => ({ effort: r.effort, shortened: r.shortened === 1 })).reverse(),
         sessions: new Map([...byExercise].map(([id, list]) => [id, skipCut(list)])),
         offers: offers.results.map(toOffer),
+        challenges: challenges.results,
       };
     },
 
@@ -1115,6 +1124,43 @@ export function createRepo(db: Db) {
     /** Гасить відкриту картку (змінились програма чи обмеження). */
     async expireNoveltyOffer(userId: number, id: number, now: number): Promise<void> {
       await db.$client.prepare("UPDATE novelty_offers SET status = 'expired', decided_at = ? WHERE id = ? AND user_id = ? AND status = 'pending'").bind(now, id, userId).run();
+    },
+
+    /** Виклик після власного готового тренування; другого на те саме тренування не буває. null — уже є, чуже або щойно вибрано «Без змін». */
+    async createChallenge(userId: number, workoutId: number, code: string, now: number): Promise<number | null> {
+      const res = await db.$client
+        .prepare(
+          `INSERT INTO challenges (user_id, workout_id, code, status, created_at)
+           SELECT w.user_id, w.id, ?, 'offered', ? FROM workouts w
+           WHERE w.id = ? AND w.user_id = ? AND w.status = 'done' AND ${WANTS_NOVELTY("w.user_id")} ON CONFLICT DO NOTHING`,
+        )
+        .bind(code, now, workoutId, userId)
+        .run();
+      return res.meta.changes === 1 ? res.meta.last_row_id : null;
+    },
+
+    /** Виклик не дійшов: наступного разу його можна запропонувати знову. */
+    async deleteChallenge(userId: number, id: number): Promise<void> {
+      await db.$client.prepare("DELETE FROM challenges WHERE id = ? AND user_id = ? AND status = 'offered'").bind(id, userId).run();
+    },
+
+    async getChallenge(userId: number, id: number): Promise<ChallengeRow | null> {
+      return db.$client
+        .prepare(
+          `SELECT c.code, (SELECT MAX(o.value) FROM challenges o WHERE o.user_id = c.user_id AND o.code = c.code AND o.id <> c.id) AS record
+           FROM challenges c WHERE c.id = ? AND c.user_id = ?`,
+        )
+        .bind(id, userId)
+        .first<ChallengeRow>();
+    },
+
+    /** Відповідь на виклик: `value` — скільки вийшло, null — пропуск. Діє перша; чуже чи вже вирішене — false. */
+    async decideChallenge(userId: number, id: number, value: number | null, now: number): Promise<boolean> {
+      const res = await db.$client
+        .prepare("UPDATE challenges SET status = ?, value = ?, decided_at = ? WHERE id = ? AND user_id = ? AND status = 'offered'")
+        .bind(value === null ? "skipped" : "done", value, now, id, userId)
+        .run();
+      return res.meta.changes === 1;
     },
 
     /** Вимикач таймера відпочинку (phase-5.md, 5.2); користувача немає — false (fail closed). */

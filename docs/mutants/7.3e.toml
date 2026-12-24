@@ -1,0 +1,85 @@
+# Мутанти 7.3e: docs/spec/phase-7-challenge.md, розділ 5.
+test = "npx vitest run test/challenge.test.ts --reporter=dot"
+timeout = 300
+
+[[mutant]]
+id = "M34"
+file = "src/db/repo.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t P7.8.4"
+old = '''decided_at = ? WHERE id = ? AND user_id = ? AND status = 'offered'"'''
+new = '''decided_at = ? WHERE id = ? AND user_id = ?"'''
+why = "друге натискання переписує результат"
+match = "P7.8.4"
+
+[[mutant]]
+id = "M49"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t P7.8.1"
+old = '''level: input.level, doneNumber'''
+new = '''level: "more", doneNumber'''
+why = "виклик не звіряє рівень"
+match = "P7.8.1"
+
+[[mutant]]
+id = "E1"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t P7.8.4"
+old = '''if (value !== null && !challengeOptions(c, row.record).includes(value)) return NOVELTY_STALE;'''
+new = ''''''
+why = "записано число, якого не було на кнопках"
+match = "P7.8.4"
+
+[[mutant]]
+id = "E2"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t P7.8.2"
+old = '''pickChallenge(input.profile.limits, s.challenges)'''
+new = '''pickChallenge([], s.challenges)'''
+why = "присідання на час людині з хворим коліном"
+match = "P7.8.2"
+
+[[mutant]]
+id = "E3"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t дійшов"
+old = '''      await repo.deleteChallenge(userId, id);
+'''
+new = ''''''
+why = "виклик не дійшов, а вважається запропонованим"
+match = "не дійшов"
+
+[[mutant]]
+id = "E4"
+file = "src/db/repo.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t P7.8.4"
+old = '''FROM challenges c WHERE c.id = ? AND c.user_id = ?`,'''
+new = '''FROM challenges c WHERE c.id = ? AND ? > 0`,'''
+why = "чужий виклик видно"
+match = "P7.8.4"
+
+[[mutant]]
+id = "E5"
+file = "src/db/repo.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t дійшов"
+old = '''AND w.status = 'done' AND ${WANTS_NOVELTY("w.user_id")} ON'''
+new = '''AND w.status = 'done' ON'''
+why = "виклик після «Без змін»"
+match = "не дійшов"
+
+[[mutant]]
+id = "E6"
+file = "src/bot/texts.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t рекорд"
+old = '''record === null || v > record ?'''
+new = '''record === null || v >= record ?'''
+why = "повтор рекорду названо новим рекордом"
+match = "результат, рекорд"
+
+[[mutant]]
+id = "E7"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t рекорд"
+old = '''const record = values.length ? Math.max(...values) : null;'''
+new = '''const record = null;'''
+why = "рекорду не показано, кнопки з першої сітки"
+match = "результат, рекорд"

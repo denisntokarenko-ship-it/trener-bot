@@ -141,6 +141,13 @@
       "when": 1798077600000,
       "tag": "0019_novelty_offers",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1798081200000,
+      "tag": "0020_challenges",
+      "breakpoints": true
     }
   ]
 }

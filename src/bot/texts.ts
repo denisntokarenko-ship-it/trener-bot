@@ -8,8 +8,8 @@
 import type { Exercise, ProfileRow, ProgramDay, StartWeight } from "../db/repo";
 // `.ts` — бо scripts/set-webhook.ts і set-bot-profile.ts запускає голий node (зняття типів не дописує розширень): значення з src — лише з розширенням.
 import { GUESTS_MAX, INVITES_PER_DAY } from "../config.ts";
-import { quoted } from "../domain/guide-role";
-import type { Novelty, Why } from "../domain/novelty.ts";
+import { quoted } from "../domain/guide-role.ts";
+import type { Challenge, Novelty, Why } from "../domain/novelty.ts";
 import { GOAL_LABELS, type Goal, type Plan } from "../domain/plan.ts";
 import type { PrescriptionReason } from "../domain/progression.ts";
 import type { WarmupPulse } from "../domain/warmup.ts";
@@ -1030,6 +1030,27 @@ export const OFFER_MSG = {
   expired: "Ця пропозиція вже неактуальна",
 } as const;
 export const OFFER_KEPT = "👌 Лишаємо як є.";
+
+/** Виклик дня (phase-7-challenge.md): завдання й у чому рахуємо. */
+export const CHALLENGE_TEXT: Record<Challenge["code"], string> = {
+  pushup: "Віджимання поспіль",
+  plank: "Планка на ліктях",
+  wallsit: "«Стілець» біля стіни",
+  squat60: "Присідання без ваги за 60 с",
+  bridge60: "Ягодичний місток за 60 с",
+  calf: "Підйоми на носки поспіль",
+};
+const challengeValue = (c: Challenge, v: number): string => `${v} ${c.unit === "sec" ? "с" : "повт."}`;
+export const challengeText = (c: Challenge, record: number | null): string =>
+  [
+    `🎯 <b>Виклик дня</b>, за бажанням: ${CHALLENGE_TEXT[c.code]}`,
+    ...(record === null ? [] : [`Твій рекорд: <b>${challengeValue(c, record)}</b>`]),
+    `Зроби й натисни, скільки вийшло (${c.unit === "sec" ? "секунд" : "повторів"}).`,
+    "<i>Зупинись, щойно техніка псується або щось болить.</i>",
+  ].join("\n");
+export const challengeDoneText = (c: Challenge, v: number, record: number | null): string =>
+  `🎯 ${CHALLENGE_TEXT[c.code]}: <b>${challengeValue(c, v)}</b>${record === null || v > record ? " 🏆 новий рекорд" : ""}`;
+export const CHALLENGE_SKIPPED = "Гаразд, без виклику.";
 
 const workoutsWord = (n: number): string => {
   const [d, dd] = [n % 10, n % 100];

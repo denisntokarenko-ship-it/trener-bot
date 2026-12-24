@@ -254,6 +254,26 @@ export const noveltyOffers = sqliteTable(
   ],
 );
 
+/** Виклик дня: одне необов'язкове завдання після тренування; рекорд — найбільше `value` свого `code`. */
+export const challenges = sqliteTable(
+  "challenges",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id").notNull().references(() => users.id),
+    workoutId: integer("workout_id").notNull().unique().references(() => workouts.id),
+    code: text("code").notNull(),
+    status: text("status", { enum: ["offered", "done", "skipped"] }).notNull(),
+    value: integer("value"),
+    createdAt: integer("created_at").notNull(),
+    decidedAt: integer("decided_at"),
+  },
+  (t) => [
+    check("challenges_status", sql`${t.status} IN ('offered', 'done', 'skipped')`),
+    check("challenges_value", sql`${t.value} IS NULL OR ${t.value} BETWEEN 1 AND 600`),
+    check("challenges_done", sql`(${t.status} = 'done') = (${t.value} IS NOT NULL)`),
+  ],
+);
+
 // --- Фаза 1b: профіль, анкета, стартові ваги (docs/spec/phase-1b.md, §2). Час — UTC мс. ---
 
 const GOALS_SQL = "'lose_fat', 'muscle', 'recomp', 'strength', 'health', 'other'";
