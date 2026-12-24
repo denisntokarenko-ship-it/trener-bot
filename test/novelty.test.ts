@@ -517,6 +517,8 @@ describe("P7.6 застій, стеля, повернення", () => {
     expect(offer(2)).toEqual({ kind: "easier", slotId: 1, from: T, to: HANG, why: { code: "easier", repMin: 8 } });
     expect(offer(1)).toBe(null);
     expect(offer(2, [])).toBe(null);
+    // P8.2.19: та, що боліла, назад не пропонується.
+    expect(offer(2, accepted, { hurt: new Set([HANG]) })).toBe(null);
     // Стара вправа стала забороненою (нове обмеження) — не повертаємо.
     expect(allowed(catalog.get(HANG)!, { ...ADV, limits: ["shoulder"] })).toBe(false);
     expect(offer(2, accepted, { profile: { ...ADV, limits: ["shoulder"] } })).toBe(null);

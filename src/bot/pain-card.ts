@@ -5,7 +5,7 @@ import type { Repo, Workout } from "../db/repo";
 import { candidates, rankPool } from "../domain/novelty";
 import { isSofter, repeatedlyHurt } from "../domain/pain";
 import { planProfile } from "./novelty-flow";
-import { PAIN_CARD_BTN, painCardText } from "./texts";
+import { PAIN_CARD_BTN, painCardText, painSharpCardText } from "./texts";
 
 const CARD_CB = /^e:c:(\d{1,10}):([yn])$/;
 
@@ -32,6 +32,7 @@ export function createPainCard(repo: Repo, now: () => number) {
       const slots = context.program.flatMap((d) => d.slots.filter((s) => s.exerciseId === id));
       const ex = context.catalog.get(id);
       if (slots.length === 0 || !ex) continue;
+      if (marks.some((m) => m.exerciseId === id && m.level === "sharp")) return { send: async (ctx) => void (await ctx.reply(painSharpCardText(ex.nameUk))) };
       // Заміна йде в усі слоти з цією вправою: кандидат має годитися кожному.
       const [first, ...rest] = slots.map((s) => candidates(s, [ex.pool], input, new Set()));
       const list = first!.filter((c) => rest.every((other) => other.some((x) => x.id === c.id)));

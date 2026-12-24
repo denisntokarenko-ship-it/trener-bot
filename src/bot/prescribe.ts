@@ -3,8 +3,8 @@
 import { NOVELTY_ENABLED } from "../config";
 import type { Exercise, Repo, Slot } from "../db/repo";
 import { holdAfterLongPause, noveltyLevel, whyNow, type Why } from "../domain/novelty";
-import { dropVerifying, easedByPain, isBelow, type PainLevel } from "../domain/pain";
-import { nextPrescription } from "../domain/progression";
+import { dropVerifying, easedByPain, isBelow, type PainHistory, type PainLevel } from "../domain/pain";
+import { nextPrescription, type ProgressionSession, type StartWeight } from "../domain/progression";
 import { prescribeWithReturn, type ReturnPrescription } from "../domain/return-break";
 import { usableTz } from "../domain/time";
 
@@ -26,6 +26,27 @@ export type SlotPrescription = ReturnPrescription & { last: LastSet[]; why: Why;
 const DEFAULT_TZ = "Europe/Kyiv";
 const PRESCRIPTION_SESSIONS = 12;
 
+/** Призначення «ніби болю не було». Боліло щоразу - та сесія лише тримає вагу, повтору не додаємо. */
+function usualWithoutPain(sessions: readonly (ProgressionSession & PainHistory)[], exercise: Exercise, slot: Slot, start: StartWeight | null) {
+  const usual = nextPrescription(sessions, exercise, slot, start);
+  const counted = sessions.at(-1);
+  if (counted?.painOnly && usual.reason === "reps") usual.targetReps = Math.max(slot.repMin, Math.min(usual.targetReps, Math.max(...counted.sets.map((s) => s.reps ?? 0))));
+  return usual;
+}
+
+/**
+ * Чи почнемо вправу легше, якщо тренування з підходами `done` піде як сесія з болем: Е4 обіцяє лише те, що покаже екран.
+ * Спокійної історії немає - за вагу й повтори візьмуться ці підходи (найбільша вага).
+ */
+export async function willStartLighter(repo: Repo, userId: number, exercise: Exercise, slot: Slot, done: readonly LastSet[]): Promise<boolean> {
+  const { sessions } = await repo.getPrescriptionHistory(userId, exercise.id, PRESCRIPTION_SESSIONS, "skip");
+  const history = dropVerifying(sessions, exercise, slot);
+  const top = Math.max(...done.map((s) => s.weightKg));
+  const reps = Math.max(...done.filter((s) => s.weightKg === top).map((s) => s.reps));
+  const usual = history.length > 0 ? usualWithoutPain(history, exercise, slot, null) : { weightKg: top, targetReps: Math.max(slot.repMin, Math.min(slot.repMax, reps)) };
+  return isBelow(easedByPain(usual, exercise, slot), usual);
+}
+
 export async function prescribeSlot(repo: Repo, userId: number, exercise: Exercise, slot: Slot, now: number, noveltyEnabled: boolean = NOVELTY_ENABLED): Promise<SlotPrescription> {
   // Рушію досить двох останніх зарахованих сесій; запас — на легкі дні після перерви: рівень до неї має лишатись у вікні.
   const { sessions: history, latest, latestPain, unclosed, latestTarget, starts, activeStartedAt, tz: savedTz, novelty, reference } = await repo.getPrescriptionHistory(userId, exercise.id, PRESCRIPTION_SESSIONS, "skip");
@@ -41,10 +62,7 @@ export async function prescribeSlot(repo: Repo, userId: number, exercise: Exerci
   let pain: SlotPrescription["pain"] = null;
   let target = p;
   if (unclosed) {
-    const usual = nextPrescription(sessions, exercise, slot, start);
-    const counted = sessions.at(-1);
-    // Боліло щоразу: сесія лише тримає вагу, повтору не додаємо.
-    if (counted?.painOnly && usual.reason === "reps") usual.targetReps = Math.max(slot.repMin, Math.min(usual.targetReps, Math.max(...counted.sets.map((s) => s.reps ?? 0))));
+    const usual = usualWithoutPain(sessions, exercise, slot, start);
     const eased = easedByPain(usual, exercise, slot);
     // Перерва вже дала те саме чи легше - лишаємо її призначення разом із поясненням.
     if (isBelow(eased, p)) target = { ...p, weightKg: eased.weightKg, targetReps: eased.targetReps, easedFrom: null };

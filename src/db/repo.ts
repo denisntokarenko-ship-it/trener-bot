@@ -1474,10 +1474,10 @@ export function createRepo(db: Db) {
     },
 
     /** Позначки «болить» у закінчених тренуваннях і початок попереднього готового перед `before` (картка програми). */
-    async getPainCardInput(userId: number, before: number): Promise<{ marks: { exerciseId: number; workoutId: number; at: number }[]; since: number }> {
+    async getPainCardInput(userId: number, before: number): Promise<{ marks: { exerciseId: number; workoutId: number; at: number; level: PainLevel }[]; since: number }> {
       const [marks, prev] = await Promise.all([
-        db.all<{ exerciseId: number; workoutId: number; at: number }>(sql`
-          SELECT pn.exercise_id AS exerciseId, pn.workout_id AS workoutId, w.started_at AS at FROM pain_events pn JOIN workouts w ON w.id = pn.workout_id
+        db.all<{ exerciseId: number; workoutId: number; at: number; level: PainLevel }>(sql`
+          SELECT pn.exercise_id AS exerciseId, pn.workout_id AS workoutId, w.started_at AS at, pn.level FROM pain_events pn JOIN workouts w ON w.id = pn.workout_id
           WHERE pn.user_id = ${userId} AND w.status IN ('done', 'abandoned')`),
         db.all<{ at: number | null }>(sql`SELECT MAX(started_at) AS at FROM workouts WHERE user_id = ${userId} AND status = 'done' AND started_at < ${before}`),
       ]);
@@ -1494,6 +1494,11 @@ export function createRepo(db: Db) {
             OR EXISTS (SELECT 1 FROM pain_events p WHERE p.workout_id = w.id))
         ORDER BY w.started_at DESC, w.id DESC LIMIT 1`);
       return rows[0]?.stopped === 1;
+    },
+
+    /** Вправи з позначкою «болить» (позначки живуть 60 днів). */
+    async getPainExerciseIds(userId: number): Promise<number[]> {
+      return (await db.selectDistinct({ id: painEvents.exerciseId }).from(painEvents).where(eq(painEvents.userId, userId)).all()).map((r) => r.id);
     },
 
     /** Позначки «болить» цього тренування користувача, за порядком; чуже - []. */

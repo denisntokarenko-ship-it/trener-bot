@@ -7,6 +7,7 @@ import type { Cb } from "./callbacks";
 import { deliver, limited, within, type Signal } from "./pain-send";
 import { painAsk, painMild, painStop, painWhich, isPainStopCb, parsePainCb, type PainCb } from "./pain-view";
 import { position } from "./position";
+import { willStartLighter } from "./prescribe";
 import { PAIN_DEDUP_MS, PAIN_WAIT_MS } from "../config";
 import { ANSWER, PAIN_ANSWER, painDoneText, withPainNote } from "./texts";
 import type { ScreenModel } from "./workout-view";
@@ -188,7 +189,8 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
 
   /** До 2 мʼякших із дозволених замін; вправа слота теж іде в хід, якщо болить обрана замість неї. */
   async function softer(userId: number, day: FlowDay, sets: Sets, v: Resolved): Promise<Exercise[]> {
-    const hurt = new Set([v.exercise.id, ...day.pain.map((p) => p.exerciseId)]);
+    // Не лише сьогоднішні позначки: що боліло за 60 днів, мʼякшим не пропонуємо.
+    const hurt = new Set([v.exercise.id, ...(await repo.getPainExerciseIds(userId))]);
     const pool = [v.slot.exercise, ...(await kit.available(userId, day, sets, v.slot))].filter((x) => !hurt.has(x.id));
     const stress = await repo.getStress([v.exercise.id, ...pool.map((x) => x.id)]);
     return pool.filter((x) => isSofter(stress.get(x.id) ?? null, stress.get(v.exercise.id) ?? null)).slice(0, MAX_SOFTER);
@@ -267,7 +269,11 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
         if (!before) return current(ANSWER.stale);
         await repo.recordPain(userId, w.id, event("mild", before.exerciseId, sets), now());
         const r = await show({ exercise, g: cb.g, r: cb.r });
-        await kit.edit(ctx, { ...r, text: withPainNote(r.text, (await repo.getExercise(before.exerciseId))!.nameUk) });
+        const slotOfBefore = day.slots.find((s) => s.id === before.programExerciseId);
+        const hurtExercise = (await repo.getExercise(before.exerciseId))!;
+        const done = sets.filter((s) => s.exerciseId === before.exerciseId && !s.skipped).map((s) => ({ weightKg: s.weightKg ?? 0, reps: s.reps ?? 0 }));
+        const lighter = slotOfBefore !== undefined && (await willStartLighter(repo, userId, hurtExercise, slotOfBefore, done));
+        await kit.edit(ctx, { ...r, text: withPainNote(r.text, hurtExercise.nameUk, lighter) });
         return undefined;
       }
       case "v": {

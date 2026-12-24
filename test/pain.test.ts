@@ -1209,6 +1209,66 @@ describe("бот памʼятає (8.2b)", () => {
     expect(lines()).not.toContain(line); // рядок - лише перед першим підходом
   });
 
+  it("незакриті 🛑 і дискомфорт разом - рядок як після 🛑", async () => {
+    await strong();
+    await doneA();
+    await doneA({ pain: 1 });
+    await doneA({ pain: 1, level: "sharp" });
+    await doneA({ pain: 1 });
+    await startA();
+    await bot.say("/trening");
+    expect(lines()).toContain(SHARP_LINE);
+    expect(lines()).not.toContain(MILD_LINE);
+  });
+
+  it("порожнє кинуте тренування після 🛑 не ховає попередження на розминці", async () => {
+    await strong();
+    await doneA({ pain: 1, level: "sharp" });
+    const empty = await startA();
+    await repo.stopWorkout(OWNER, empty, bot.now);
+    bot.now += DAY;
+    await bot.say("/trening");
+    expect(lines()).toContain(WARMUP_LINE);
+  });
+
+  it("Е5 не пропонує вправу, на якій учора була 🛑; не лишилось жодної - так і кажемо", async () => {
+    await strong();
+    const sore = async (...ids: number[]) => {
+      const w = await startA();
+      for (const e of ids) await repo.recordPain(OWNER, w, { exerciseId: e, level: "sharp", setsDone: 0, lighterKg: null }, bot.now);
+      await repo.stopWorkout(OWNER, w, bot.now);
+      bot.now += 2 * DAY;
+    };
+    const softer = async (): Promise<string[]> => {
+      await run("UPDATE workouts SET status = 'abandoned', finished_at = 1 WHERE status = 'active'");
+      await bot.start();
+      await hurts();
+      await bot.press("🩹 Дискомфорт");
+      return labels().filter((l) => l.startsWith("🔁"));
+    };
+    const before = await softer();
+    expect(before).toHaveLength(2);
+    const first = (await all<{ id: number }>("SELECT id FROM exercises WHERE name_uk = ?", before[0]!.slice("🔁 ".length)))[0]!.id;
+    await run("UPDATE workouts SET status = 'abandoned', finished_at = 1 WHERE status = 'active'");
+    await sore(first);
+    const after = await softer();
+    expect(after).not.toContain(before[0]);
+    expect(after.length).toBeGreaterThan(0);
+    await run("UPDATE workouts SET status = 'abandoned', finished_at = 1 WHERE status = 'active'");
+    await sore(7, 11, 20, 32, 33, 34);
+    expect(await softer()).toEqual([]);
+    expect(bot.view().text).toContain("Мʼякшої заміни для неї в мене немає.");
+  });
+
+  it("Е4 на найменшій вазі не обіцяє «почнемо легше»", async () => {
+    await bot.start();
+    for (let i = 0; i < 3; i++) await bot.press("✅");
+    await hurts();
+    await bot.press("🩹 Дискомфорт");
+    await bot.press("Присідання");
+    expect(lines().at(-1)).toBe("🩹 Записав.");
+  });
+
   it("P8.2.15 перерва дає 35 - лишається 35, а не 80 % від них", async () => {
     await strong();
     await doneA();
@@ -1339,7 +1399,7 @@ describe("картка програми (8.2b)", () => {
   const NONE = "🩹 «Жим лежачи»: неприємно вже не вперше за 60 днів.\nМʼякшої заміни в мене немає. Покажи техніку тренеру, а болить і поза залом - лікарю.";
   const slotA = async (slotId: number) => (await repo.getProgramDay(OWNER, "A"))!.slots.find((s) => s.id === slotId)!.exercise.id;
   const offers = () => all<{ kind: string; status: string }>("SELECT kind, status FROM novelty_offers ORDER BY id");
-  const cards = () => bot.tg.calls.filter((c) => c.method === "sendMessage" && String(c.payload.text).includes("неприємно вже не вперше"));
+  const cards = () => bot.tg.calls.filter((c) => c.method === "sendMessage" && /неприємно вже не вперше|тут уже зупинялись/.test(String(c.payload.text)));
   /** Тренування дня A крізь бот: `hurt` - що заболіло; оцінка «3» - і те, що бот надіслав після неї. */
   const rated = async (...hurt: number[]): Promise<void> => {
     const w = (await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, "A"))!.id, bot.now))!.workout.id;
@@ -1433,6 +1493,75 @@ describe("картка програми (8.2b)", () => {
     await bot.tap(yes);
     expect(bot.answer()).toBe("Ця пропозиція вже неактуальна");
     expect(await slotA(1)).toBe(1);
+  });
+
+  const SHARP = "🩹 «Присідання зі штангою»: тут уже зупинялись через самопочуття. Покажись лікарю, перш ніж продовжувати.";
+
+  it.each([["sharp", "sharp"], ["sharp", "mild"], ["mild", "sharp"]] as const)("серед подій є 🛑 (%s, потім %s) - без «і поза залом» і без заміни", async (one, two) => {
+    await strong();
+    await doneA({ pain: 1, level: one });
+    const w = (await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, "A"))!.id, bot.now))!.workout.id;
+    await repo.recordPain(OWNER, w, { exerciseId: 1, level: two, setsDone: 0, lighterKg: null }, bot.now);
+    await repo.stopWorkout(OWNER, w, bot.now);
+    bot.now += DAY;
+    await rated();
+    expect(cards().map((c) => [c.payload.text, c.payload.reply_markup])).toEqual([[SHARP, undefined]]);
+    expect(await offers()).toEqual([]);
+  });
+
+  const bothDays = async (exercise: number, lowReps: boolean) => {
+    await run("UPDATE program_exercises SET exercise_id = ? WHERE id = 1", exercise);
+    const b = "(SELECT pe.id FROM program_exercises pe JOIN program_days d ON d.id = pe.program_day_id WHERE d.code = 'B' ORDER BY pe.position LIMIT 1)";
+    await run(`UPDATE program_exercises SET exercise_id = ? WHERE id = ${b}`, exercise);
+    if (lowReps) await run(`UPDATE program_exercises SET rep_min = 4, rep_max = 6 WHERE id = ${b}`);
+    await doneA({ pain: exercise });
+    await rated(exercise);
+    return cards().map((c) => String(c.payload.text));
+  };
+
+  it.each([false, true])("вправа в двох днях: заміна мусить годитись обом слотам (другий на низькі повтори: %s)", async (lowReps) => {
+    const [text] = await bothDays(6, lowReps);
+    expect(text!.includes("Замінити в програмі на")).toBe(!lowReps);
+    expect(text!.includes("Мʼякшої заміни в мене немає.")).toBe(lowReps);
+  });
+
+  it("вправа в двох днях: ✅ міняє її в обох", async () => {
+    await bothDays(1, false);
+    await bot.press("✅ Замінити");
+    const now = await all<{ e: number }>("SELECT exercise_id AS e FROM program_exercises WHERE exercise_id = 1");
+    expect(now).toEqual([]);
+    expect(await all("SELECT COUNT(*) AS n FROM program_exercises WHERE exercise_id = 11")).toEqual([{ n: 2 }]);
+  });
+
+  it("картка про біль не спалює пропозицію рівня новизни", async () => {
+    const offered = async () => (await all<{ at: number | null }>("SELECT novelty_offered_at AS at FROM users WHERE id = ?", OWNER))[0]!.at;
+    await strong();
+    await doneA({ pain: 1 });
+    for (let i = 0; i < 5; i++) await doneA();
+    const w = (await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, "A"))!.id, bot.now))!.workout.id;
+    await repo.recordPain(OWNER, w, { exerciseId: 1, level: "mild", setsDone: 0, lighterKg: null }, bot.now);
+    await repo.stopWorkout(OWNER, w, bot.now);
+    bot.now += DAY;
+    await rated();
+    expect(cards()).toHaveLength(1);
+    expect(await offered()).toBeNull();
+    await rated();
+    expect(await offered()).not.toBeNull();
+  });
+
+  it("картка не дійшла - рядка пропозиції не лишається", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await strong();
+    await doneA({ pain: 1 });
+    let refused = 0;
+    bot.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(init?.body ?? "").includes("неприємно вже не вперше")) return bot.tg.fetch(input, init);
+      refused++;
+      return new Response(JSON.stringify({ ok: false, error_code: 400, description: "Bad Request" }), { status: 400 });
+    }) as typeof fetch;
+    await rated(1);
+    expect(refused).toBe(1);
+    expect(await offers()).toEqual([]);
   });
 
   it("мʼякшої немає - кажемо прямо, без кнопок і без рядка пропозиції", async () => {

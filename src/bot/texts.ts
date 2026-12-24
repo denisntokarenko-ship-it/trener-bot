@@ -459,8 +459,8 @@ export const painDoneText = (o: { sharp: boolean; repeats: boolean }): string =>
 
 /** Е4. */
 export const painWhichText = (): string => "Після якої вправи стало неприємно?";
-/** Подію записано на попередню вправу `name`, на екрані - поточна. */
-export const withPainNote = (screen: string, name: string): string => clip(`${screen}\n🩹 Записав. Наступного разу ${esc(quoted(name))} почнемо легше.`);
+/** Подію записано на попередню вправу `name`, на екрані - поточна. Легшати нікуди (`lighter` хибне) - не обіцяємо. */
+export const withPainNote = (screen: string, name: string, lighter: boolean): string => clip(`${screen}\n🩹 Записав.${lighter ? ` Наступного разу ${esc(quoted(name))} почнемо легше.` : ""}`);
 
 /** Е5. */
 export const painMildText = (name: string, o: { again: boolean; noSofter: boolean; canEase: boolean }): string =>
@@ -490,6 +490,8 @@ export const painCardText = (name: string, softer: { to: string; less: readonly 
     ? `${head} Замінити в програмі на ${esc(quoted(softer.to))}? Вона менше навантажує ${softer.less.map((x) => STRAINED[x]).join(", ")}.\nБолить і поза залом - покажись лікарю.`
     : `${head}\nМʼякшої заміни в мене немає. Покажи техніку тренеру, а болить і поза залом - лікарю.`;
 };
+/** Хоч раз зупинялись (🛑): без умови й без заміни - пораду Е2 не помʼякшуємо. */
+export const painSharpCardText = (name: string): string => `🩹 ${esc(quoted(name))}: тут уже зупинялись через самопочуття. Покажись лікарю, перш ніж продовжувати.`;
 export const PAIN_CARD_BTN = { yes: "✅ Замінити", no: "Лишити як є" } as const;
 
 const painStrainLine = (l: readonly Limit[]): string => `🩹 Теж навантажує ${l.map((x) => STRAINED[x]).join(", ")}. Неприємно - пропусти.`;
