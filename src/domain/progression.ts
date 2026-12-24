@@ -127,7 +127,7 @@ export interface DayRef {
 
 /**
  * Код наступного дня: немає `done`-тренувань — перший день за `position`; інакше — наступний за днем
- * останнього `done`, по колу. `abandoned` не зсуває (repo передає лише `done`). Невідомий код дня
+ * останнього `done`, по колу. Недороблене `abandoned` не зсуває (repo передає `done` і пройдене без оцінки). Невідомий код дня
  * (програму замінили) — перший день: спека мовчить, обрано безпечне стартове значення.
  */
 export function nextDayCode(lastDone: { dayCode: string } | null, days: readonly DayRef[]): string {
