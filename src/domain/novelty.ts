@@ -80,6 +80,8 @@ export interface PickContext {
   program: Program;
   catalog: Catalog;
   profile: PlanProfile;
+  /** Вправи з позначкою «болить»: їх не пропонуємо (phase-8-pain.md, P8.2.19). */
+  hurt?: ReadonlySet<number>;
 }
 
 /** Сесія вправи й слот програми, в якому її робили (`workout_sets.program_exercise_id`): опора може стояти у двох днях. */
@@ -144,7 +146,7 @@ const repsAllow = (e: NoveltyExercise, slot: ProgressionSlot): boolean => slot.r
 export function candidates(slot: ProgramSlot, pools: readonly Pool[], ctx: PickContext, taken: ReadonlySet<number>): NoveltyExercise[] {
   const used = inProgram(ctx.program);
   return [...ctx.catalog.values()].filter(
-    (e) => pools.includes(e.pool) && !used.has(e.id) && !taken.has(e.id) && fitsProfile(e, ctx.profile) && repsAllow(e, slot),
+    (e) => pools.includes(e.pool) && !used.has(e.id) && !taken.has(e.id) && !ctx.hurt?.has(e.id) && fitsProfile(e, ctx.profile) && repsAllow(e, slot),
   );
 }
 
@@ -405,13 +407,13 @@ export function ladderOffer(input: CardInput, accepted: readonly AcceptedHarder[
       const since = counted(input.sessions.byExercise.get(ex.id)).filter((s) => s.startedAt > put.decidedAt);
       const failed = since.slice(-2).filter((s) => analyzeSession(s, slot)!.failure).length === 2;
       const back = input.catalog.get(put.from);
-      if (failed && back && !inProgram(input.program).has(back.id) && fitsProfile(back, input.profile))
+      if (failed && back && !input.hurt?.has(back.id) && !inProgram(input.program).has(back.id) && fitsProfile(back, input.profile))
         return { kind: "easier", slotId: slot.id, from: ex.id, to: back.id, why: { code: "easier", repMin: slot.repMin } };
     }
     if (offeredBefore(input, "harder", slot)) continue;
     if (!atCeiling(input, ex, slot)) continue;
     const next = harderThan(input, ex, slot);
-    if (!next || !keepsReferences(input.day, input.catalog, slot.id, next.id)) continue;
+    if (!next || input.hurt?.has(next.id) || !keepsReferences(input.day, input.catalog, slot.id, next.id)) continue;
     return { kind: "harder", slotId: slot.id, from: ex.id, to: next.id, why: { code: "ceiling", sets: slot.sets, repMax: slot.repMax } };
   }
   return null;

@@ -48,6 +48,7 @@ export interface ScreenModel {
   canPostpone?: boolean;
   showCues: boolean;
   strain?: ScreenTextModel["strain"];
+  painBefore?: ScreenTextModel["painBefore"];
 }
 
 const isBodyweight = (e: Exercise): boolean => e.equipment === "bodyweight";
@@ -100,10 +101,10 @@ export function weightPrompt(e: Exercise, workoutId: number): { text: string; ke
 }
 
 /** Екран розминки перед першою вправою нового тренування: перші дві кнопки однаково ведуть до вправи, третя скорочує день; `today` — вправи вже скороченого. */
-export function warmupScreen(dayName: string, home: boolean, workoutId: number, pulse: WarmupPulse, canShorten = false, today: readonly string[] = []): { text: string; keyboard: InlineKeyboard } {
+export function warmupScreen(dayName: string, home: boolean, workoutId: number, pulse: WarmupPulse, canShorten = false, today: readonly string[] = [], stoppedLast = false): { text: string; keyboard: InlineKeyboard } {
   const keyboard = new InlineKeyboard().text(BTN.warmupDone, encodeCb("u", { w: workoutId, t: 1 })).text(BTN.skip, encodeCb("u", { w: workoutId, t: 0 }));
   if (canShorten && today.length === 0) keyboard.row().text(BTN.shorter, encodeCb("b", { w: workoutId }));
-  return { text: warmupText(dayName, home, pulse, canShorten, today), keyboard };
+  return { text: warmupText(dayName, home, pulse, canShorten, today, stoppedLast), keyboard };
 }
 
 export const badWeight = (e: Exercise): string => badWeightText(e);
