@@ -27,14 +27,6 @@ why = "ліміт Console не впізнано"
 match = "ліміт"
 
 [[mutant]]
-id = "K4"
-file = "src/ai/food-prompt.ts"
-old = '''${JSON.stringify(e.error ?? null)}'''
-new = ''''''
-why = "код помилки в details не читається"
-match = "429"
-
-[[mutant]]
 id = "K5"
 file = "src/ai/food-prompt.ts"
 old = '''&& FUNDS.test('''

@@ -85,10 +85,11 @@ export type AiFailure = "busy" | "unavailable" | "invalid" | "funds";
  * Скінчились кошти або досягнуто ліміт витрат: повтор не допоможе. За довідкою API (errors, rate-limits; 2026-12-24): 402 `billing_error`;
  * 400 «You have reached your specified API usage limits» — ліміт, виставлений у Console; 429 з `enforced_spend_limit_reached` — стеля тарифу.
  * «credit balance is too low» (400) у довідці немає — відомий текст відповіді при нульовому балансі, лишено про запас.
+ * SDK кладе в `message` усе тіло відповіді, тож `details.error_code` видно там само (тест «429 стеля тарифу»).
  */
 const FUNDS = /credit balance is too low|(?:specified|workspace|your) API usage limits|enforced_spend_limit_reached/i;
 const isFunds = (e: InstanceType<typeof Anthropic.APIError>): boolean =>
-  e.status === 402 || ((e.status === 400 || e.status === 429) && FUNDS.test(`${e.message} ${JSON.stringify(e.error ?? null)}`));
+  e.status === 402 || ((e.status === 400 || e.status === 429) && FUNDS.test(e.message));
 
 /**
  * Помилка виклику після відправки: скінчились кошти чи ліміт витрат — `funds`; 401/403/404 — недоступне (ключ, модель), 429/5xx/overloaded — зайнято, інший 4xx — як INVALID.
