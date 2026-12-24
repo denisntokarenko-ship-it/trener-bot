@@ -123,12 +123,38 @@ describe("P7.1.3 міграція 0016 на БД з програмою й іст
     expect(await subs()).toEqual(fullSubs);
   });
 
-  it("на порожній БД (до сиду) міграція кладе 26 вправ; сид доповнює до 56 без конфліктів", async () => {
+  it("на порожній БД міграція не кладе нічого: каталог наповнює сид (інакше відновлення з дампу неможливе)", async () => {
     await run0016();
-    expect(await all("SELECT id FROM exercises")).toHaveLength(26);
+    expect(await all("SELECT id FROM exercises")).toEqual([]);
+    expect(await all("SELECT exercise_id FROM exercise_substitutes")).toEqual([]);
     await seed();
     expect(await all("SELECT id FROM exercises")).toHaveLength(56);
+    expect(await all("SELECT id FROM exercises WHERE pool IS NULL")).toEqual([]);
     expect(await all("SELECT exercise_id FROM exercise_substitutes")).toHaveLength(115);
+  });
+
+  it("порядок меню «🔁» однаковий і такий, як у каталозі: свіжа БД (міграції, потім сид) і оновлена (сид, потім 0016)", async () => {
+    await repo.upsertUser(111, "Денис", 0);
+    const menu = async () => {
+      const out: Record<string, string[]> = {};
+      for (const e of CATALOG) out[e.slug] = (await repo.getSubstitutes(111, e.id)).map((s) => s.slug);
+      return out;
+    };
+    const want = Object.fromEntries(CATALOG.map((e) => [e.slug, e.substitutes]));
+
+    await run0016();
+    await seed();
+    expect(await menu()).toEqual(want);
+
+    await asBeforeCatalog();
+    await run0016();
+    expect(await menu()).toEqual(want);
+  });
+
+  it("CHECK стовпця pool: чуже значення відхиляється", async () => {
+    await seed();
+    await expect(env.DB.prepare("UPDATE exercises SET pool = 'chest' WHERE id = 1").run()).rejects.toThrow(/CHECK/);
+    await env.DB.prepare("UPDATE exercises SET pool = 'arms' WHERE id = 1").run();
   });
 });
 

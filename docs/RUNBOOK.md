@@ -88,6 +88,10 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 5. **Smoke:** `/start` prod-боту → привітання; `npx wrangler tail --env production --format json > файл` **запущений до натискань** і з перевіркою росту файлу (власний `curl /health` → у файлі з'явилась подія). Критерій — події `POST /tg/webhook`, `outcome: ok`, `exceptions: []`, `cpuTime` натискань; лише `GET /health` у файлі — не smoke.
 6. **Збій після міграції** — для міграцій, що **ламають старий код** (перейменування/видалення): `npx wrangler d1 time-travel restore trener-prod --env production --bookmark=<записаний на кроці 2>`, потім задеплоїти попередній коміт. Для міграцій, що лише **додають** (Фаза 2), порядок інший — спершу `wrangler rollback`, базу лише за пошкодження даних: розділ «План відкату Фази 2». ⚠️ **Після Фази 5** (`5ace8a3`) «попередній коміт» і `wrangler rollback` на версію до неї API відхиляє (клас DO `RestTimer`, 100402): відкат коду — лише версією з цим класом, розділ «Реліз Фази 5» → «План відкату Фази 5» (рев'ю 5.4, Д1). Актуальна ціль після 6.2 — `98b340ce`, розділ «Реліз Фази 6» → «План відкату Фази 6».
 
+## Реліз 7.1 — каталог 31–56 (міграція `0016_exercise_pool`)
+
+Одразу при мержі 7.1, за чек-листом вище: `npm run backup:prod` → `npm run db:migrate:prod` → `npm run deploy:prod`. **Порядок обов'язковий:** новий код на схемі без `exercises.pool` падає на `/trening` і «🔁 Замінити», а старий код на новій схемі працює. Тому жоден деплой `main` після мержу 7.1 не йде без застосованої `0016`. Відкат коду — `wrangler rollback` без змін у базі. Сид прода не запускати: вправи 31–56 несе сама міграція.
+
 ## Відкат через Time Travel
 
 - Time Travel тримає історію **30 днів на Paid** (7 на Free). Акаунт `d156e789…` — Paid за словами людини (2026-11-22); API підписок токеном wrangler не читається (Authentication error), тариф у Billing не звірено агентом. Bookmark — точка в часі; restore повертає БД цілком у цей стан.
@@ -101,6 +105,7 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 Time Travel уже не дістає (на Paid — 30 днів) — лише файли з `backups/`. **Повний дамп `prod-<дата>.sql` у чисту БД не відновлюється** (R-2 В1): `wrangler d1 export` пише `INSERT INTO exercise_substitutes` до `CREATE TABLE exercises` → `no such table: main.exercises`. Відновлюємо схему міграціями, дані — з `prod-<дата>-data.sql` (`backup:prod` пише його поруч: `--no-schema`, без рядків `d1_migrations`, кількість рядків кожної таблиці звірена з `COUNT(*)`):
 
 1. Код — на коміті, міграції якого збігаються з `INSERT INTO "d1_migrations"` у повному дампі (новіші міграції, що перейменовують/видаляють, дамп даних не прийме).
+   ⚠️ **Дамп, знятий до `0016_exercise_pool`** (її немає в `d1_migrations` дампу): кроки 1–5 — на останньому коміті `main` без `migrations/0016_exercise_pool.sql`; потім `git switch main && npm run db:migrate:prod` — `0016` накотить `pool`, вправи 31–56 і заміни на вже наповнений каталог (повторний запуск нічого не робить), і лише тоді крок 6. Не накочуй `0016` на порожню БД **перед** імпортом: вона запишеться виконаною, а `import-data.mjs` старий дамп не прийме (звірка вмісту: колонка `pool`). Репетиція обох дампів — `scripts/test-restore.mjs`.
 2. `npx wrangler d1 create trener-prod-restore` → у `wrangler.jsonc` `env.production.d1_databases[0].database_id` = id нової БД (поки не деплоїти).
 3. `npm run db:migrate:prod` — схема в новій БД.
 4. `node scripts/import-data.mjs backups/prod-<дата>-data.sql --env production` (не `d1 execute --file` сирого дампу: remote D1 відкидає його на FK — розділ «Перенос акаунта 2026-11-22»; скрипт сам звіряє лічильники й вміст).

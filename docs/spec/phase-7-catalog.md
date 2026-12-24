@@ -6,7 +6,7 @@
 
 **Руки - пул `arms`, а не новий `pattern`.** CHECK стовпця `pattern` (0002) не змінити без перебудови `exercises`, на яку вказують 4 таблиці. Тому нові вправи 31-56 мають **`pattern = NULL`** і заповнений `pool`. `getPlanCatalog` уже відкидає `pattern IS NULL`, отже **`buildPlan` не змінюється**: план анкети до і після 7.1 однаковий для будь-якого профілю. `muscle_group` рук - `shoulders` (CHECK без «рук»; впливає лише на підпис складу дня).
 
-**Міграція `0016_exercise_pool.sql` (7.1):** `ALTER TABLE exercises ADD pool text CHECK (pool IS NULL OR pool IN (…10…))`; `UPDATE exercises SET pool = pattern WHERE pool IS NULL`; `INSERT` 26 вправ і їхніх замін з `ON CONFLICT DO NOTHING`. Саме міграцією, а не `seed:prod`: сид створює програму користувачам без активної. `scripts/seed-core.ts` - те саме джерело (тест рівності рядків). Таблиць `programs`, `program_*`, `workout*` міграція не чіпає.
+**Міграція `0016_exercise_pool.sql` (7.1):** `ALTER TABLE exercises ADD pool text CHECK (pool IS NULL OR pool IN (…10…))`; `UPDATE exercises SET pool = pattern WHERE pool IS NULL`; `INSERT` 26 вправ і їхніх замін з `ON CONFLICT DO NOTHING` і **лише коли каталог уже є** (`WHERE EXISTS (SELECT 1 FROM exercises WHERE id = 1)`): порожню БД міграції не наповнюють, інакше відновлення з дампу неможливе (свіжу наповнює сид). На прод - одразу при мержі 7.1 (бекап → міграція → деплой): новий код на схемі без `pool` не працює. Саме міграцією, а не `seed:prod`: сид створює програму користувачам без активної. `scripts/seed-core.ts` - те саме джерело (тест рівності рядків). Таблиць `programs`, `program_*`, `workout*` міграція не чіпає.
 
 **Ворота 7.1:** 7.0 ✅ з рев'ю, змерджені **G** (розбори, `feat/exercise-guides`) і **V** (відео, `feat/physio-videos`): 7.1 працює за їхніми стандартами, своїх не вигадує.
 
@@ -54,7 +54,7 @@
 ### P7.1 - Каталог (P1, 7.1)
 1. **Given** каталог після `0016` і сиду, **When** обхід **усіх** 56 вправ, **Then** кожна має `pool`, `kind`, `place`, `min_level`, 3 підказки, `WHY_UK`, ≥ 1 заміну того самого пулу; назви 31-56 ≤ 24 символи.
 2. **Given** усі профілі тестової сітки (ціль × рівень × дні × хвилини × місце × обмеження × варіант), **When** `buildPlan` з каталогом 30 і 56, **Then** плани однакові.
-3. **Given** БД з активною програмою й історією, **When** `0016`, **Then** `programs`, `program_days`, `program_exercises`, `workouts`, `workout_sets` побайтно ті самі; повтор сиду - 0 нових рядків.
+3. **Given** БД з активною програмою й історією, **When** `0016`, **Then** `programs`, `program_days`, `program_exercises`, `workouts`, `workout_sets` побайтно ті самі; повтор сиду - 0 нових рядків; на порожній БД `0016` не кладе нічого.
 4. **Given** `HARDER`, **Then** кожен slug існує, пул пари однаковий, циклів немає.
 5. **Given** вправи 31-56, **Then** у кожної повний розбір, що проходить тести стандарту G; відео - або валідне посилання з рядком джерела й `physio: true`, або `NULL` і рядок у «Борг».
 6. **Без новизни:** **Given** вправи 1-30, **Then** назви, кроки, підказки, заміни, відео, розбори й план анкети ті самі, що до 7.1; меню «🔁» чинної програми не змінилось.
