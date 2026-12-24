@@ -73,3 +73,42 @@ old = '''level === "off" ? null : await repo.getNoveltyContext(userId)'''
 new = '''await repo.getNoveltyContext(userId)'''
 why = "Д5: позначки й тим, хто новизни не вибирав"
 match = "позначено"
+
+# Повторне рев'ю фази: Н2, Н3.
+
+[[mutant]]
+id = "N2a"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t гасить"
+old = '''      await quietEdit(() => ctx.editMessageReplyMarkup());
+      return (await repo.getChallenge'''
+new = '''      return (await repo.getChallenge'''
+why = "Н2: кнопки погашеного виклику лишаються"
+match = "гасить"
+
+[[mutant]]
+id = "N2b"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t гасить"
+old = '''?.status === "done" ? OFFER_MSG.already : NOVELTY_STALE;'''
+new = '''? OFFER_MSG.already : NOVELTY_STALE;'''
+why = "Н2: «Вже вибрано» про виклик, який ніхто не вибирав"
+match = "гасить"
+
+[[mutant]]
+id = "N3a"
+file = "src/db/repo.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t відкриту"
+old = '''...(level === "off"'''
+new = '''...(level !== "some"'''
+why = "Н3: перехід на «Більше» гасить відкриту картку"
+match = "відкриту"
+
+[[mutant]]
+id = "N3b"
+file = "src/db/repo.ts"
+test = "npx vitest run test/challenge.test.ts --reporter=dot -t відкритий"
+old = '''...(level === "off"'''
+new = '''...(level !== "some"'''
+why = "Н3: перехід на «Більше» гасить відкритий виклик"
+match = "відкритий"
