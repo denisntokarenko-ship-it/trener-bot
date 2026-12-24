@@ -1,5 +1,6 @@
 // Недільний коментар ШІ до звіту (docs/spec/phase-4-chat.md, розділ 4). Один виклик CHAT_MODEL без інструментів, лише числа, пораховані кодом.
 // Будь-яка відмова (немає ключа, ліміт, помилка, дедлайн, refusal, max_tokens без тексту, провал перевірки чисел) → null: звіт іде без коментаря.
+import { classifyAiError } from "./food-prompt";
 import Anthropic from "@anthropic-ai/sdk";
 import { AI_DAILY_LIMIT_MICRO, CHAT_MODEL, WEEKLY_COMMENT_EST_MICRO, WEEKLY_COMMENT_MAX_CHARS, WEEKLY_COMMENT_MAX_TOKENS } from "../config";
 import type { Repo } from "../db/repo";
@@ -95,7 +96,7 @@ export async function generateWeeklyComment(d: WeeklyCommentDeps, userId: number
   } catch (e) {
     // До відправки запиту — резервування знято; після (обрив, дедлайн, HTTP-помилка) — оцінка лишається (спека).
     if (!sent) await d.repo.releaseAiUsage(userId, usageId).catch(() => undefined);
-    console.warn("weekly comment failed", { error: errorName(e) });
+    console.warn("weekly comment failed", { error: errorName(e), kind: classifyAiError(e)?.kind ?? null });
     return null;
   } finally {
     clearTimeout(timer);

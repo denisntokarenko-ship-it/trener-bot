@@ -19,6 +19,7 @@ import {
   MEAL_PHOTO_AS_FILE,
   MEAL_STALE,
   MEAL_TIMEOUT,
+  MEAL_FUNDS,
   MEAL_UNAVAILABLE,
   MEAL_UNREADABLE,
   SOMETHING_WRONG,
@@ -314,6 +315,36 @@ describe("P3.3.4 дедлайн і помилки API", () => {
     await photo(undefined, { timeoutMs: 50 });
     expect(lastText()).toBe(MEAL_TIMEOUT);
     expect(await count("ai_usage")).toBe(0);
+  });
+
+
+  /** Відповіді API, коли скінчились кошти чи ліміт (довідка errors / rate-limits, 2026-12-24). */
+  const FUNDS_ERRORS: [string, number, Record<string, unknown>][] = [
+    ["402 billing_error", 402, { type: "billing_error", message: "There's an issue with your billing or payment information." }],
+    ["400 ліміт у Console", 400, { type: "invalid_request_error", message: "You have reached your specified API usage limits. You will regain access on 2027-01-01." }],
+    ["400 ліміт простору", 400, { type: "invalid_request_error", message: "You have reached your specified workspace API usage limits." }],
+    ["400 нульовий баланс", 400, { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." }],
+    ["429 стеля тарифу", 429, { type: "rate_limit_error", message: "limit", details: { error_code: "enforced_spend_limit_reached" } }],
+  ];
+  for (const [name, status, error] of FUNDS_ERRORS) {
+    it(`${name} → «недоступне, повторювати не треба», резервування знято, причина лише в лозі`, async () => {
+      ai = fakeAi({ status, body: { type: "error", error } });
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      await photo();
+      expect(lastText()).toBe(MEAL_FUNDS);
+      expect(lastText()).toContain("повторювати не треба");
+      expect(await count("ai_usage")).toBe(0);
+      expect(errors.mock.calls[0]).toEqual(["anthropic funds exhausted", { status, error: expect.any(String) }]);
+      errors.mockRestore();
+    });
+  }
+
+  it.each([[500, MEAL_BUSY], [401, MEAL_UNAVAILABLE]] as const)("HTTP %i зі словами про ліміт — не «кошти»: збій сервера чи ключа лишається собою", async (status, text) => {
+    ai = fakeAi({ status, body: { type: "error", error: { type: "api_error", message: "You have reached your API usage limits" } } });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await photo();
+    expect(lastText()).toBe(text);
+    errors.mockRestore();
   });
 
   const http: [number, string, string][] = [
