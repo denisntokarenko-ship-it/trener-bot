@@ -84,7 +84,7 @@ describe("V scripts/ops/video-urls.sql", () => {
     await resetDb();
     await env.DB.batch(seedStatements(1).map((s) => env.DB.prepare(s)));
     await env.DB.prepare("UPDATE exercises SET video_url = NULL").run();
-    const rest = async () => (await env.DB.prepare("SELECT * FROM exercises ORDER BY id").all()).results.map(({ video_url: _, ...r }) => r);
+    const rest = async () => (await env.DB.prepare("SELECT * FROM exercises ORDER BY id").all()).results.map((r) => ({ ...r, video_url: null }));
     const before = await rest();
     for (let run = 0; run < 2; run++) await env.DB.batch(statements.map((s) => env.DB.prepare(s)));
     const rows = (await env.DB.prepare("SELECT slug, video_url FROM exercises").all<{ slug: string; video_url: string }>()).results;
