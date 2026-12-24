@@ -76,8 +76,8 @@
 | 7.2 | Рушій новизни, чисті функції (ворота: 7.1, B1 PR #83) | Sonnet 5.6 | high | phase-7/02-novelty-engine | ✅ | ✅ |
 | 7.3a | Знімок тренування, окремий деплой (ворота: 7.2, B1, Z PR #89, забута оцінка PR #90) | Opus 5.6 | xhigh | phase-7/03a-workout-snapshot | ✅ | ✅ |
 | 7.3b | Згода й свіжий слот | Sonnet 5.6 | xhigh | phase-7/03b-fresh-slot | ✅ | ✅ |
-| 7.3c | Картки й підходи за прогресом | Sonnet 5.6 | xhigh | phase-7/03c-novelty-cards | 🟡 | 🟡 |
-| 7.3d | «Зайнято», «Коротше», [⋯ Ще] | Sonnet 5.6 | xhigh | phase-7/03d-workout-control | 🟡 | ⬜ |
+| 7.3c | Картки й підходи за прогресом | Sonnet 5.6 | xhigh | phase-7/03c-novelty-cards | ✅ | ✅ |
+| 7.3d | «Зайнято», «Коротше», [⋯ Ще] | Sonnet 5.6 | xhigh | phase-7/03d-workout-control | 🟡 | 🟡 |
 | 7.3e | Виклик дня | Sonnet 5.6 | high | phase-7/03e-challenge | ⬜ | ⬜ |
 | 7.4 | Реліз Фази 7 у прод | Opus 5.6 | xhigh | phase-7/04-prod-release | ⬜ | ⬜ |
 | R-7 | Рев'ю Фази 7 | Opus 5.6 | xhigh | review/phase-7 | ⬜ | — |

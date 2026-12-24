@@ -106,6 +106,8 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 
 Порядок той самий: бекап → bookmark → `npm run db:migrate:prod` → `npm run deploy:prod`. Новий код без стовпця `users.novelty` падає на кожному призначенні ваги; старий код на новій схемі працює. Після міграції: `SELECT count(*) FROM users WHERE novelty IS NOT NULL OR novelty_offered_at IS NOT NULL` = 0, решта лічильників ті самі. `NOVELTY_ENABLED = false`: люди нічого не бачать до 7.4. Відкат коду - `npx wrangler rollback e1ad4a95-0db5-44e2-a9c5-cb375ab9cc9f --env production`, базу не чіпати: нові стовпці старому коду не заважають.
 
+**Факт 2026-12-24 (7.3b і 7.3c разом):** бекап `prod-20261224-143516`, bookmark `00000d5c-00000000-0000514b-0fd4f721bb805ce56419a42c4654a02c`; до й після: `workouts` 24, `workout_sets` 240, `program_exercises` 113 (та сама сума), `workout_slots` 0; рівнів і карток 0. Прод `f2a332b0` (`437d099`), ціль відкату `e1ad4a95`.
+
 ## Реліз 7.3c — картки новизни (міграція `0019_novelty_offers`)
 
 Порядок той самий: бекап → bookmark → міграція → деплой. Міграція створює порожню таблицю; після неї `novelty_offers` = 0, решта лічильників ті самі. Поки `NOVELTY_ENABLED = false`, новий код таблиці не читає й працює і без неї, але порядок не міняй.
