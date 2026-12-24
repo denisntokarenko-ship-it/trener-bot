@@ -14,6 +14,7 @@ import type { PrescriptionReason } from "../domain/progression.ts";
 import type { WarmupPulse } from "../domain/warmup.ts";
 import { videoSourceFor, type VideoSource } from "../domain/video-source.ts";
 import { NO_UNITS, kgUnit, quoted, repsTail, unitsNote, unitsOf, type ExerciseUnits } from "../domain/units.ts";
+import type { RampSet } from "../domain/warmup.ts";
 
 /** Пояснення одиниць із великої літери: «Вага — однієї гантелі · повтори — на кожну ногу»; null — звичайна вправа. */
 function unitsHint(u: ExerciseUnits): string | null {
@@ -194,6 +195,8 @@ export interface ScreenTextModel {
   easedFrom: { weightKg: number; targetReps: number } | null;
   /** Зроблені підходи минулої сесії цієї вправи; порожньо — історії немає. */
   last: ReadonlyArray<{ weightKg: number; reps: number }>;
+  /** Сходинки розігріву перед першим підходом; порожньо чи немає — рядка немає. */
+  ramp?: readonly RampSet[];
   /** Чому саме така вага; `reps` — призначені повтори ([−1]/[+1] їх не міняють); null — вагу обрала людина. */
   reason: { kind: PrescriptionReason | "short"; reps: number } | null;
   done: ReadonlyArray<{ setNo: number; weightKg: number | null; reps: number | null; skipped: boolean }>;
@@ -290,6 +293,12 @@ function whyText(why: Why, sameWeight: boolean): string {
   }
 }
 
+/** «Розігрів: 30 кг × 8, 45 кг × 4»; одиниці вправи — у дужках наприкінці (phase-8-warmup.md). */
+export function rampLine(sets: readonly RampSet[], u: ExerciseUnits): string {
+  const notes = [...(u.dumbbell ? ["на гантель"] : []), ...(u.side ? [`на кожну ${u.side}`] : [])];
+  return `Розігрів: ${sets.map((s) => `${fmtKg(s.weightKg)} кг × ${s.reps}`).join(", ")}${notes.length ? ` (${notes.join(", ")})` : ""}`;
+}
+
 export function screenText(m: ScreenTextModel): string {
   const u = unitsOf(m.exercise);
   const load = isBodyweight(m.exercise) ? "власна вага" : `${fmtKg(m.weightKg)} ${kgUnit(u)}`;
@@ -307,6 +316,8 @@ export function screenText(m: ScreenTextModel): string {
   const why = m.setNo === 1 ? reasonLine(m, bodyweight, u) : null;
   if (why) lines.push(`<i>${why}</i>`);
   if (m.easedFrom && m.setNo === 1) lines.push(`<i>${returnLine(m.easedFrom, isBodyweight(m.exercise), u)}</i>`);
+  // Під поясненнями цілі й перед технікою: це перше, що людина зробить.
+  if (m.ramp?.length) lines.push(`<i>${rampLine(m.ramp, u)}</i>`);
   for (const s of m.done) {
     lines.push(s.skipped ? `⏭ ${s.setNo}: пропущено` : `✅ ${s.setNo}: ${fmtKg(s.weightKg ?? 0)} × ${s.reps}`);
   }
