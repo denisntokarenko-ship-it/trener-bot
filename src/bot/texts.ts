@@ -270,6 +270,10 @@ export const restRemind2Next = (nameUk: string, i: number, m: number): string =>
 export const swapTitle = (name: string): string => `🔁 Чим замінити <b>${esc(name)}</b>?`;
 export const RATING_TEXT = "✅ <b>Готово!</b> Наскільки було важко?\n<i>1 — легко, 5 — на межі.</i>";
 
+/** Забута оцінка минулого тренування; `date` — локальна дата `YYYY-MM-DD`. */
+export const lateRatingText = (dayName: string, date: string): string =>
+  `Минуле тренування записано повністю, лишилась тільки оцінка:\n🏋️ <b>${esc(dayName)}</b> · ${date.slice(8, 10)}.${date.slice(5, 7)}\n\nНаскільки було важко?\n<i>1 — легко, 5 — на межі.</i>`;
+
 const weightHint = (e: Pick<Exercise, "weightStepKg" | "minWeightKg">): string =>
   `Крок ${fmtKg(e.weightStepKg)} кг, від ${fmtKg(e.minWeightKg)} кг`;
 const weightExample = (e: Pick<Exercise, "weightStepKg" | "minWeightKg">): string => fmtKg(e.minWeightKg + e.weightStepKg * 5);
@@ -290,7 +294,8 @@ export const weightEcho = (kg: number, u: ExerciseUnits = NO_UNITS): string => `
 
 export interface SummaryTextModel {
   dayName: string;
-  minutes: number;
+  /** null — оцінку поставлено пізніше, тривалість невідома. */
+  minutes: number | null;
   setsTotal: number;
   setsDone: number;
   setsSkipped: number;
@@ -307,7 +312,7 @@ export const recordWeight = (name: string, kg: number, reps: number, u: Exercise
 
 export function summaryText(m: SummaryTextModel): string {
   const lines = [
-    `🏋️ <b>${esc(m.dayName)}</b> · ${m.minutes} хв`,
+    `🏋️ <b>${esc(m.dayName)}</b>${m.minutes === null ? "" : ` · ${m.minutes} хв`}`,
     m.setsSkipped > 0
       ? `Підходів: <b>${m.setsDone} з ${m.setsTotal}</b> (пропущено ${m.setsSkipped})`
       : `Підходів: <b>${m.setsDone} з ${m.setsTotal}</b>`,
@@ -315,7 +320,8 @@ export function summaryText(m: SummaryTextModel): string {
     `Складність: <b>${m.effort}/5</b>`,
   ];
   if (m.records.length > 0) lines.push("", "🏆 <b>Рекорди</b>", ...m.records.map((r) => `• ${r}`));
-  lines.push("", `${NEXT_WORKOUT}: <b>${esc(m.nextDayName)}</b>`);
+  // Пізня оцінка: людина прийшла тренуватись, тож підказуємо, як почати.
+  lines.push("", `${NEXT_WORKOUT}: <b>${esc(m.nextDayName)}</b>${m.minutes === null ? " — /trening" : ""}`);
   return clip(lines.join("\n"));
 }
 

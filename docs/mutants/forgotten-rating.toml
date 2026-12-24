@@ -1,0 +1,99 @@
+# Мутанти «Забута оцінка» (phase-1-flow.md).
+test = "npx vitest run --reporter=dot test/forgotten-rating.test.ts"
+timeout = 180
+
+[[mutant]]
+id = "O1"
+file = "src/db/repo.ts"
+old = '''ws.workout_id = workouts.id AND ws.skipped = 0)'''
+new = '''ws.workout_id = workouts.id)'''
+why = "суцільні пропуски зсувають день"
+match = "усе пропущено"
+
+[[mutant]]
+id = "O2"
+file = "src/db/repo.ts"
+old = '''ws.program_exercise_id = pe.id) < pe.sets))`'''
+new = '''ws.program_exercise_id = pe.id) < 1))`'''
+why = "недороблене вважається пройденим"
+match = "бракує одного"
+
+[[mutant]]
+id = "O3"
+file = "src/db/repo.ts"
+old = '''ud.id = workouts.program_day_id AND up.active = 1)'''
+new = '''ud.id = workouts.program_day_id)'''
+why = "питає про стару програму"
+match = "нова програма"
+
+[[mutant]]
+id = "O4"
+file = "src/db/repo.ts"
+old = '''(nw.started_at, nw.id) > (workouts.started_at, workouts.id)'''
+new = '''(nw.started_at, nw.id) > (workouts.started_at + 1e15, workouts.id)'''
+why = "можна оцінити давнє тренування"
+match = "новіше"
+
+[[mutant]]
+id = "O5"
+file = "src/db/repo.ts"
+old = '''or(eq(workouts.status, "active"), UNRATED)'''
+new = '''eq(workouts.status, "active")'''
+why = "пізня оцінка не пишеться"
+match = "оцінка"
+
+[[mutant]]
+id = "O6"
+file = "src/db/repo.ts"
+old = '''or(eq(workouts.status, "done"), and(eq(workouts.status, "abandoned"), PLAYED_THROUGH))'''
+new = '''eq(workouts.status, "done")'''
+why = "день повторюється"
+match = "день воно зсуває"
+
+[[mutant]]
+id = "O7"
+file = "src/bot/workout-flow.ts"
+old = '''w.startedAt > STALE_AFTER_MS ? null :'''
+new = '''w.startedAt < 0 ? null :'''
+why = "тривалість «2880 хв»"
+match = "без тривалості"
+
+[[mutant]]
+id = "O8"
+file = "src/bot/workout-flow.ts"
+old = '''if (unrated && unratedDay) {'''
+new = '''if (unrated && unratedDay && !unrated) {'''
+why = "екран оцінки не показується"
+match = "екран оцінки"
+
+[[mutant]]
+id = "O9"
+file = "src/bot/workout-flow.ts"
+old = '''{ reply_markup: ratingKeyboard(unrated.id) }'''
+new = '''{}'''
+why = "екран без кнопок: людина застрягла"
+match = "наступний"
+
+[[mutant]]
+id = "O10"
+file = "src/db/repo.ts"
+old = '''nw.user_id = workouts.user_id AND '''
+new = ''''''
+why = "чуже новіше тренування заважає"
+match = "іншої людини"
+
+[[mutant]]
+id = "O11"
+file = "src/db/repo.ts"
+old = '''or(inArray(workouts.status, ["active", "done"]), and(eq(workouts.status, "abandoned"), PLAYED_THROUGH))'''
+new = '''inArray(workouts.status, ["active", "done"])'''
+why = "нагадування після тренування"
+match = "того ж дня"
+
+[[mutant]]
+id = "O12"
+file = "src/db/repo.ts"
+old = '''WHERE ws.workout_id = workouts.id AND ws.program_exercise_id = pe.id)'''
+new = '''WHERE ws.workout_id = workouts.id AND ws.skipped = 0 AND ws.program_exercise_id = pe.id)'''
+why = "пропуск не рахується"
+match = "частину пропущено"
