@@ -285,7 +285,34 @@ match = "P7.6.1"
 id = "C14"
 file = "src/bot/novelty-flow.ts"
 test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t днях"
-old = '''.length > 1 ? s.program'''
-new = '''.length > 9 ? s.program'''
+old = '''.length > 1 ? program'''
+new = '''.length > 9 ? program'''
 why = "дві однакові вправи без підпису дня"
 match = "видно, де який день"
+
+[[mutant]]
+id = "C15"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty.test.ts --reporter=dot -t P7.6.1"
+old = '''const reason = stallReason(input.sessions, ex, slot, since);'''
+new = '''const reason = stallReason(input.sessions, ex, slot);'''
+why = "повернуту вправу знову міняють після одного тренування"
+match = "P7.6.1"
+
+[[mutant]]
+id = "C16"
+file = "src/bot/novelty-flow.ts"
+test = "npx vitest run test/novelty-cards.test.ts --reporter=dot -t повернула"
+old = '''const card: CardInput = { ...input, placed, offered'''
+new = '''const card: CardInput = { ...input, offered'''
+why = "потік не передає, коли вправу поставила картка"
+match = "повернула картка"
+
+[[mutant]]
+id = "C17"
+file = "src/domain/novelty.ts"
+test = "npx vitest run test/novelty.test.ts --reporter=dot -t P7.6.1"
+old = '''LOADABLE.has(e.equipment) && !seen.has(e.id)'''
+new = '''LOADABLE.has(e.equipment)'''
+why = "дві вправи по колу, третьої не пропонують ніколи"
+match = "P7.6.1"
