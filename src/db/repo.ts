@@ -256,6 +256,8 @@ export interface WorkoutSetRow {
   skipped: boolean;
   prescribedWeightKg: number;
   prescribedReps: number;
+  /** Група м'язів, якщо вправа підходу базова (для розігріву, phase-8-warmup.md); інакше null. */
+  compoundGroup: string | null;
 }
 
 const workoutColumns = {
@@ -858,9 +860,11 @@ export function createRepo(db: Db) {
           skipped: workoutSets.skipped,
           prescribedWeightKg: workoutSets.prescribedWeightKg,
           prescribedReps: workoutSets.prescribedReps,
+          compoundGroup: sql<string | null>`CASE WHEN ${exercises.kind} = 'compound' THEN ${exercises.muscleGroup} END`,
         })
         .from(workoutSets)
         .innerJoin(workouts, eq(workouts.id, workoutSets.workoutId))
+        .innerJoin(exercises, eq(exercises.id, workoutSets.exerciseId))
         .where(and(eq(workoutSets.workoutId, workoutId), eq(workouts.userId, userId)))
         .orderBy(asc(workoutSets.id))
         .all();
