@@ -173,7 +173,7 @@ describe("через базу й екран", () => {
     await done(T0, 60, 8);
     const other = OWNER + 1;
     await repo.upsertUser(other, "Інший", 0);
-    await env.DB.prepare("INSERT INTO workouts (user_id, program_day_id, started_at, finished_at, effort, status) SELECT ?, program_day_id, ?, finished_at, effort, 'done' FROM workouts LIMIT 1").bind(other, T0 + 10 * DAY).run();
+    await env.DB.prepare("INSERT INTO workouts (user_id, program_day_id, started_at, finished_at, effort, status) SELECT ?, program_day_id, ?, finished_at, effort, 'done' FROM workouts LIMIT 1").bind(other, T0 + 7 * DAY).run();
     await env.DB.prepare("INSERT INTO workout_sets (workout_id, program_exercise_id, exercise_id, set_no, weight_kg, reps, prescribed_weight_kg, prescribed_reps, skipped) SELECT (SELECT MAX(id) FROM workouts), program_exercise_id, exercise_id, set_no, weight_kg, reps, prescribed_weight_kg, prescribed_reps, skipped FROM workout_sets LIMIT 1").run();
     expect((await first(T0 + 14 * DAY)).easedFrom).not.toBeNull();
   });
