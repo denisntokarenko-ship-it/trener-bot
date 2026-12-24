@@ -156,7 +156,7 @@ describe("P5.3.4 кнопка на екрані вправи", () => {
 });
 
 describe("P5.3.5–7 натискання", () => {
-  it("P5.3.5 h:2 на екрані жиму: одне спливне вікно з текстом, без edit*, БД без змін", async () => {
+  it("P5.3.5 h:2 на екрані жиму: нове повідомлення з коротким текстом зверху, одна відповідь, без edit*, БД без змін", async () => {
     await trening();
     for (let i = 0; i < 3; i++) await press("✅");
     expect(view().text).toContain("Жим лежачи");
@@ -165,9 +165,9 @@ describe("P5.3.5–7 натискання", () => {
     await press(WHY_BTN);
     const a = answersSince(from);
     expect(a).toHaveLength(1);
-    expect(a[0]!.payload).toMatchObject({ text: WHY_UK["barbell-bench-press"], show_alert: true });
+    expect(view().text.split("\n")[1]).toBe(WHY_UK["barbell-bench-press"]);
     expect(edits(from)).toEqual([]);
-    expect(callsSince(from).map((c) => c.method)).toEqual(["answerCallbackQuery"]);
+    expect(callsSince(from).map((c) => c.method)).toEqual(["sendMessage", "answerCallbackQuery"]);
     expect(await dbState()).toEqual(before);
   });
 
@@ -198,7 +198,7 @@ describe("P5.3.5–7 натискання", () => {
     await tap(old);
     const a = answersSince(from);
     expect(a).toHaveLength(1);
-    expect(a[0]!.payload).toMatchObject({ text: WHY_UK["barbell-bench-press"], show_alert: true });
+    expect(view().text.split("\n")[1]).toBe(WHY_UK["barbell-bench-press"]);
     expect(edits(from)).toEqual([]);
     expect(await dbState()).toEqual(before);
   });

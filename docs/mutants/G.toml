@@ -1,0 +1,263 @@
+test = "npx vitest run test/exercise-guide.test.ts --reporter=dot"
+timeout = 120
+
+# Мутанти розбору «Чому ця вправа?» (docs/spec/exercise-guide.md, розділ 6).
+
+[[mutant]]
+id = "G1"
+file = "src/domain/exercise-guide.ts"
+old = '''  "leg-curl": {
+    muscles'''
+new = '''  "leg-curls": {
+    muscles'''
+why = "немає розбору для вправи каталогу"
+match = "розбір є рівно для кожної"
+
+[[mutant]]
+id = "G2"
+file = "src/domain/exercise-guide.ts"
+old = '''easier: "Зігни лікті до 90°: важіль коротший, вага здається меншою."'''
+new = '''easier: ""'''
+why = "порожнє поле"
+match = "dumbbell-lateral-raise: усі поля"
+
+[[mutant]]
+id = "G3"
+file = "src/domain/exercise-guide.ts"
+old = '''    g.easier, g.harder, g.caution,
+'''
+new = '''    g.easier, g.caution,
+'''
+why = "перевірки не бачать поля harder"
+match = "guideTexts не губить"
+
+[[mutant]]
+id = "G4"
+file = "src/domain/exercise-guide.ts"
+old = '''"leg-curl": "Згинання ніг у тренажері"'''
+new = '''"leg-curl": "Згинання ніг лежачи"'''
+why = "назва порівняння розійшлася з каталогом"
+match = "назви GUIDE_NAMES"
+
+[[mutant]]
+id = "G5"
+file = "src/domain/exercise-guide.ts"
+old = '''{ slug: "pull-up", diff: "Рух той самий'''
+new = '''{ slug: "chin-up", diff: "Рух той самий'''
+why = "названо вправу, якої немає"
+match = "lat-pulldown: названі вправи існують"
+
+[[mutant]]
+id = "G6"
+file = "src/domain/exercise-guide.ts"
+old = '''Опускай плиту 4 секунди або затримуй руківʼя біля грудей на 2.'''
+new = '''Опускай плиту 4 секунди. Зупиняй гриф на грудях на секунду в кожному повторі.'''
+why = "речення з іншої вправи"
+match = "жодне речення не повторюється"
+
+[[mutant]]
+id = "G7"
+file = "src/domain/exercise-guide.ts"
+old = '''Печіння збоку плеча.'''
+new = '''Печіння збоку плеч'а.'''
+why = "чужий апостроф"
+match = "немає російських літер"
+
+[[mutant]]
+id = "G8"
+file = "src/domain/guide-role.ts"
+old = '''days.find((d) => d.code === x.activeDayCode) ?? days[0]'''
+new = '''days[0]'''
+why = "день активного тренування ігнорується"
+match = "день активного тренування важливіший"
+
+[[mutant]]
+id = "G9"
+file = "src/domain/guide-role.ts"
+old = '''вправа ${i + 1} з'''
+new = '''вправа ${i} з'''
+why = "номер вправи з нуля"
+match = "місце в дні, підходи"
+
+[[mutant]]
+id = "G10"
+file = "src/domain/guide-role.ts"
+old = '''if (i === 0) parts.push'''
+new = '''if (i < 0) parts.push'''
+why = "перша вправа дня не названа першою"
+match = "перша в дні"
+
+[[mutant]]
+id = "G11"
+file = "src/domain/guide-role.ts"
+old = '''group && same === 1'''
+new = '''group && same >= 1'''
+why = "«єдина» за двох вправ на групу"
+match = "перша в дні"
+
+[[mutant]]
+id = "G12"
+file = "src/domain/guide-role.ts"
+old = '''if (slot.kind === "compound") {'''
+new = '''if (slot.kind) {'''
+why = "допоміжну названо великою"
+match = "перша в дні"
+
+[[mutant]]
+id = "G13"
+file = "src/domain/guide-role.ts"
+old = '''repsTail(x.units ?? NO_UNITS)'''
+new = '''repsTail(NO_UNITS)'''
+why = "одиниці сторони загублено"
+match = "одностороння"
+
+[[mutant]]
+id = "G14"
+file = "src/domain/guide-role.ts"
+old = '''GOAL_ROLE[x.goal][x.kind ?? "accessory"]'''
+new = '''GOAL_ROLE[x.goal].compound'''
+why = "пояснення цілі не залежить від виду вправи"
+match = "ціль: своє пояснення"
+
+[[mutant]]
+id = "G15"
+file = "src/domain/guide-role.ts"
+old = '''} else if (x.replaces) {'''
+new = '''} else if (x.replaces === "") {'''
+why = "заміну не названо"
+match = "не в плані: заміна"
+
+[[mutant]]
+id = "G16"
+file = "src/domain/guide-role.ts"
+old = '''[...s].length <= ROLE_NAME_MAX ? s :'''
+new = '''[...s].length <= 4000 ? s :'''
+why = "назва дня без межі"
+match = "межа назви діє"
+
+[[mutant]]
+id = "G17"
+file = "src/bot/guide-view.ts"
+old = '''    fold([L.benefits, esc(g.benefits)]),'''
+new = '''    fold([L.benefits, esc(g.benefits)]),
+    fold([L.benefits, esc(g.benefits.repeat(4))]),'''
+why = "екран довший за межу"
+match = "з найдовшим рядком людини"
+
+[[mutant]]
+id = "G18"
+file = "src/bot/guide-view.ts"
+old = '''fold([L.scale, `${L.easier} ${esc(g.easier)}`, `${L.harder} ${esc(g.harder)}`])'''
+new = '''fold([L.scale, `${L.easier} ${esc(g.easier)}`])'''
+why = "поле harder не показано"
+match = "зверху коротка відповідь"
+
+[[mutant]]
+id = "G19"
+file = "src/bot/guide-view.ts"
+old = '''<blockquote expandable>${'''
+new = '''<blockquote>${'''
+why = "цитати не згорнуті: екран на кілька прокруток"
+match = "зверху коротка відповідь"
+
+[[mutant]]
+id = "G20"
+file = "src/bot/guide-view.ts"
+old = '''${L.move} ${esc(g.how.move)}'''
+new = '''${L.move} ${g.how.move}'''
+why = "рядок без екранування"
+match = "усі рядки екрановано"
+
+[[mutant]]
+id = "G21"
+file = "test/helpers.ts"
+old = '''stack.includes("blockquote")'''
+new = '''stack.includes("quote")'''
+why = "перевірка HTML не бачить вкладеної цитати"
+match = "позитивний контроль"
+
+[[mutant]]
+id = "G22"
+file = "src/bot/texts.ts"
+old = '''  if (m.showCues) lines.push('''
+new = '''  lines.push("❓ Є розбір вправи");
+  if (m.showCues) lines.push('''
+why = "екран вправи став довшим"
+match = "екран вправи не змінився"
+
+[[mutant]]
+id = "G23"
+file = "src/bot/why-flow.ts"
+old = '''        await ctx.reply(guideText('''
+new = '''        await ctx.editMessageReplyMarkup();
+        await ctx.reply(guideText('''
+why = "розбір чіпає екран вправи"
+match = "одне нове повідомлення"
+
+[[mutant]]
+id = "G24"
+file = "src/bot/why-flow.ts"
+old = '''answer = undefined;'''
+new = '''answer = { text: short };'''
+why = "поверх розбору ще й тост"
+match = "одне нове повідомлення"
+
+[[mutant]]
+id = "G25"
+file = "src/domain/exercise-guide.ts"
+old = '''export const guideFor = (slug: string): ExerciseGuide | null => (Object.hasOwn(GUIDES, slug)'''
+new = '''export const guideFor = (slug: string): ExerciseGuide | null => (slug !== "dips" && Object.hasOwn(GUIDES, slug)'''
+why = "одна вправа не відкривається"
+match = "кожна вправа каталогу"
+
+[[mutant]]
+id = "G26"
+file = "src/bot/why-flow.ts"
+old = '''replaces = today.slots[i]?.exercise.nameUk ?? null;'''
+new = '''replaces = null;'''
+why = "заміна не шукається"
+match = "заміна сьогоднішнього слота"
+
+[[mutant]]
+id = "G27"
+file = "src/bot/why-flow.ts"
+old = '''repo.getProfile(userId)'''
+new = '''repo.getProfile(111)'''
+why = "чужа ціль у рядку «Для тебе»"
+match = "чужа програма й ціль"
+
+[[mutant]]
+id = "G28"
+file = "src/bot/why-flow.ts"
+old = '''      return null;
+    }
+  }'''
+new = '''      throw err;
+    }
+  }'''
+why = "збій плану забирає весь розбір"
+match = "збій читання плану"
+
+[[mutant]]
+id = "G29"
+file = "src/bot/why-flow.ts"
+old = '''await ctx.deleteMessage();'''
+new = '''await ctx.editMessageReplyMarkup();'''
+why = "«Назад» не прибирає розбір"
+match = "видаляє розбір"
+
+[[mutant]]
+id = "G30"
+file = "src/bot/why-flow.ts"
+old = '''if (!(e instanceof GrammyError)) throw e;'''
+new = '''throw e;'''
+why = "повторне «Назад» падає"
+match = "повідомлення вже немає"
+
+[[mutant]]
+id = "G31"
+file = "src/bot/why-flow.ts"
+old = '''d === GUIDE_CLOSE_CB || '''
+new = ''''''
+why = "«Назад» пішло в потік тренування"
+match = "видаляє розбір"

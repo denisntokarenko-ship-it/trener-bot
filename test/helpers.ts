@@ -136,7 +136,7 @@ export async function resetDb(): Promise<void> {
 }
 
 /**
- * Перевірка тексту за правилами Telegram parse_mode HTML для тегів, що їх вживає бот (b, i, code):
+ * Перевірка тексту за правилами Telegram parse_mode HTML для тегів, що їх вживає бот (b, i, code, blockquote expandable):
  * теги парні й вкладені правильно, голих `<` `>` немає, `&` лише як `&amp;` `&lt;` `&gt;`; довжина ≤ 4096.
  * Повертає перелік проблем (порожній — текст прийняв би Telegram).
  */
@@ -145,10 +145,13 @@ export function htmlProblems(text: string): string[] {
   if (text.length > 4096) problems.push(`довжина ${text.length} > 4096`);
   const stack: string[] = [];
   let rest = text;
-  const tag = /<(\/?)(b|i|code)>/;
+  const tag = /<(\/?)(b|i|code|blockquote)( expandable)?>/;
   for (let m = tag.exec(rest); m; m = tag.exec(rest)) {
     const before = rest.slice(0, m.index);
     if (/[<>]/.test(before)) problems.push(`голий < або > перед тегом: ${JSON.stringify(before.slice(-30))}`);
+    // Telegram: цитата в цитаті заборонена; атрибут — лише у відкривального blockquote.
+    if (m[2] === "blockquote" && m[1] === "" && stack.includes("blockquote")) problems.push("вкладена цитата");
+    if (m[3] && (m[1] !== "" || m[2] !== "blockquote")) problems.push(`атрибут expandable у <${m[1]}${m[2]}>`);
     if (m[1] === "") stack.push(m[2]!);
     else if (stack.pop() !== m[2]) problems.push(`тег </${m[2]}> не збігся з відкритим`);
     rest = rest.slice(m.index + m[0].length);

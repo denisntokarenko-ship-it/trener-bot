@@ -206,6 +206,34 @@ export function screenText(m: ScreenTextModel): string {
   return clip(lines.join("\n"));
 }
 
+// --- «Чому ця вправа?»: підписи розбору (docs/spec/exercise-guide.md); зміст — src/domain/exercise-guide.ts ---
+
+export const GUIDE_LABEL = {
+  personal: "🎯 <b>Для тебе:</b>",
+  muscles: "💪 <b>Які мʼязи працюють</b>",
+  main: "<b>Основні:</b>",
+  assist: "<b>Допомагають:</b>",
+  stabil: "<b>Утримують:</b>",
+  benefits: "🌱 <b>Що це дає тілу</b>",
+  versus: "🔍 <b>Чому саме вона, а не схожа</b>",
+  when: "Кращий вибір, коли",
+  how: "💡 <b>Як робити</b>",
+  setup: "<b>Старт:</b>",
+  move: "<b>Рух:</b>",
+  breath: "<b>Дихання:</b>",
+  tempo: "<b>Темп:</b>",
+  feel: "<b>Де відчувати:</b>",
+  mistakes: "⚠️ <b>Часті помилки</b>",
+  scale: "🎚 <b>Легше чи важче</b>",
+  easier: "<b>Легше:</b>",
+  harder: "<b>Важче:</b>",
+  caution: "🛑 <b>Обережно</b>",
+} as const;
+
+/** Загальне правило безпеки: однакове для всіх вправ, тому живе тут, а не в кожному розборі. */
+export const GUIDE_STOP =
+  "Гострий біль чи запаморочення: зупинись. Якщо не минає, звернись до лікаря. Біль або тиск у грудях: припини тренування й телефонуй 103.";
+
 // --- Тренування: екран розминки (перед першою вправою нового тренування) ---
 
 export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse): string {
