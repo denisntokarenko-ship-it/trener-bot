@@ -90,6 +90,44 @@ describe("P7.2.7 кнопка пише лише в поточний слот", (
     expect(bot.view().text.split("\n").slice(0, 3)).toEqual(summary.split("\n").slice(0, 3));
   });
 
+  it.each([2, 0])("слот скорочено до %i: екран і лічильник — за знімком, а не за програмою", async (sets) => {
+    const w = (await repo.getActiveWorkout(OWNER))!;
+    await env.DB.prepare("UPDATE workout_slots SET sets = ? WHERE workout_id = ? AND position = 1").bind(sets, w.id).run();
+    expect((await repo.getWorkoutDay(OWNER, w))!.slots.map((s) => s.sets)).toEqual([sets, 3, 3, 2, 3]);
+    await bot.say("/trening");
+    for (let n = 1; n <= sets; n++) {
+      expect(bot.view().text).toContain(`Підхід ${n}/${sets}`);
+      await bot.press("✅");
+    }
+    expect(bot.view().text).toContain(`вправа ${sets ? "2/5" : "1/4"}`);
+    expect(bot.view().text).toContain("<b>Жим лежачи</b>");
+    expect(await setCount()).toBe(sets);
+  });
+
+  it.each(["✅", "⏭"])("P7.2.11 «%s» і перестановка одночасно: потік передає позицію, тож підхід не лягає у відкладений слот", async (name) => {
+    const data = bot.dataOf(name);
+    let moved = false;
+    bot.env = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get: (t, k) => {
+          const v = Reflect.get(t, k) as unknown;
+          if (k !== "prepare") return typeof v === "function" ? (v as () => unknown).bind(t) : v;
+          return (q: string) => {
+            const stmt = t.prepare(q);
+            if (moved || !q.includes("INSERT INTO workout_sets")) return stmt;
+            // Слот відкладають між читанням дня й записом підходу.
+            return { bind: (...b: unknown[]) => ({ run: async () => { moved = true; await moveFirstLast(); return stmt.bind(...b).run(); } }) };
+          };
+        },
+      }),
+    };
+    await bot.tap(data);
+    expect(moved).toBe(true);
+    expect(await setCount()).toBe(0);
+    expect(bot.answer()).toBe("Кнопка застаріла");
+  });
+
   it("вибрана заміна не поточного слота (y) — теж", async () => {
     await bot.press("🔁 Замінити");
     const y = bot.view().buttons.find((b) => b.callback_data?.startsWith("y:"))!.callback_data!;
