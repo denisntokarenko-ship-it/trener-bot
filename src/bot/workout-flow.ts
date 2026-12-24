@@ -2,8 +2,9 @@
 // тож перезапуск клієнта, повтор доставки й подвійне натискання нічого не гублять і не дублюють (N3).
 import { GrammyError, type Context } from "grammy";
 import type { Exercise, ProgramDay, Repo, Slot, Workout, WorkoutSetRow } from "../db/repo";
-import { nextDayCode, type Prescription } from "../domain/progression";
 import { STALE_AFTER_MS } from "../config";
+import { nextDayCode } from "../domain/progression";
+import type { ReturnPrescription } from "../domain/return-break";
 import { MAX_WEIGHT_KG, parseCb, type Cb } from "./callbacks";
 import { prescribeSlot } from "./prescribe";
 import { buildProgress } from "../domain/records";
@@ -39,7 +40,7 @@ interface Rendered {
   keyboard?: InlineKeyboard;
 }
 
-type Memo = Map<string, Promise<Prescription>>;
+type Memo = Map<string, Promise<ReturnPrescription>>;
 
 interface ScreenOpts {
   memo?: Memo;
@@ -128,11 +129,11 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
   }
 
   /** memo — на один апдейт: призначення вправи в межах натискання рахується один раз (рев'ю Фази 1, В2). */
-  const prescribe = (userId: number, exercise: Exercise, slot: Slot, memo?: Memo): Promise<Prescription> => {
+  const prescribe = (userId: number, exercise: Exercise, slot: Slot, memo?: Memo): Promise<ReturnPrescription> => {
     const key = `${exercise.id}:${slot.id}`;
     const hit = memo?.get(key);
     if (hit) return hit;
-    const p = prescribeSlot(repo, userId, exercise, slot);
+    const p = prescribeSlot(repo, userId, exercise, slot, now());
     memo?.set(key, p);
     return p;
   };
@@ -183,6 +184,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       weightKg: o.g !== undefined ? o.g / 10 : (lastWorked?.weightKg ?? pres.weightKg),
       reps: o.r ?? pres.targetReps,
       calibration: pres.reason === "calibration",
+      easedFrom: pres.easedFrom,
       done: [...rows].sort((a, b) => a.setNo - b.setNo),
       canSwap: rows.length === 0 && (await available(day, sets, slot)).length > 0,
       showCues: o.cues ?? false,

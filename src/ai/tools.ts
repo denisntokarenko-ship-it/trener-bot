@@ -189,11 +189,11 @@ async function exerciseHistory(c: ToolContext, input: unknown): Promise<ToolResu
     effort: s.effort,
   }));
   let slot: { program_exercise_id: number; day: string } | null = null;
-  let next: { weight_kg: number; reps: number; reason: string } | null = null;
+  let next: { weight_kg: number; reps: number; reason: string; eased_after_break_from?: { weight_kg: number; reps: number } } | null = null;
   if (found) {
     slot = { program_exercise_id: found.slot.id, day: found.day.title ?? found.day.code };
-    const p = await prescribeSlot(c.repo, c.userId, found.slot.exercise, found.slot);
-    next = { weight_kg: p.weightKg, reps: p.targetReps, reason: p.reason };
+    const p = await prescribeSlot(c.repo, c.userId, found.slot.exercise, found.slot, c.now);
+    next = { weight_kg: p.weightKg, reps: p.targetReps, reason: p.reason, ...(p.easedFrom ? { eased_after_break_from: { weight_kg: p.easedFrom.weightKg, reps: p.easedFrom.targetReps } } : {}) };
   }
   // Одиниці чисел (decisions.md, «Одиниці»): без них модель не відрізнить вагу однієї гантелі від суми двох.
   const u = unitsOf(exercise);
