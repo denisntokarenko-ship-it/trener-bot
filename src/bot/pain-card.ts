@@ -28,11 +28,13 @@ export function createPainCard(repo: Repo, now: () => number) {
     const [context, profile, program] = await Promise.all([repo.getNoveltyContext(userId), repo.getProfile(userId), repo.getActiveProgram(userId)]);
     if (!program) return null;
     const input = { program: context.program, catalog: context.catalog, profile: planProfile(profile), hurt: context.hurt };
-    for (const id of hurt) {
+    const stopped = (id: number): boolean => marks.some((m) => m.exerciseId === id && m.level === "sharp");
+    // Картка одна: порада показатись лікарю йде раніше за заміну іншої вправи, хай там біль і свіжіший.
+    for (const id of [...hurt.filter(stopped), ...hurt.filter((x) => !stopped(x))]) {
       const slots = context.program.flatMap((d) => d.slots.filter((s) => s.exerciseId === id));
       const ex = context.catalog.get(id);
       if (slots.length === 0 || !ex) continue;
-      if (marks.some((m) => m.exerciseId === id && m.level === "sharp")) return { send: async (ctx) => void (await ctx.reply(painSharpCardText(ex.nameUk))) };
+      if (stopped(id)) return { send: async (ctx) => void (await ctx.reply(painSharpCardText(ex.nameUk))) };
       // Заміна йде в усі слоти з цією вправою: кандидат має годитися кожному.
       const [first, ...rest] = slots.map((s) => candidates(s, [ex.pool], input, new Set()));
       const list = first!.filter((c) => rest.every((other) => other.some((x) => x.id === c.id)));

@@ -318,8 +318,8 @@ match = "P8.2.20 друга"
 id = "s1"
 file = "src/bot/pain-card.ts"
 test = '''npx vitest run test/pain.test.ts --reporter=dot -t "серед подій є"'''
-old = '''marks.some((m) => m.exerciseId === id && m.level === "sharp")'''
-new = '''false'''
+old = '''if (stopped(id)) return'''
+new = '''if (false) return'''
 why = '''після 🛑 картка каже «і поза залом» і пропонує заміну'''
 match = "серед подій є"
 
@@ -473,3 +473,12 @@ old = '''? "deload" : p.reason'''
 new = '''? "pain" : p.reason'''
 why = '''слід болю в JSON для ШІ'''
 match = "ШІ: відповіді"
+
+[[mutant]]
+id = "s4"
+file = "src/bot/pain-card.ts"
+test = '''npx vitest run test/pain.test.ts --reporter=dot -t "болять дві вправи"'''
+old = '''[...hurt.filter(stopped), ...hurt.filter((x) => !stopped(x))]'''
+new = '''hurt'''
+why = '''заміна іншої вправи витісняє пораду про лікаря'''
+match = "болять дві вправи"

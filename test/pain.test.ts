@@ -1509,6 +1509,20 @@ describe("картка програми (8.2b)", () => {
     expect(await offers()).toEqual([]);
   });
 
+  it("болять дві вправи, на одній був 🛑 - спершу порада про лікаря, а не заміна іншої", async () => {
+    await strong();
+    const other = (await repo.getProgramDay(OWNER, "A"))!.slots[1]!.exercise;
+    expect(other.id).toBeGreaterThan(1); // за рівної свіжості перша - вправа 1
+    await doneA({ pain: 1 });
+    const w = (await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, "A"))!.id, bot.now))!.workout.id;
+    await repo.recordPain(OWNER, w, { exerciseId: 1, level: "mild", setsDone: 0, lighterKg: null }, bot.now);
+    await run("INSERT INTO pain_events (user_id, workout_id, exercise_id, level, sets_done, created_at) SELECT user_id, workout_id, ?, 'sharp', 0, created_at FROM pain_events", other.id);
+    await repo.stopWorkout(OWNER, w, bot.now);
+    bot.now += DAY;
+    await rated();
+    expect(cards().map((c) => c.payload.text)).toEqual([`🩹 «${other.nameUk}»: тут уже зупинялись через самопочуття. Покажись лікарю, перш ніж продовжувати.`]);
+  });
+
   const bothDays = async (exercise: number, lowReps: boolean) => {
     await run("UPDATE program_exercises SET exercise_id = ? WHERE id = 1", exercise);
     const b = "(SELECT pe.id FROM program_exercises pe JOIN program_days d ON d.id = pe.program_day_id WHERE d.code = 'B' ORDER BY pe.position LIMIT 1)";
