@@ -1732,7 +1732,7 @@ describe("картка програми (8.2b)", () => {
       expect(await limits()).toBeNull();
       await rated();
       expect(limitCards()).toEqual([]);
-      await rated(2);
+      await rated(9); // нова вправа на плечі: та сама вдруге дала б картку програми
       expect(limitCards()).toHaveLength(1);
     });
 
