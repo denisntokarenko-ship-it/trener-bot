@@ -15,6 +15,8 @@ import {
   liftScreen, limitsScreen, newPlanKeyboard, noteScreen, numberScreen, parseOb, planAcceptedText, planScreen, profileScreen,
   resumeScreen, welcomeScreen, type Screen,
 } from "./onboarding-view";
+import { limitKeyboard, limitLine } from "./limit-warning";
+import { PLAN_CB, parseLimitCb } from "./pain-view";
 import { SOMETHING_WRONG, dayLabel, greeting, remindersSetLine, settingsDaysReset } from "./texts";
 
 const HTML = "HTML" as const;
@@ -183,6 +185,47 @@ export function createOnboardingFlow(repo: Repo, now: () => number) {
   async function moveAndSend(ctx: Context, userId: number, st: OnboardingRow, to: Target): Promise<void> {
     const next = await enter(userId, st, to);
     await sendNew(ctx, userId, await render(userId, next), st.msgId);
+  }
+
+  // --- Обмеження з болю (phase-8-pain.md, P4) і борг [Z] ---
+
+  /** Після збереження обмежень: програма досі навантажує те саме - кажемо. Збій не чіпає анкети. */
+  async function warnLimits(ctx: Context, userId: number): Promise<void> {
+    try {
+      const line = await limitLine(repo, userId);
+      if (line !== null) await ctx.reply(line, { reply_markup: limitKeyboard() });
+    } catch (e) {
+      console.warn("limit_warning_failed", { error: e instanceof Error ? e.name : typeof e });
+    }
+  }
+
+  /** Чинний екран плану анкети новим повідомленням; програма міняється лише після [✅ Прийняти]. Без цілі - питання про неї. */
+  async function showPlan(ctx: Context, userId: number): Promise<void> {
+    const old = await repo.getOnboarding(userId);
+    await repo.upsertOnboarding(userId, { status: "active", step: "plan", sub: 0, planVariant: 0 }, now());
+    const st = await normalize(userId, (await repo.getOnboarding(userId))!);
+    await sendNew(ctx, userId, await render(userId, st), old?.msgId ?? null);
+  }
+
+  async function limitDispatch(ctx: Context): Promise<string | undefined> {
+    const userId = ctx.from!.id;
+    const data = ctx.callbackQuery?.data ?? "";
+    if (data === PLAN_CB) {
+      await showPlan(ctx, userId);
+      return;
+    }
+    const cb = parseLimitCb(data);
+    if (!cb) return MSG.stale;
+    if (!cb.yes) {
+      await dropKeyboard(ctx);
+      return;
+    }
+    const added = await repo.addLimit(userId, cb.flag, now());
+    await dropKeyboard(ctx);
+    if (!added) return MSG.stale;
+    await warnLimits(ctx, userId);
+    await showPlan(ctx, userId);
+    return;
   }
 
   // --- Куди далі / назад ---
@@ -371,6 +414,8 @@ export function createOnboardingFlow(repo: Repo, now: () => number) {
       if (!CAN_SKIP.has(step)) return MSG.stale;
       await skipDefaults(userId, step);
       await show(step === "lifts" ? { step: "sex", sub: 0 } : forward(st));
+      // Пропуск лишає вже позначене - це теж збереження.
+      if (step === "limits") await warnLimits(ctx, userId);
       return;
     }
 
@@ -395,6 +440,7 @@ export function createOnboardingFlow(repo: Repo, now: () => number) {
         if (value === "ok") {
           if ((await repo.getProfile(userId))?.limits == null) await repo.upsertProfile(userId, { limits: "" }, now());
           await show(forward(st));
+          await warnLimits(ctx, userId);
           return;
         }
         const m = /^([a-z]{2})([01])$/.exec(value);
@@ -571,5 +617,17 @@ export function createOnboardingFlow(repo: Repo, now: () => number) {
     },
 
     text,
+
+    /** Кнопки картки обмеження `e:g:…` і [🔄 Підібрати новий план] `e:plan` - рівно один answerCallbackQuery. */
+    async limitCallback(ctx: Context): Promise<void> {
+      let answer: string | undefined;
+      try {
+        answer = await limitDispatch(ctx);
+      } catch (err) {
+        await ctx.answerCallbackQuery({ text: SOMETHING_WRONG }).catch(() => undefined);
+        throw err;
+      }
+      await ctx.answerCallbackQuery(answer ? { text: answer } : undefined);
+    },
   };
 }

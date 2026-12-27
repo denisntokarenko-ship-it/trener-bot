@@ -9,6 +9,7 @@ import { MAX_WEIGHT_KG, parseCb, type Cb } from "./callbacks";
 import { sharedStress } from "../domain/pain";
 import { chooseFresh, createNoveltyFlow } from "./novelty-flow";
 import { createPainCard, parseCardCb } from "./pain-card";
+import { limitKeyboard, limitLine } from "./limit-warning";
 import { createPainFlow, isStopped, mildPain, type FlowDay } from "./pain-flow";
 import type { Signal } from "./pain-send";
 import { position } from "./position";
@@ -209,11 +210,11 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
     );
 
   /** Розминка нового тренування; «Коротше» — лише коли день справді стане коротшим. `today` — вправи вже скороченого. */
-  function warmup(workoutId: number, day: WorkoutDay, about: { profile: Awaited<ReturnType<Repo["getProfile"]>>; tz: string }, today: string[] = [], stoppedLast = false): Rendered {
+  function warmup(workoutId: number, day: WorkoutDay, about: { profile: Awaited<ReturnType<Repo["getProfile"]>>; tz: string }, today: string[] = [], stoppedLast = false, warning: string | null = null): Rendered {
     const age = ageFromBirthYear(about.profile?.birthYear, Number(localDate(now(), about.tz).slice(0, 4)));
     const plan = shortened(day, new Set());
     const canShorten = noveltyEnabled && day.slots.some((s) => plan.get(s.id)! < s.planSets);
-    return warmupScreen(dayName(day), about.profile?.place === "home", workoutId, warmupPulse(age), canShorten, today, stoppedLast);
+    return warmupScreen(dayName(day), about.profile?.place === "home", workoutId, warmupPulse(age), canShorten, today, stoppedLast, warning);
   }
 
   /** Вага наступного підходу: остання зроблена, інакше призначена; заболіло після неї - та легша, яку людина обрала. */
@@ -518,7 +519,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         // Розминка лишається: вона — третина короткого тренування.
         const [profile, tz] = await Promise.all([repo.getProfile(userId), repo.getUserTz(userId)]);
         const today = day.slots.filter((s) => plan.get(s.id)! > 0).map((s) => s.base.nameUk);
-        await edit(ctx, warmup(workout.id, day, { profile, tz: tz ?? "Europe/Kyiv" }, today, await repo.wasLastStopped(userId)));
+        await edit(ctx, warmup(workout.id, day, { profile, tz: tz ?? "Europe/Kyiv" }, today, await repo.wasLastStopped(userId), await limitLine(repo, userId)));
         return undefined;
       }
       case "y": {
@@ -729,6 +730,8 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       const context = level === "off" ? null : await repo.getNoveltyContext(userId);
       const base = context ? referenceExercises(context.program, context.catalog) : undefined;
       await ctx.reply(programText({ novelty: level, base, name: program.name, days, next: { dayName: dayLabel(nextDay), lines }, activeDayName: activeDay ? dayName(activeDay) : null }));
+      const warning = await limitLine(repo, userId);
+      if (warning !== null) await ctx.reply(warning, { reply_markup: limitKeyboard() });
     },
 
     /** /progres: вага тіла + вправи (старт → зараз, рекорд, e1RM); історія тренувань — кнопкою. */
@@ -785,7 +788,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         return;
       }
       if (fresh && about) {
-        const w = warmup(workout.id, day, about, [], await repo.wasLastStopped(userId));
+        const w = warmup(workout.id, day, about, [], await repo.wasLastStopped(userId), await limitLine(repo, userId));
         await ctx.reply(w.text, { reply_markup: w.keyboard });
         return;
       }

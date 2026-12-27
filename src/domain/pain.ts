@@ -1,7 +1,7 @@
 // «Болить» (docs/spec/phase-8-pain.md): що мʼякше й наскільки легше. Чисті функції без I/O.
 import { PAIN_LIGHTER_PCT } from "../config";
 import { analyzeSession, nextPrescription, type ProgressionExercise, type ProgressionSession, type ProgressionSlot } from "./progression";
-import type { Limit } from "./plan";
+import { LIMITS, type Limit } from "./plan";
 import { ease } from "./return-break";
 
 /** Позначка сьогоднішнього тренування; `setsDone` - скільки підходів вправи вже було записано. */
@@ -93,6 +93,42 @@ export function repeatedlyHurt(marks: readonly { exerciseId: number; workoutId: 
     byExercise.set(m.exerciseId, x);
   }
   return [...byExercise].filter(([, x]) => x.workouts.size >= 2 && x.last > since).sort((a, b) => b[1].last - a[1].last || a[0] - b[0]).map(([id]) => id);
+}
+
+/** Картка обмеження (P4): прапорець, який мають дві вправи з позначкою; `stoppedId` - на одній із таких вправ зупинялись (🛑). */
+export interface Restriction {
+  flag: Limit;
+  /** Дві найсвіжіші. */
+  ids: [number, number];
+  stoppedId: number | null;
+}
+
+/**
+ * Прапорець поза обмеженнями людини, спільний двом різним вправам, що боліли; хоч одна позначка з них новіша за `since`
+ * (правило 4). Невідоме навантаження не рахуємо. Кілька прапорців - спершу той, де зупинялись, далі де більше вправ і свіжіше.
+ */
+export function restrictionFrom(
+  marks: readonly { exerciseId: number; at: number; level: PainLevel }[],
+  since: number,
+  stress: ReadonlyMap<number, Stress>,
+  limits: readonly Limit[],
+): Restriction | null {
+  const found = LIMITS.filter((flag) => !limits.includes(flag)).flatMap((flag) => {
+    const own = marks.filter((m) => stress.get(m.exerciseId)?.includes(flag)).sort((a, b) => b.at - a.at || a.exerciseId - b.exerciseId);
+    const [a, b] = [...new Set(own.map((m) => m.exerciseId))];
+    if (a === undefined || b === undefined || own[0]!.at <= since) return [];
+    const stoppedId = own.find((m) => m.level === "sharp")?.exerciseId ?? null;
+    return [{ card: { flag, ids: [a, b] as [number, number], stoppedId }, size: new Set(own.map((m) => m.exerciseId)).size, last: own[0]!.at }];
+  });
+  found.sort((x, y) => Number(y.card.stoppedId !== null) - Number(x.card.stoppedId !== null) || y.size - x.size || y.last - x.last);
+  return found[0]?.card ?? null;
+}
+
+/** Борг [Z]: вправи програми, що навантажують обмеження людини. Прапорці - у чинному порядку, назви без повторів; немає - null. */
+export function limitConflicts(slots: readonly { name: string; stress: readonly Limit[] }[], limits: readonly Limit[]): { flags: Limit[]; names: string[] } | null {
+  const bad = slots.filter((s) => s.stress.some((x) => limits.includes(x)));
+  if (bad.length === 0) return null;
+  return { flags: LIMITS.filter((l) => limits.includes(l) && bad.some((s) => s.stress.includes(l))), names: [...new Set(bad.map((s) => s.name))] };
 }
 
 /** 80 % від призначення «ніби болю не було». */

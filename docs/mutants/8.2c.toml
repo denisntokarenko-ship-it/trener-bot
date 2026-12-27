@@ -1,0 +1,112 @@
+# «Болить», 8.2c: docs/spec/phase-8-pain.md, P4 (P8.2.23-25), мутант М14 і власні.
+test = "npx vitest run test/pain.test.ts --reporter=dot -t 8.2c"
+timeout = 600
+
+[[mutant]]
+id = "M14"
+file = "src/bot/pain-card.ts"
+old = '''    const text = painLimitText('''
+new = '''    await repo.addLimit(userId, flag, Date.now());
+    const text = painLimitText('''
+why = '''картка обмеження одразу міняє профіль'''
+
+[[mutant]]
+id = "L1"
+file = "src/domain/pain.ts"
+old = '''  const found = LIMITS.filter((flag) => !limits.includes(flag)).flatMap'''
+new = '''  const found = LIMITS.filter(() => true).flatMap'''
+why = '''пропонуємо вже позначене обмеження'''
+
+[[mutant]]
+id = "L2"
+file = "src/domain/pain.ts"
+old = '''if (a === undefined || b === undefined || own[0]!.at <= since) return [];'''
+new = '''if (a === undefined || own[0]!.at <= since) return [];'''
+why = '''вистачає однієї вправи'''
+
+[[mutant]]
+id = "L3"
+file = "src/domain/pain.ts"
+old = '''if (a === undefined || b === undefined || own[0]!.at <= since) return [];'''
+new = '''if (a === undefined || b === undefined) return [];'''
+why = '''картка без нового болю за прапорцем'''
+
+[[mutant]]
+id = "L4"
+file = "src/bot/pain-card.ts"
+old = '''    if (stoppedId !== null) return'''
+new = '''    if (stoppedId === -1) return'''
+why = '''після 🛑 пропонуємо новий план замість лікаря'''
+
+[[mutant]]
+id = "L5"
+file = "src/bot/pain-card.ts"
+old = '''return (await swapCard(userId, marks, since)) ?? (await limitCard(userId, marks, since));'''
+new = '''return (await limitCard(userId, marks, since)) ?? (await swapCard(userId, marks, since));'''
+why = '''обмеження раніше за картку програми'''
+
+[[mutant]]
+id = "L6"
+file = "src/db/repo.ts"
+old = '''           WHERE instr(',' || COALESCE(limits, '') || ',', ',' || ?2 || ',') = 0`,'''
+new = '''           WHERE 1`,'''
+why = '''повтор кнопки знову показує план'''
+
+[[mutant]]
+id = "L7"
+file = "src/db/repo.ts"
+old = '''DO UPDATE SET limits = rtrim(${merged}, ','), updated_at = ?3'''
+new = '''DO UPDATE SET limits = ?2, updated_at = ?3'''
+why = '''нове обмеження стирає наявні'''
+
+[[mutant]]
+id = "L8"
+file = "src/bot/onboarding.ts"
+old = '''          await show(forward(st));
+          await warnLimits(ctx, userId);'''
+new = '''          await show(forward(st));'''
+why = '''після [Готово] в обмеженнях тиша'''
+
+[[mutant]]
+id = "L9"
+file = "src/bot/workout-flow.ts"
+old = '''        const w = warmup(workout.id, day, about, [], await repo.wasLastStopped(userId), await limitLine(repo, userId));'''
+new = '''        const w = warmup(workout.id, day, about, [], await repo.wasLastStopped(userId));'''
+why = '''розминка без попередження'''
+
+[[mutant]]
+id = "L10"
+file = "src/bot/workout-flow.ts"
+old = '''      if (warning !== null) await ctx.reply(warning, { reply_markup: limitKeyboard() });'''
+new = ''''''
+why = '''/prohrama без попередження'''
+
+[[mutant]]
+id = "L11"
+file = "src/db/repo.ts"
+old = '''WHERE pr.user_id = ? AND pr.active = 1 AND up.limits <> '' ORDER BY'''
+new = '''WHERE pr.user_id = COALESCE(NULL, pr.user_id, ?) AND pr.active = 1 AND up.limits <> '' ORDER BY'''
+why = '''чужа програма в моєму попередженні'''
+
+[[mutant]]
+id = "L12"
+file = "src/db/repo.ts"
+old = '''AND NOT ${fitsUser("json_extract(ai_proposals.payload_json, '$.to_exercise_id')", "?2")}`,'''
+new = '''AND 0`,'''
+why = '''стара картка ШІ блокує нову'''
+
+[[mutant]]
+id = "L13"
+file = "src/bot/onboarding.ts"
+old = '''    const st = await normalize(userId, (await repo.getOnboarding(userId))!);
+    await sendNew(ctx, userId, await render(userId, st), old?.msgId ?? null);'''
+new = '''    const st = (await repo.getOnboarding(userId))!;
+    await sendNew(ctx, userId, await render(userId, st), old?.msgId ?? null);'''
+why = '''без цілі замість питання - «порожній день»'''
+
+[[mutant]]
+id = "L14"
+file = "src/domain/pain.ts"
+old = '''  const bad = slots.filter((s) => s.stress.some((x) => limits.includes(x)));'''
+new = '''  const bad = [...slots];'''
+why = '''у попередженні всі вправи програми'''

@@ -1,6 +1,7 @@
 // «Болить» (docs/spec/phase-8-pain.md): кнопки й екрани Е1–Е5. Чисті функції без I/O; усі тексти - у texts.ts.
 import { InlineKeyboard } from "grammy";
 import type { Exercise } from "../db/repo";
+import { LIMITS, type Limit } from "../domain/plan";
 import { CALLBACK_DATA_MAX_BYTES, MAX_REPS, MAX_WEIGHT_KG, encodeCb } from "./callbacks";
 import { BTN, PAIN_BTN, painAskText, painLighterBtn, painMildText, painSofterBtn, painStopText, painWhichText } from "./texts";
 
@@ -23,6 +24,16 @@ export interface PainCb {
 }
 
 export const isPainCb = (d: string): boolean => d.startsWith("e:");
+
+/** Картка обмеження `e:g:<прапорець>:<y|n>` і [🔄 Підібрати новий план] `e:plan`. */
+export const PLAN_CB = "e:plan";
+export const limitCardCb = (flag: Limit, yes: boolean): string => `e:g:${flag}:${yes ? "y" : "n"}`;
+export const isLimitCb = (d: string): boolean => d === PLAN_CB || d.startsWith("e:g:");
+export function parseLimitCb(data: string): { flag: Limit; yes: boolean } | null {
+  const m = /^e:g:([a-z]+):([yn])$/.exec(data);
+  const flag = LIMITS.find((l) => l === m?.[1]);
+  return m && flag ? { flag, yes: m[2] === "y" } : null;
+}
 /** 🛑 - навіть коли решту кнопки не розібрати. */
 export const isPainStopCb = (d: string | undefined): boolean => d !== undefined && d.startsWith("e:r:");
 /** [🩹 Болить] і 🛑: відповідь - сталий текст із 103, тож ні бази, ні доступу вона не чекає. */
