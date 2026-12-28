@@ -9,6 +9,7 @@ import {
   CHALLENGES, blockDue, blockGrowth, blockVariants, canAddSets, challengeDue, challengeOptions, ladderOffer, noveltyLevel, pickChallenge, pickFresh, setsChange, swapOffer,
   type CardInput, type Novelty, type Offer, type Swap,
 } from "../domain/novelty";
+import { painGuard, type PainGuard } from "../domain/pain";
 import { fitsProfile, type PlanProfile } from "../domain/plan";
 import {
   BTN, CHALLENGE_SKIPPED, NOVELTY_BTN, NOVELTY_STALE, OFFER_BTN, OFFER_KEPT, OFFER_MSG, blockOfferText, challengeDoneText, challengeText, noveltyOfferText, noveltySavedText, offerAppliedText, offerText, setsChangeLine,
@@ -32,13 +33,14 @@ export const planProfile = (p: ProfileRow | null): PlanProfile => ({
   limits: parseLimits(p?.limits),
 });
 
-/** Свіжі вправи тренування, що починається; збій вибору не зупиняє старту — тренування звичайне. */
-export async function chooseFresh(repo: Repo, userId: number, level: Novelty, dayId: number, profile: ProfileRow | null): Promise<{ slotId: number; exerciseId: number }[]> {
+/** Свіжі вправи тренування, що починається; збій вибору не зупиняє старту — тренування звичайне. Після 🛑 свіжих немає. */
+export async function chooseFresh(repo: Repo, userId: number, level: Novelty, dayId: number, profile: ProfileRow | null, now: number): Promise<{ slotId: number; exerciseId: number }[]> {
   if (level === "off") return [];
   try {
-    const { program, catalog, history, hurt } = await repo.getNoveltyContext(userId);
+    const { program, catalog, history, hurt, pain: marks } = await repo.getNoveltyContext(userId);
     const day = program.find((d) => d.id === dayId);
-    return day ? pickFresh({ level, day, program, catalog, profile: planProfile(profile), history, hurt }) : [];
+    const pain = painGuard(marks, now);
+    return day && !pain.quiet ? pickFresh({ level, day, program, catalog, profile: planProfile(profile), history, hurt, pain }) : [];
   } catch (e) {
     console.warn("novelty_failed", { error: e instanceof Error ? e.name : typeof e });
     return [];
@@ -52,6 +54,12 @@ export interface AfterRating {
   notes: string[];
   sendCard(ctx: Context): Promise<void>;
   cancel(): Promise<void>;
+}
+/** Яка це оцінка: `late` - наступного дня, `hurt` - у тренуванні щось боліло, `guard` - чого не робимо через колишній біль. */
+interface Rated {
+  late: boolean;
+  hurt: boolean;
+  guard: PainGuard;
 }
 const NOTHING: AfterRating = { notes: [], sendCard: async () => undefined, cancel: async () => undefined };
 
@@ -126,9 +134,10 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
   }
 
   /** Виклик дня — остання в черзі: лише коли іншої картки немає. Програми, прогресії й лічильників не чіпає. */
-  async function sendChallenge(ctx: Context, userId: number, w: Workout, s: NoveltyState, input: Omit<CardInput, "offered">): Promise<void> {
+  async function sendChallenge(ctx: Context, userId: number, w: Workout, s: NoveltyState, input: Omit<CardInput, "offered">, guard: PainGuard): Promise<void> {
     if (!challengeDue({ level: input.level, doneNumber: s.doneStarts.length, effort: w.effort })) return;
-    const c = pickChallenge(input.profile.limits, s.challenges);
+    // Зона, що болить, - як обмеження: виклику на неї немає, доки біль не закрито.
+    const c = pickChallenge([...(input.profile.limits ?? []), ...guard.zones], s.challenges);
     if (!c) return;
     const values = s.challenges.flatMap((x) => (x.code === c.code && x.value !== null ? [x.value] : []));
     const record = values.length ? Math.max(...values) : null;
@@ -161,10 +170,10 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
   }
 
   /** Рядок у БД — до відправки (id потрібен кнопкам); не дійшла — рядок прибираємо, нагода лишається. */
-  async function sendOffer(ctx: Context, userId: number, w: Workout, s: NoveltyState, input: Omit<CardInput, "offered">): Promise<void> {
+  async function sendOffer(ctx: Context, userId: number, w: Workout, s: NoveltyState, input: Omit<CardInput, "offered">, guard: PainGuard): Promise<void> {
     const { card, blockEmpty } = chooseCard(s, input);
     if (blockEmpty) await repo.createNoveltyOffer(userId, { programId: s.programId, kind: "block", slotId: null, payload: { a: [], b: [] }, status: "expired" }, now());
-    if (!card) return sendChallenge(ctx, userId, w, s, input);
+    if (!card) return sendChallenge(ctx, userId, w, s, input, guard);
     const id = await repo.createNoveltyOffer(userId, { programId: s.programId, kind: card.kind, slotId: card.slotId, payload: card.payload }, now());
     if (id === null) return;
     try {
@@ -175,12 +184,12 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     }
   }
 
-  async function afterRating(userId: number, w: Workout, sets: readonly WorkoutSetRow[], late: boolean, hurt: boolean): Promise<AfterRating> {
+  async function afterRating(userId: number, w: Workout, sets: readonly WorkoutSetRow[], { late, hurt, guard }: Rated): Promise<AfterRating> {
     const at = now();
     // Боліло - ні карток, ні ±1 підходу, ні запитань. Серія оцінок таке тренування теж не рахує (`getNoveltyState`).
     if (hurt) return NOTHING;
-    // Пізня оцінка карток не дає, тож і заявки на рівень не бере.
-    const saved = late ? { claimed: false, ...(await repo.getNovelty(userId)) } : await repo.claimNoveltyOffer(userId, w.id, NOVELTY_OFFER_AFTER, at);
+    // Пізня оцінка карток не дає, тож і заявки на рівень не бере. Після 🛑 - теж.
+    const saved = late || guard.quiet ? { claimed: false, ...(await repo.getNovelty(userId)) } : await repo.claimNoveltyOffer(userId, w.id, NOVELTY_OFFER_AFTER, at);
     if (saved.claimed) return { notes: [], sendCard: (ctx) => sendLevel(ctx, userId, at), cancel: () => repo.releaseNoveltyOffer(userId, at) };
     const level = noveltyLevel(saved.novelty, enabled);
     if (level === "off") return NOTHING;
@@ -194,7 +203,9 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
       sessions: { byExercise: state.sessions, starts, at: w.startedAt, tz: saved.tz ?? "Europe/Kyiv" },
     };
     const notes: string[] = [];
-    const change = setsChange({ ...input, recent: state.recent });
+    const next = setsChange({ ...input, recent: state.recent });
+    // Після 🛑 підхід можна лише зняти.
+    const change = next && guard.quiet && next.to > next.from ? null : next;
     // Рядок — лише коли запис відбувся: нове тренування могло початись раніше.
     if (change && (await repo.changeSlotSets(userId, change.slotId, change.from, change.to))) {
       const slots = day.slots.map((s) => (s.id === change.slotId ? { ...s, sets: change.to } : s));
@@ -208,12 +219,15 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
       notes.push(setsChangeLine(name, change.from, change.to));
     }
     // Скорочене тренування карток не дає; за пізньої оцінки `sendCard` не викликає потік.
-    const quiet = state.recent.at(-1)?.shortened !== false;
-    return { ...NOTHING, notes, sendCard: async (ctx) => (quiet ? undefined : sendOffer(ctx, userId, w, state, input)) };
+    const quiet = guard.quiet || state.recent.at(-1)?.shortened !== false;
+    return { ...NOTHING, notes, sendCard: async (ctx) => (quiet ? undefined : sendOffer(ctx, userId, w, state, input, guard)) };
   }
 
-  /** `z:o:<id>:<a|b|n>`; повертає відповідь на натискання. */
-  async function decide(ctx: Context, userId: number, id: number, choice: "a" | "b" | "n"): Promise<string | undefined> {
+  /**
+   * `z:o:<id>:<a|b|n>`; повертає відповідь на натискання. `novelty` - картка новизни, а не болю: показану до 🛑 після неї вже не
+   * приймаємо (повернутись до легшого варіанта можна).
+   */
+  async function decide(ctx: Context, userId: number, id: number, choice: "a" | "b" | "n", novelty: boolean): Promise<string | undefined> {
     const offer = await repo.getNoveltyOffer(userId, id);
     if (!offer) return NOVELTY_STALE;
     let applied: { from: string; to: string }[] = [];
@@ -223,7 +237,8 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
       const { catalog } = context;
       applied = swapNames(context, offer.payload[choice]);
       const plan = planProfile(profile);
-      if (!offer.payload[choice].every(([, , to]) => catalog.has(to) && !context.hurt.has(to) && fitsProfile(catalog.get(to)!, plan))) await repo.expireNoveltyOffer(userId, id, now());
+      const held = novelty && offer.kind !== "easier" && painGuard(context.pain, now()).quiet;
+      if (held || !offer.payload[choice].every(([, , to]) => catalog.has(to) && !context.hurt.has(to) && fitsProfile(catalog.get(to)!, plan))) await repo.expireNoveltyOffer(userId, id, now());
     }
     const outcome = await repo.decideNoveltyOffer(userId, id, choice, now());
     switch (outcome) {
@@ -249,10 +264,10 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     /**
      * Після оцінки, до підсумку: ±1 підхід базовій і вибір картки. Збій новизни не чіпає ні оцінки, ні підсумку — лише лог.
      */
-    async afterRating(userId: number, w: Workout, sets: readonly WorkoutSetRow[], late: boolean, hurt = false): Promise<AfterRating> {
+    async afterRating(userId: number, w: Workout, sets: readonly WorkoutSetRow[], rated: Rated): Promise<AfterRating> {
       if (!enabled) return NOTHING;
       try {
-        const after = await afterRating(userId, w, sets, late, hurt);
+        const after = await afterRating(userId, w, sets, rated);
         return {
           ...after,
           sendCard: async (ctx) => {
@@ -274,7 +289,7 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
     async answerCard(ctx: Context, id: number, yes: boolean): Promise<void> {
       let answer: string | undefined = NOVELTY_STALE;
       try {
-        answer = await decide(ctx, ctx.from!.id, id, yes ? "a" : "n");
+        answer = await decide(ctx, ctx.from!.id, id, yes ? "a" : "n", false);
       } finally {
         await ctx.answerCallbackQuery(answer ? { text: answer } : undefined);
       }
@@ -289,7 +304,7 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
         const level = LEVEL_CB.exec(data)?.[1] as Novelty | undefined;
         const offer = OFFER_CB.exec(data);
         const challenge = CHALLENGE_CB.exec(data);
-        if (offer) answer = await decide(ctx, userId, Number(offer[1]), offer[2] as "a" | "b" | "n");
+        if (offer) answer = await decide(ctx, userId, Number(offer[1]), offer[2] as "a" | "b" | "n", true);
         else if (challenge) answer = await answerChallenge(ctx, userId, Number(challenge[1]), challenge[2]!);
         else if (level && (await repo.setNovelty(userId, level, now()))) {
           answer = undefined;

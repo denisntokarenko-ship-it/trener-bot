@@ -3,6 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDb } from "../src/db/client";
 import { createRepo } from "../src/db/repo";
+import { prescribeSlot } from "../src/bot/prescribe";
+import { painGuard, type PainRow } from "../src/domain/pain";
 import { seedStatements } from "../scripts/seed-core";
 import { DAY, MIN, T0, createFlowBot } from "./flow-kit";
 import { OWNER, STRANGER, env, outgoingProblems } from "./helpers";
@@ -43,6 +45,30 @@ async function past(o: { user?: number; hurt?: number; level?: "mild" | "sharp";
   else await repo.stopWorkout(user, w, bot.now);
   return w;
 }
+
+/** Готове тренування з призначеними вагами повз бота; `skip` - вправа, яку пропустили; `tap` - оцінку поставлено кнопкою, повертає надіслане після неї. */
+async function train(o: { code?: string; effort?: number; skip?: number; tap?: boolean; days?: number } = {}): Promise<string[]> {
+  const day = await dayOf(OWNER, o.code);
+  const w = (await repo.startWorkout(OWNER, day.id, bot.now))!.workout.id;
+  for (const s of day.slots) {
+    const p = await prescribeSlot(repo, OWNER, s.exercise, s, bot.now, true);
+    const skipped = s.exercise.id === o.skip;
+    for (let n = 1; n <= s.sets; n++)
+      await repo.upsertSet(OWNER, { workoutId: w, programExerciseId: s.id, exerciseId: s.exercise.id, setNo: n, weightKg: skipped ? null : p.weightKg, reps: skipped ? null : p.targetReps, prescribedWeightKg: p.weightKg, prescribedReps: p.targetReps, skipped });
+  }
+  bot.tg.calls.length = 0;
+  if (o.tap) await bot.tap(`f:${w}:${o.effort ?? 2}`);
+  else await repo.finishWorkout(OWNER, w, o.effort ?? 2, bot.now);
+  bot.now += (o.days ?? 3) * DAY;
+  return sent();
+}
+const program = () => all<{ e: number; sets: number }>("SELECT exercise_id AS e, sets FROM program_exercises ORDER BY id");
+const count = async (table: "novelty_offers" | "challenges") => (await all(`SELECT id FROM ${table}`)).length;
+/** Рівень новизни вибрано; профіль - досвідчений, 90 хв: вміщається ще один підхід. */
+const novel = async (level: "some" | "more") => {
+  await repo.setNovelty(OWNER, level, T0);
+  await repo.upsertProfile(OWNER, { place: "gym", limits: "", level: "adv", sessionMin: 90 }, T0);
+};
 
 beforeEach(async () => {
   bot.noveltyEnabled = true;
@@ -123,5 +149,271 @@ describe("В1: тієї ж доби після 🛑 тренування не п
     await past({ user: STRANGER, hurt: 1 });
     await bot.say("/trening");
     expect(bot.view().text).toContain("🔥 <b>Розминка</b>");
+  });
+});
+
+describe("В2: після 🛑 бот не додає навантаження", () => {
+  const plus = () => bot.view().text.split("\n").filter((l) => l.startsWith("➕"));
+
+  /** П'ять легких тренувань A, перед ними - подія на вправі дня B (сесії A її не закривають); оцінка останнього - кнопкою. */
+  const grown = async (before: () => Promise<unknown>, days = 3) => {
+    await bot.fresh();
+    await novel("some");
+    await before();
+    bot.now += DAY;
+    const was = await program();
+    for (let i = 0; i < 4; i++) await train({ days });
+    const after = await train({ tap: true, days });
+    return { after, changed: JSON.stringify(await program()) !== JSON.stringify(was) };
+  };
+
+  it("+1 підхід: без болю - є; незакрита 🛑, хоч і давніша за 14 днів, - ні, і карток та виклику теж", async () => {
+    expect((await grown(async () => undefined)).changed).toBe(true);
+    expect(plus()).toHaveLength(1);
+    // 🛑 на «Жимі ногами» 16 днів тому, з того часу його не робили.
+    const { after, changed } = await grown(() => past({ code: "B", hurt: 7 }));
+    expect([changed, plus(), after]).toEqual([false, [], []]);
+    expect([await count("novelty_offers"), await count("challenges")]).toEqual([0, 0]);
+    // Контроль: дискомфорт у тій самій вправі підходу іншій не забирає.
+    expect((await grown(() => past({ code: "B", hurt: 7, level: "mild" }))).changed).toBe(true);
+  });
+
+  it("🛑 вже закрито спокійною сесією, але минуло менше 14 днів - теж тиша; пізніше - як завжди", async () => {
+    const closed = async () => {
+      await past({ hurt: 1 });
+      bot.now += DAY;
+    };
+    // Присідання робили спокійно щоразу: 🛑 закрито, минуло 2 + 4×2 = 10 днів.
+    expect(await grown(closed, 2)).toEqual({ after: [], changed: false });
+    expect(await count("challenges")).toBe(0);
+    expect((await grown(closed, 4)).changed).toBe(true);
+  });
+
+  it("після 🛑 підхід можна зняти: друге «важко» поспіль дає −1", async () => {
+    await novel("some");
+    await past({ code: "B", hurt: 7 });
+    bot.now += DAY;
+    await train({ effort: 5 });
+    expect(await train({ effort: 5, tap: true })).toEqual([]);
+    expect(bot.view().text).toContain("➖ Жим лежачи: наступного разу 2 підходи, щоб відновитись");
+    expect((await program()).find((x) => x.e === 2)!.sets).toBe(2);
+  });
+
+  it("пізня оцінка: незакрита 🛑 - підходу не додаємо; база мовчить про біль - теж", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const late = async (before: () => Promise<unknown>, broken = false) => {
+      await bot.fresh();
+      await novel("some");
+      await before();
+      bot.now += DAY;
+      for (let i = 0; i < 4; i++) await train();
+      const was = await program();
+      await repo.startWorkout(OWNER, (await dayOf(OWNER)).id, bot.now);
+      await bot.say("/trening");
+      await bot.finish();
+      bot.now += 5 * 60 * MIN;
+      await bot.say("/trening");
+      const prepare = env.DB.prepare.bind(env.DB);
+      if (broken)
+        vi.spyOn(env.DB, "prepare").mockImplementation((q) => {
+          if (q.includes("AS unclosed") && q.includes("w.status IN")) throw new Error("D1");
+          return prepare(q);
+        });
+      await bot.tap(bot.view().buttons[1]!.callback_data!);
+      vi.restoreAllMocks();
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      expect((await workouts()).at(-1)!.status).toBe("done");
+      return JSON.stringify(await program()) !== JSON.stringify(was);
+    };
+    expect(await late(async () => undefined)).toBe(true);
+    expect(await late(() => past({ code: "B", hurt: 7 }))).toBe(false);
+    expect(await late(async () => undefined, true)).toBe(false);
+  });
+
+  it("S8 картка про біль: новизна мовчить уся й до запису - ні +1 підходу, ні картки, ні виклику", async () => {
+    await novel("some");
+    await past({ code: "B", hurt: 9, level: "mild" });
+    bot.now += DAY;
+    for (let i = 0; i < 4; i++) await train();
+    await past({ code: "B", hurt: 9, level: "mild" });
+    bot.now += DAY;
+    const was = await program();
+    const after = await train({ tap: true });
+    expect(after).toEqual([
+      "🩹 «Жим від грудей у тренажері»: неприємно вже не вперше за 60 днів.\nМʼякшої заміни в мене немає. Покажи техніку тренеру, а болить і поза залом - лікарю.",
+    ]);
+    expect(await program()).toEqual(was);
+    expect(plus()).toEqual([]);
+    expect(await count("challenges")).toBe(0);
+  });
+
+  it("S8 те саме, коли черга виклику дня: лише картка про біль", async () => {
+    await novel("more");
+    const second = async (hurt: boolean) => {
+      await bot.fresh();
+      await novel("more");
+      if (hurt) await past({ code: "B", hurt: 9, level: "mild" });
+      bot.now += DAY;
+      await train();
+      if (hurt) await past({ code: "B", hurt: 9, level: "mild" });
+      bot.now += DAY;
+      return train({ tap: true });
+    };
+    expect((await second(false)).map((t) => t.split("\n")[0])).toEqual([expect.stringContaining("🎯 <b>Виклик дня</b>")]);
+    expect((await second(true)).map((t) => t.split("\n")[0])).toEqual(["🩹 «Жим від грудей у тренажері»: неприємно вже не вперше за 60 днів."]);
+  });
+
+  /** Друге готове тренування на рівні «Більше»: черга виклику дня. */
+  const challenged = async (hurt?: number, level: "mild" | "sharp" = "mild"): Promise<string[]> => {
+    await bot.fresh();
+    await novel("more");
+    if (hurt) await past({ code: "B", hurt, level });
+    bot.now += DAY;
+    await train();
+    await train({ tap: true });
+    return (await all<{ code: string }>("SELECT code FROM challenges")).map((r) => r.code);
+  };
+
+  it("виклик дня: після 🛑 немає, після дискомфорту - не на зону, що болить", async () => {
+    expect(await challenged()).toEqual(["pushup"]);
+    expect(await challenged(7, "sharp")).toEqual([]);
+    expect(await challenged(9)).toEqual(["wallsit"]); // плечі: ні віджимань, ні планки
+    expect(await challenged(7)).toEqual(["pushup"]); // коліна: віджимання їх не навантажують
+  });
+
+  it("пропозиція рівня новизни після 🛑 не йде й не згорає", async () => {
+    const offered = async () => (await all<{ at: number | null }>("SELECT novelty_offered_at AS at FROM users"))[0]!.at;
+    await past({ code: "B", hurt: 7 });
+    bot.now += DAY;
+    for (let i = 0; i < 6; i++) await train();
+    expect(await train({ tap: true })).toEqual([]);
+    expect(await offered()).toBeNull();
+    await train({ code: "B" }); // жим ногами спокійно, 🛑 давніша за 14 днів
+    expect((await train({ tap: true })).join()).toContain("Додати трохи новизни?");
+    expect(await offered()).not.toBeNull();
+  });
+
+  it("картка новизни, показана до 🛑: важчий варіант після неї не приймаємо, повернення до легшого - так", async () => {
+    await novel("some");
+    const offer = async (kind: "harder" | "easier", to: number) => {
+      const id = (await repo.getActiveProgram(OWNER))!.id;
+      return (await repo.createNoveltyOffer(OWNER, { programId: id, kind, slotId: 5, payload: { a: [[5, 5, to]], b: [] } }, bot.now))!;
+    };
+    const fit = 29; // «Мертвий жук»: той самий пул, без навантаження на болюче
+    const harder = await offer("harder", fit);
+    await past({ code: "B", hurt: 7 });
+    await bot.tap(`z:o:${harder}:a`);
+    expect(bot.answer()).toBe("Ця пропозиція вже неактуальна");
+    expect((await program())[4]!.e).toBe(5);
+    await bot.tap(`z:o:${await offer("easier", fit)}:a`);
+    expect((await program())[4]!.e).toBe(fit);
+  });
+
+  it("контроль: без 🛑 та сама картка приймається", async () => {
+    await novel("some");
+    const id = (await repo.createNoveltyOffer(OWNER, { programId: (await repo.getActiveProgram(OWNER))!.id, kind: "harder", slotId: 5, payload: { a: [[5, 5, 29]], b: [] } }, bot.now))!;
+    await past({ code: "B", hurt: 7, level: "mild" });
+    await bot.tap(`z:o:${id}:a`);
+    expect((await program())[4]!.e).toBe(29);
+  });
+});
+
+describe("В2, В3: свіжі вправи", () => {
+  const fresh = () => all<{ slot: number; e: number }>("SELECT program_exercise_id AS slot, exercise_id AS e FROM workout_slots WHERE fresh = 1 ORDER BY workout_id");
+  const close = () => run("UPDATE workouts SET status = 'abandoned', finished_at = 1 WHERE status = 'active'");
+
+  it("🛑 закрито: рівно 14 днів після неї свіжих ще немає, далі - є", async () => {
+    await novel("more");
+    const at = bot.now;
+    await past({ hurt: 1 });
+    bot.now += DAY;
+    await past({ calm: 1 });
+    bot.now = at + 14 * DAY;
+    await bot.say("/trening");
+    expect(await fresh()).toEqual([]);
+    await close();
+    bot.now = at + 14 * DAY + 1;
+    await bot.say("/trening");
+    expect(await fresh()).toHaveLength(1);
+  });
+
+  it("🛑 не закрито: свіжих немає й через 50 днів; пропуск вправи, чужа сесія й дискомфорт у ній не закривають", async () => {
+    await novel("more");
+    await past({ code: "B", hurt: 7 });
+    bot.now += DAY;
+    await past({ code: "B", calm: 7, skipped: true });
+    bot.now += DAY;
+    await past({ code: "B", calm: 7, hurt: 7, level: "mild" });
+    await stranger();
+    await past({ user: STRANGER, code: "B", calm: 7 });
+    bot.now += 50 * DAY;
+    await bot.say("/trening");
+    expect(await fresh()).toEqual([]);
+  });
+
+  /** Десять тренувань поспіль (A, B, A…): які слоти були свіжими; вправу, що боліла, пропускаємо - позначка лишається незакритою. */
+  const rounds = async (hurt?: number) => {
+    await bot.fresh();
+    await novel("more");
+    if (hurt) await past({ hurt, level: "mild" });
+    bot.now += DAY;
+    for (let i = 0; i < 10; i++) {
+      await bot.say("/trening");
+      const w = (await repo.getActiveWorkout(OWNER))!;
+      for (const s of (await repo.getWorkoutDay(OWNER, w))!.slots) {
+        const skipped = s.exercise.id === hurt;
+        for (let n = 1; n <= s.sets; n++)
+          await repo.upsertSet(OWNER, { workoutId: w.id, programExerciseId: s.id, exerciseId: s.exercise.id, setNo: n, weightKg: skipped ? null : 40, reps: skipped ? null : 8, prescribedWeightKg: 40, prescribedReps: 8, skipped });
+      }
+      await repo.finishWorkout(OWNER, w.id, 3, bot.now);
+      bot.now += 2 * DAY;
+    }
+    const rows = await fresh();
+    const stress = await repo.getStress(rows.map((r) => r.e));
+    return { slots: new Set(rows.map((r) => r.slot)), zones: new Set(rows.flatMap((r) => stress.get(r.e) ?? [])) };
+  };
+
+  it("слот із незакритим дискомфортом свіжим не стає, і свіжа не навантажує ту саму зону", async () => {
+    const usual = await rounds();
+    for (const slot of [4, 5]) expect(usual.slots).toContain(slot);
+    expect(usual.zones).toContain("shoulder");
+    const shoulders = await rounds(4);
+    expect(shoulders.slots.size).toBeGreaterThan(0);
+    expect(shoulders.slots).not.toContain(4);
+    expect(shoulders.zones).not.toContain("shoulder");
+    // Скручування [спина] можна було б замінити руками, але біль ще не минув: лишаємо звичну з попередженням.
+    const core = await rounds(5);
+    expect(core.slots.size).toBeGreaterThan(0);
+    expect(core.slots).not.toContain(5);
+  });
+
+  it("у слоті, що болів, - звична вправа, легша вага й чинне попередження", async () => {
+    await novel("more");
+    await repo.setStartWeight(OWNER, 5, 30, 8, T0);
+    // Слоти 3 і 4 - опори іншого дня: свіжою могла б стати лише вправа слота 5.
+    await run("UPDATE program_exercises SET exercise_id = id + 3 WHERE id IN (3, 4)");
+    await bot.say("/trening");
+    expect((await fresh()).map((r) => r.slot)).toEqual([5]);
+    await close();
+    await run("DELETE FROM workout_slots");
+    await past({ hurt: 5, level: "mild" });
+    bot.now += DAY;
+    await bot.say("/trening");
+    expect(await fresh()).toEqual([]);
+    await bot.press("Пропустити");
+    for (let n = 0; n < 40 && !bot.view().text.includes("вправа 5/5"); n++) await bot.press("✅");
+    const lines = bot.view().text.split("\n");
+    expect(lines.slice(1, 3)).toEqual(["<b>Скручування на блоці</b>", "Підхід 1/3 · ціль <b>20 кг × 10</b>"]);
+    expect(lines).toContain("🩹 Минулого разу тут було неприємно, починаємо легше. Заболить - зупинись.");
+  });
+
+  it("painGuard: невідоме навантаження - усі зони; закрите не рахується, 🛑 на вправі без навантаження зон не дає", () => {
+    const row = (o: Partial<PainRow>): PainRow => ({ exerciseId: 1, workoutId: 1, at: 0, createdAt: 0, level: "mild", open: true, stress: ["knee"], ...o });
+    const now = 100 * DAY;
+    expect(painGuard([], now)).toEqual({ quiet: false, open: new Set(), zones: [] });
+    expect(painGuard([row({}), row({ exerciseId: 2, stress: ["wrist"], open: false })], now)).toEqual({ quiet: false, open: new Set([1]), zones: ["knee"] });
+    expect(painGuard([row({ stress: null })], now).zones).toEqual(["knee", "back", "shoulder", "wrist"]);
+    expect(painGuard([row({ level: "sharp", stress: [] })], now)).toEqual({ quiet: true, open: new Set([1]), zones: [] });
+    expect(painGuard([row({ level: "sharp", open: false })], now).quiet).toBe(false);
   });
 });

@@ -4,7 +4,7 @@
 import { InlineKeyboard, type Context } from "grammy";
 import { parseLimits, type Repo, type Workout } from "../db/repo";
 import { candidates, rankPool } from "../domain/novelty";
-import { isSofter, repeatedlyHurt, restrictionFrom, type PainLevel } from "../domain/pain";
+import { PAIN_HOLD, isSofter, painGuard, repeatedlyHurt, restrictionFrom, type PainGuard, type PainRow } from "../domain/pain";
 import { planProfile } from "./novelty-flow";
 import { stopAdvice } from "./limit-warning";
 import { limitCardCb } from "./pain-view";
@@ -21,7 +21,7 @@ export interface PainCard {
   send(ctx: Context): Promise<void>;
 }
 
-type Marks = { exerciseId: number; workoutId: number; at: number; level: PainLevel }[];
+type Marks = readonly PainRow[];
 
 const failed = (e: unknown): void => console.warn("pain_card_failed", { error: e instanceof Error ? e.name : typeof e });
 
@@ -80,22 +80,36 @@ export function createPainCard(repo: Repo, now: () => number) {
     return { send: async (ctx) => void (await ctx.reply(text, { reply_markup: keyboard })) };
   }
 
-  async function pick(userId: number, w: Workout): Promise<PainCard | null> {
-    const { marks, since } = await repo.getPainCardInput(userId, w.startedAt);
+  async function pick(userId: number, marks: Marks, since: number): Promise<PainCard | null> {
     // Без нового болю карток немає (правило 4) - і зайвих запитів теж.
     if (!marks.some((m) => m.at > since)) return null;
     return (await swapCard(userId, marks, since)) ?? (await limitCard(userId, marks, since));
   }
 
   return {
-    /** Картка після своєчасної оцінки тренування `w`; null - немає про що. Збій не чіпає ні оцінки, ні підсумку. */
-    async after(userId: number, w: Workout): Promise<PainCard | null> {
+    /**
+     * Картка після своєчасної оцінки тренування `w` (null - немає про що) і чого через біль не робить новизна. Рішення одне й до
+     * запису: є картка - новизна мовчить, а не дописує підхід поруч із порадою про лікаря. Збій не чіпає ні оцінки, ні підсумку.
+     */
+    async after(userId: number, w: Workout): Promise<{ card: PainCard | null; guard: PainGuard }> {
       try {
-        const card = await pick(userId, w);
-        return card && { send: (ctx) => card.send(ctx).catch(failed) };
+        const { marks, since } = await repo.getPainCardInput(userId, w.startedAt);
+        const card = await pick(userId, marks, since);
+        const guard = painGuard(marks, now());
+        return card ? { card: { send: (ctx) => card.send(ctx).catch(failed) }, guard: { ...guard, quiet: true } } : { card: null, guard };
       } catch (e) {
         failed(e);
-        return null;
+        return { card: null, guard: PAIN_HOLD };
+      }
+    },
+
+    /** Те саме обмеження для пізньої оцінки: карток вона не дає. */
+    async guard(userId: number): Promise<PainGuard> {
+      try {
+        return painGuard(await repo.getPainRows(userId), now());
+      } catch (e) {
+        failed(e);
+        return PAIN_HOLD;
       }
     },
   };

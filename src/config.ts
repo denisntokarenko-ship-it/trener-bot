@@ -74,6 +74,9 @@ export const GOAL_BANDS: Record<GoalKey, { add: number; cut: number }> = {
 /** Скільки днів живе позначка: вісім щотижневих сесій - усе вікно правил росту. Стирає крон. */
 export const PAIN_KEEP_DAYS = 60;
 export const PAIN_TTL_MS = PAIN_KEEP_DAYS * 24 * 60 * 60 * 1000;
+/** Стільки днів після 🛑 бот сам не додає нічого нового й важчого, навіть коли вправа вже не болить. Припущення автора: джерела числа немає. */
+export const PAIN_QUIET_DAYS = 14;
+export const PAIN_QUIET_MS = PAIN_QUIET_DAYS * 24 * 60 * 60 * 1000;
 /** Легша вага - стільки відсотків від поточної. */
 export const PAIN_LIGHTER_PCT = 80;
 /** Telegram просить зачекати перед повтором Е2 (429) - чекаємо не довше за стільки секунд. */

@@ -185,13 +185,15 @@ export function freshCount(level: Novelty, support: number): number {
 }
 
 export interface PickFreshInput extends PickContext {
+  /** Незакритий біль: слоти цих вправ лишаються звичними, а свіжа не навантажує цих зон (phase-8-pain.md, правило 9). */
+  pain?: { open: ReadonlySet<number>; zones: readonly Limit[] };
   level: Novelty;
   day: ProgramDayRef;
   history: readonly WorkoutRecord[];
 }
 
 export function pickFresh(input: PickFreshInput): { slotId: number; exerciseId: number }[] {
-  const { level, day, history, catalog } = input;
+  const { level, day, history, catalog, pain } = input;
   const support = supportSlots(day, catalog);
   const count = freshCount(level, support.length);
   if (count === 0) return [];
@@ -220,7 +222,7 @@ export function pickFresh(input: PickFreshInput): { slotId: number; exerciseId: 
   const picked: { slotId: number; exerciseId: number }[] = [];
   const anchored = referenceExercises(input.program, catalog);
   const queue = support
-    .filter((s) => !lastWasFresh.has(s.id) && !anchored.has(s.exerciseId))
+    .filter((s) => !lastWasFresh.has(s.id) && !anchored.has(s.exerciseId) && !pain?.open.has(s.exerciseId))
     .sort((a, b) => (freshAt.get(a.id) ?? -1) - (freshAt.get(b.id) ?? -1) || a.position - b.position);
   for (const slot of queue) {
     if (picked.length === count) break;
@@ -228,7 +230,8 @@ export function pickFresh(input: PickFreshInput): { slotId: number; exerciseId: 
     if (!usual) continue;
     // Кор і дельти можуть поступитись рукам (ізоляція замість ізоляції); тяги й жими руками не заміняємо.
     const pools: Pool[] = usual.pool === "core" || usual.pool === "delt" ? [usual.pool, "arms"] : [usual.pool];
-    const best = rankPool(candidates(slot, pools, input, taken), usual.kind, seen)[0];
+    const list = candidates(slot, pools, input, taken).filter((e) => !e.stress.some((x) => pain?.zones.includes(x)));
+    const best = rankPool(list, usual.kind, seen)[0];
     if (!best) continue;
     picked.push({ slotId: slot.id, exerciseId: best.id });
     taken.add(best.id);

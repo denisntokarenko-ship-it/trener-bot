@@ -429,7 +429,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         const done = await repo.getWorkout(userId, workout.id);
         if (done?.status === "done") {
           // Пізня оцінка: підходи за прогресом міняємо, карток не шлемо — людина прийшла тренуватись, а не вирішувати.
-          const after = rated ? await novelty.afterRating(userId, done, sets, true, day.pain.length > 0) : null;
+          const after = rated ? await novelty.afterRating(userId, done, sets, { late: true, hurt: day.pain.length > 0, guard: await painCard.guard(userId) }) : null;
           await edit(ctx, { text: await summary(userId, done, day, sets, after?.notes) });
           return rated ? undefined : ANSWER.ratedAlready;
         }
@@ -551,19 +551,17 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         await cancelRest(userId);
         if (!(await repo.finishWorkout(userId, workout.id, cb.q, now()))) return ANSWER.ratedAlready;
         const done = (await repo.getWorkout(userId, workout.id)) ?? workout;
-        // Картка одна: є що сказати про біль - карток новизни цього разу немає.
-        const card = await painCard.after(userId, done);
-        const after = await novelty.afterRating(userId, done, sets, false, day.pain.length > 0);
+        // Картка одна: є що сказати про біль - новизна цього разу мовчить (`guard.quiet`), і підходу не додає теж.
+        const { card, guard } = await painCard.after(userId, done);
+        const after = await novelty.afterRating(userId, done, sets, { late: false, hurt: day.pain.length > 0, guard });
         try {
           await edit(ctx, { text: await summary(userId, done, day, sets, after.notes) });
         } catch (e) {
           await after.cancel();
           throw e;
         }
-        if (card) {
-          await after.cancel();
-          await card.send(ctx);
-        } else await after.sendCard(ctx);
+        await card?.send(ctx);
+        await after.sendCard(ctx);
         return undefined;
       }
     }
@@ -773,7 +771,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         // Конфлікт workouts_one_active повертає наявне тренування — продовження.
         const [profile, saved] = await Promise.all([repo.getProfile(userId), repo.getNovelty(userId)]);
         about = { profile, tz: saved.tz ?? "Europe/Kyiv" };
-        const picks = next ? await chooseFresh(repo, userId, noveltyLevel(saved.novelty, noveltyEnabled), next.id, profile) : [];
+        const picks = next ? await chooseFresh(repo, userId, noveltyLevel(saved.novelty, noveltyEnabled), next.id, profile, now()) : [];
         const started = next ? await repo.startWorkout(userId, next.id, now(), picks) : null;
         if (!started) {
           await ctx.reply(NO_PROGRAM);

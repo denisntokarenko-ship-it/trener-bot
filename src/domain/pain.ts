@@ -1,5 +1,5 @@
 // «Болить» (docs/spec/phase-8-pain.md): що мʼякше й наскільки легше. Чисті функції без I/O.
-import { PAIN_LIGHTER_PCT } from "../config";
+import { PAIN_LIGHTER_PCT, PAIN_QUIET_MS } from "../config";
 import { analyzeSession, nextPrescription, type ProgressionExercise, type ProgressionSession, type ProgressionSlot } from "./progression";
 import { LIMITS, type Limit } from "./plan";
 import { ease } from "./return-break";
@@ -52,6 +52,38 @@ export function unclosedPain(marks: readonly PainMark[], lastCalmAt: number | nu
   const open = marks.filter((m) => lastCalmAt === null || m.at > lastCalmAt);
   if (open.length === 0) return null;
   return open.some((m) => m.level === "sharp") ? "sharp" : "mild";
+}
+
+/** Позначка з усім, від чого залежить стриманість бота; `open` - незакрита (правило 1). */
+export interface PainRow extends PainMark {
+  exerciseId: number;
+  workoutId: number;
+  /** Коли натиснуто; `at` - початок того тренування. */
+  createdAt: number;
+  open: boolean;
+  stress: Stress;
+}
+
+/** Чого бот сам не робить через біль (рев'ю R-8, В2-В3). */
+export interface PainGuard {
+  /** 🛑 незакрита або свіжа: ні +1 підходу, ні виклику, ні карток новизни, ні свіжих вправ. */
+  quiet: boolean;
+  /** Вправи з незакритою позначкою: їхній слот свіжою не міняємо. */
+  open: ReadonlySet<number>;
+  /** Що навантажують вправи з незакритою позначкою: туди ні виклику, ні свіжої. Навантаження невідоме - усі зони. */
+  zones: readonly Limit[];
+}
+
+/** Позначок не прочитали - поводимось, ніби 🛑 була щойно. */
+export const PAIN_HOLD: PainGuard = { quiet: true, open: new Set(), zones: LIMITS };
+
+export function painGuard(rows: readonly PainRow[], now: number): PainGuard {
+  const open = rows.filter((r) => r.open);
+  return {
+    quiet: rows.some((r) => r.level === "sharp" && (r.open || r.createdAt >= now - PAIN_QUIET_MS)),
+    open: new Set(open.map((r) => r.exerciseId)),
+    zones: LIMITS.filter((l) => open.some((r) => r.stress === null || r.stress.includes(l))),
+  };
 }
 
 /**
