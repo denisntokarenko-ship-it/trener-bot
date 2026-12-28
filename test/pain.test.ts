@@ -1888,10 +1888,10 @@ describe("картка програми (8.2b)", () => {
       const pick = bot.dataOf("Підібрати");
       await bot.say("/trening");
       // На розминці - лише сьогоднішній день A, а в «Коротше» - лише те, що лишилось.
-      expect(bot.view().text).toContain("\n⚠️ У програмі є вправи, що навантажують плечі: «Жим лежачи», «Жим гантелей сидячи». Змінити: /prohrama\n<b>Кардіо");
+      expect(bot.view().text).toContain("\n⚠️ У програмі є вправи, що навантажують плечі: «Жим лежачи», «Жим гантелей сидячи». Змінити після тренування: /prohrama\n<b>Кардіо");
       expect(labels().join()).not.toContain("Підібрати");
       await bot.press("Коротше");
-      expect(bot.view().text).toContain("\n⚠️ У програмі є вправи, що навантажують плечі: «Жим лежачи». Змінити: /prohrama\n");
+      expect(bot.view().text).toContain("\n⚠️ У програмі є вправи, що навантажують плечі: «Жим лежачи». Змінити після тренування: /prohrama\n");
       bot.tg.calls.length = 0;
       await bot.tap(pick);
       expect(sent().at(-1)).toContain("⚠️ Враховано: плечі");

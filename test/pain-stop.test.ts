@@ -11,11 +11,13 @@ import { seedStatements } from "../scripts/seed-core";
 import { DAY, MIN, T0, createFlowBot } from "./flow-kit";
 import { OWNER, STRANGER, env, outgoingProblems, scriptedTelegram } from "./helpers";
 
-const TODAY =
-  "🛑 <b>Сьогодні більше не тренуйся</b>, навіть якщо вже минуло.\n\n" +
+const REST =
+  "🛑 <b>Поки не тренуйся</b>, навіть якщо вже минуло: після зупинки пройшло замало часу.\n\n" +
   "<b>Телефонуй 103</b> і не сідай за кермо, якщо болить або тисне в грудях, важко дихати, перекосило обличчя, плутається мова, ослабла чи оніміла одна сторона тіла або обидві ноги.\n\n" +
   "Сильний біль, оніміння, рука чи нога не рухається: до лікаря сьогодні.\n" +
-  "Запаморочення не минає або повертається - теж до лікаря.";
+  "Запаморочення не минає або повертається - теж до лікаря.\n" +
+  "Повертайся, коли нічого не болить.";
+const DOCTOR_FIRST = "Боліло чи тиснуло в грудях, щось німіло - спершу лікар, навіть якщо минуло. Паморочилось і повертається - теж.";
 
 const repo = createRepo(createDb(env.DB));
 const bot = createFlowBot({ noveltyEnabled: true });
@@ -81,7 +83,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("В1: тієї ж доби після 🛑 тренування не починається", () => {
+describe("В1: тієї ж доби й 12 годин після 🛑 тренування не починається", () => {
   // T0 - 11:53 за Києвом (UTC+3), тож доба закінчується о 21:00Z.
   const MIDNIGHT = Date.parse("2025-10-09T21:00:00Z");
 
@@ -93,7 +95,7 @@ describe("В1: тієї ж доби після 🛑 тренування не п
       bot.now = at;
       bot.tg.calls.length = 0;
       await bot.say("/trening");
-      expect(sent()).toEqual([TODAY]);
+      expect(sent()).toEqual([REST]);
       expect(bot.view().buttons).toEqual([]);
       expect(await workouts()).toHaveLength(1);
     }
@@ -108,8 +110,24 @@ describe("В1: тієї ж доби після 🛑 тренування не п
     await past({ hurt: 1 });
     bot.now = MIDNIGHT; // у Нью-Йорку ще 17:00
     await bot.say("/trening");
-    expect(sent()).toEqual([TODAY]);
+    expect(sent()).toEqual([REST]);
     bot.now = Date.parse("2025-10-10T04:00:00Z");
+    await bot.say("/trening");
+    expect(bot.view().text).toContain("🔥 <b>Розминка</b>");
+  });
+
+  it("🛑 о 23:55: опівночі ще рано, перші 12 годин - відмова, рівно через 12 - розминка", async () => {
+    const at = MIDNIGHT - 5 * MIN;
+    bot.now = at;
+    await past({ hurt: 1 });
+    for (const now of [MIDNIGHT + 5 * MIN, at + 12 * 60 * MIN - 1]) {
+      bot.now = now;
+      bot.tg.calls.length = 0;
+      await bot.say("/trening");
+      expect(sent()).toEqual([REST]);
+    }
+    expect(await workouts()).toHaveLength(1);
+    bot.now = at + 12 * 60 * MIN;
     await bot.say("/trening");
     expect(bot.view().text).toContain("🔥 <b>Розминка</b>");
   });
@@ -119,9 +137,9 @@ describe("В1: тієї ж доби після 🛑 тренування не п
     await bot.start();
     bot.now = MIDNIGHT + MIN;
     await stop("🏁");
-    bot.now = MIDNIGHT + 9 * 60 * MIN;
+    bot.now = MIDNIGHT + 13 * 60 * MIN; // понад 12 годин: тримає саме доба
     await bot.say("/trening");
-    expect(bot.view().text).toBe(TODAY);
+    expect(bot.view().text).toBe(REST);
   });
 
   it("🛑 без [🏁], тренування закрилось за часом - теж", async () => {
@@ -129,7 +147,7 @@ describe("В1: тієї ж доби після 🛑 тренування не п
     await stop();
     bot.now += 5 * 60 * MIN;
     await bot.say("/trening");
-    expect(bot.view().text).toBe(TODAY);
+    expect(bot.view().text).toBe(REST);
     expect((await workouts()).map((w) => w.status)).toEqual(["abandoned"]);
   });
 
@@ -311,6 +329,21 @@ describe("В2: після 🛑 бот не додає навантаження",
     expect((await program())[4]!.e).toBe(fit);
   });
 
+  it.each([["block", "a"], ["block", "b"], ["swap", "a"]] as const)("T3 картку «%s» (варіант %s), показану до 🛑, після неї не приймаємо; без 🛑 - приймаємо", async (kind, choice) => {
+    const press = async (stopped: boolean) => {
+      await bot.fresh();
+      await novel("some");
+      const to: [number, number, number][] = [[5, 5, 29]];
+      const id = (await repo.createNoveltyOffer(OWNER, { programId: (await repo.getActiveProgram(OWNER))!.id, kind, slotId: kind === "block" ? null : 5, payload: { a: to, b: kind === "block" ? to : [] } }, bot.now))!;
+      if (stopped) await past({ code: "B", hurt: 7 });
+      const was = await program();
+      await bot.tap(`z:o:${id}:${choice}`);
+      return { same: JSON.stringify(await program()) === JSON.stringify(was), status: (await all<{ s: string }>("SELECT status AS s FROM novelty_offers"))[0]!.s, answer: bot.answer() };
+    };
+    expect(await press(false)).toEqual({ same: false, status: choice, answer: undefined });
+    expect(await press(true)).toEqual({ same: true, status: "expired", answer: "Ця пропозиція вже неактуальна" });
+  });
+
   it("контроль: без 🛑 та сама картка приймається", async () => {
     await novel("some");
     const id = (await repo.createNoveltyOffer(OWNER, { programId: (await repo.getActiveProgram(OWNER))!.id, kind: "harder", slotId: 5, payload: { a: [[5, 5, 29]], b: [] } }, bot.now))!;
@@ -351,6 +384,17 @@ describe("В2, В3: свіжі вправи", () => {
     bot.now += 50 * DAY;
     await bot.say("/trening");
     expect(await fresh()).toEqual([]);
+  });
+
+  it.each(["sharp", "mild"] as const)("T2 спокійна сесія вправи до болю позначки не закриває (%s)", async (level) => {
+    await novel("more");
+    await past({ code: "B", calm: 7, done: true });
+    bot.now += DAY;
+    await past({ code: "B", hurt: 7, level });
+    bot.now += 20 * DAY;
+    expect(painGuard(await repo.getPainRows(OWNER), bot.now)).toEqual({ quiet: level === "sharp", open: new Set([7]), zones: ["knee"] });
+    await bot.say("/trening");
+    expect(await fresh()).toHaveLength(level === "sharp" ? 0 : 1);
   });
 
   /** Десять тренувань поспіль (A, B, A…): які слоти були свіжими; вправу, що боліла, пропускаємо - позначка лишається незакритою. */
@@ -425,8 +469,8 @@ describe("В4: нагадування й недільний звіт після 
   const FRI = Date.parse("2025-10-10T05:00:00Z");
   const MON = Date.parse("2025-10-13T05:00:00Z");
   const SUN = Date.parse("2025-10-12T16:00:00Z");
-  const LINE = "🩹 Минулого разу зупинились через самопочуття. Не минуло - не тренуйся, покажись лікарю.";
-  const REMIND = `${LINE}\nУсе минуло й нічого не болить - сьогодні за планом <b>Все тіло A (ноги, груди, спина)</b>: /trening`;
+  const LINE = `🩹 Минулого разу зупинились через самопочуття. Не минуло - не тренуйся, покажись лікарю.\n${DOCTOR_FIRST}`;
+  const REMIND = `${LINE}\nБуло інше, і все минуло - сьогодні за планом <b>Все тіло A (ноги, груди, спина)</b>: /trening`;
   let logs: ReturnType<typeof vi.spyOn>[] = [];
 
   beforeEach(async () => {
@@ -450,9 +494,11 @@ describe("В4: нагадування й недільний звіт після 
     ["нічого не було", async () => undefined, true],
     ["дискомфорт, а не 🛑", async () => run("UPDATE pain_events SET level = 'mild'"), false],
     ["спокійне готове", async () => past({ calm: 2, done: true }), false],
-    ["спокійне, але кинуте", async () => past({ calm: 2 }), true],
+    ["спокійне, але кинуте", async () => past({ calm: 2 }), false],
+    ["порожнє кинуте", async () => past(), true],
     ["готове, де все пропущено", async () => past({ calm: 2, skipped: true, done: true }), true],
-    ["готове, де знову боліло", async () => past({ calm: 2, hurt: 2, level: "mild", done: true }), true],
+    ["готове з дискомфортом", async () => past({ calm: 2, hurt: 2, level: "mild", done: true }), false],
+    ["ще одна 🛑", async () => past({ calm: 2, hurt: 2 }), true],
     ["спокійне готове іншої людини", async () => (await stranger(), past({ user: STRANGER, calm: 2, done: true })), true],
   ] as [string, () => Promise<unknown>, boolean][])("між 🛑 і понеділком: %s - порада: %s", async (_name, between, advice) => {
     await past({ hurt: 1 });
@@ -464,6 +510,27 @@ describe("В4: нагадування й недільний звіт після 
     expect(texts[0]!.startsWith(LINE)).toBe(advice);
     expect(texts[0]!.includes("🏋️ <b>Сьогодні тренування")).toBe(!advice);
     expect(/ кг|калібрування/.test(texts[0]!)).toBe(!advice);
+    // Розминка каже те саме: правило одне.
+    bot.now = MON;
+    await bot.say("/trening");
+    expect(bot.view().text.includes("🩹 Минулого разу зупинились")).toBe(advice);
+  });
+
+  it("T9 порада не має строку: через 32 дні без тренувань - та сама", async () => {
+    await past({ hurt: 1 });
+    await run("DELETE FROM reminders_sent");
+    expect((await tick(MON + 28 * DAY + 60 * MIN)).texts).toEqual([REMIND]); // 10 листопада вже зимовий час
+  });
+
+  it("T8 доба - за поясом людини: 🛑 о 00:30 за Нью-Йорком, нагадування о 18:00 того ж дня немає", async () => {
+    const at = Date.parse("2025-10-10T04:30:00Z"); // у Києві 07:30 п'ятниці, а о 18:00 за Нью-Йорком там уже субота
+    await run("UPDATE users SET tz = 'America/New_York', remind_time = '18:00'");
+    bot.now = at - 40 * MIN;
+    const w = (await repo.startWorkout(OWNER, (await dayOf(OWNER)).id, bot.now))!.workout.id;
+    await repo.recordPain(OWNER, w, { exerciseId: 1, level: "sharp", setsDone: 0, lighterKg: null }, at);
+    await repo.stopWorkout(OWNER, w, at);
+    expect((await tick(Date.parse("2025-10-10T22:00:00Z"))).texts).toEqual([]);
+    expect((await tick(Date.parse("2025-10-13T22:00:00Z"))).texts).toEqual([REMIND]);
   });
 
   it("🛑 після півночі в учорашньому тренуванні - зранку тієї ж доби не кличемо зовсім", async () => {
@@ -502,7 +569,7 @@ describe("В4: нагадування й недільний звіт після 
     await past({ hurt: 1 });
     const { texts, asked } = await report();
     expect(texts).toEqual([
-      `📊 <b>Тиждень 6–12 жовтня</b>\n${LINE}\nГотових тренувань цього тижня не було.\n⚖️ Середня вага <b>80,0 кг</b> (1 зваж.)\nУсе минуло й нічого не болить - далі: Все тіло A (ноги, груди, спина).`,
+      `📊 <b>Тиждень 6–12 жовтня</b>\n${LINE}\nГотових тренувань цього тижня не було.\n⚖️ Середня вага <b>80,0 кг</b> (1 зваж.)\nБуло інше, і все минуло - далі: Все тіло A (ноги, груди, спина).`,
     ]);
     expect(asked).toEqual([]);
   });
@@ -513,7 +580,7 @@ describe("В4: нагадування й недільний звіт після 
     await past({ code: "B", hurt: 7 });
     const first = await report();
     expect(first.texts).toEqual([
-      `📊 <b>Тиждень 6–12 жовтня</b>\n${LINE}\nТренувань: <b>1 з 3</b> · Підходів: <b>1</b> · Обсяг: <b>320 кг</b>\nУсе минуло й нічого не болить - далі: Все тіло B (ноги, спина, груди).`,
+      `📊 <b>Тиждень 6–12 жовтня</b>\n${LINE}\nТренувань: <b>1 з 3</b> · Підходів: <b>1</b> · Обсяг: <b>320 кг</b>\nБуло інше, і все минуло - далі: Все тіло B (ноги, спина, груди).`,
     ]);
     expect(first.asked).toEqual([]);
     await run("DELETE FROM reminders_sent");
@@ -534,7 +601,7 @@ describe("Д3, Д4", () => {
   it("Д3 розминка: лише сьогоднішні вправи й де змінити; день без вправ на обмеження - рядка немає", async () => {
     await repo.upsertProfile(OWNER, { limits: "knee", level: "mid", place: "gym" }, T0);
     await bot.say("/trening");
-    expect(warned()).toEqual(["⚠️ У програмі є вправи, що навантажують коліна: «Присідання зі штангою». Змінити: /prohrama"]);
+    expect(warned()).toEqual(["⚠️ У програмі є вправи, що навантажують коліна: «Присідання зі штангою». Змінити після тренування: /prohrama"]);
     await run("UPDATE workouts SET status = 'done', effort = 3, finished_at = 1");
     // У дні B коліна навантажує лише «Жим ногами» (слот 7): без нього рядка немає, хоч у дні A присідання лишились.
     await run("UPDATE program_exercises SET exercise_id = 25 WHERE id = 7");
@@ -544,6 +611,16 @@ describe("Д3, Д4", () => {
     expect(warned()).toEqual([]);
     await bot.say("/prohrama");
     expect(warned()).toEqual(["⚠️ У програмі є вправи, що навантажують коліна: «Присідання зі штангою»."]);
+  });
+
+  it("T7 розминка: замість звичної вправи сьогодні свіжа - про звичну не попереджаємо", async () => {
+    await repo.setNovelty(OWNER, "more", T0);
+    await repo.upsertProfile(OWNER, { limits: "back", level: "mid", place: "gym" }, T0);
+    // Слоти 3 і 4 - опори іншого дня: свіжою може стати лише вправа слота 5, «Скручування на блоці» [спина].
+    await run("UPDATE program_exercises SET exercise_id = id + 3 WHERE id IN (3, 4)");
+    await bot.say("/trening");
+    expect(await all("SELECT program_exercise_id AS slot FROM workout_slots WHERE fresh = 1")).toEqual([{ slot: 5 }]);
+    expect(warned()).toEqual(["⚠️ У програмі є вправи, що навантажують спину: «Присідання зі штангою», «Румунська тяга зі штангою». Змінити після тренування: /prohrama"]);
   });
 
   const KEEP = "Памʼятатиму про це 60 днів.";
@@ -621,7 +698,7 @@ describe("мутанти рецензента й борг N3, N4", () => {
     await bot.say("/trening");
     await bot.press("Коротше");
     expect(bot.view().text).toContain("⏱ Сьогодні коротко");
-    expect(lines()[1]).toBe("🩹 Минулого разу зупинились через самопочуття. Не минуло - тренування почекає.");
+    expect(lines().slice(1, 3)).toEqual(["🩹 Минулого разу зупинились через самопочуття. Не минуло - тренування почекає.", DOCTOR_FIRST]);
   });
 
   it("S4 нагадування таймера знає про дискомфорт: легша вага й «теж навантажує», як у /trening", async () => {
