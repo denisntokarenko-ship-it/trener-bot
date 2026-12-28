@@ -1505,9 +1505,9 @@ export function createRepo(db: Db) {
       return { marks, since: prev[0]?.at ?? 0 };
     },
 
-    /** Позначки «болить» у закінчених тренуваннях. */
-    async getPainRows(userId: number): Promise<PainRow[]> {
-      const { results } = await db.$client.prepare(`${PAIN_ROWS} AND w.status IN ('done', 'abandoned')`).bind(userId).all<PainMarkRow>();
+    /** Позначки «болить» у закінчених тренуваннях; `withActive` - і у відкритому. */
+    async getPainRows(userId: number, withActive = false): Promise<PainRow[]> {
+      const { results } = await db.$client.prepare(withActive ? PAIN_ROWS : `${PAIN_ROWS} AND w.status IN ('done', 'abandoned')`).bind(userId).all<PainMarkRow>();
       return results.map(toPain);
     },
 

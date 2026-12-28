@@ -736,9 +736,10 @@ describe("мутанти рецензента й борг N3, N4", () => {
 
   it("N3 🛑 були на кількох вправах - порада називає найсвіжішу", async () => {
     const advice = (name: string) => [`🩹 «${name}»: тут уже зупинялись через самопочуття. Покажись лікарю, перш ніж продовжувати.`];
-    expect(await sore([1, "sharp"], [3, "sharp"], [2, "mild"], [4, "mild"])).toEqual(advice("Тяга верхнього блока"));
+    // Вправ дня B в останньому тренуванні немає - 🛑 незакриті.
+    expect(await sore([7, "sharp"], [8, "sharp"], [2, "mild"], [4, "mild"])).toEqual(advice("Тяга горизонтального блока"));
     await bot.fresh();
-    expect(await sore([3, "sharp"], [1, "sharp"], [2, "mild"], [4, "mild"])).toEqual(advice("Присідання зі штангою"));
+    expect(await sore([8, "sharp"], [7, "sharp"], [2, "mild"], [4, "mild"])).toEqual(advice("Жим ногами"));
   });
 
   it("N4 🛑 разом із болем в іншій зоні - тиша: ні картки, ні поради", async () => {

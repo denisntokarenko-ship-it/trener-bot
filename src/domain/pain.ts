@@ -1,5 +1,5 @@
 // «Болить» (docs/spec/phase-8-pain.md): що мʼякше й наскільки легше. Чисті функції без I/O.
-import { PAIN_LIGHTER_PCT, PAIN_QUIET_MS, PAIN_REST_MS } from "../config";
+import { PAIN_LIGHTER_PCT, PAIN_QUIET_MS, PAIN_REST_MS, PAIN_TTL_MS } from "../config";
 import { analyzeSession, nextPrescription, type ProgressionExercise, type ProgressionSession, type ProgressionSlot } from "./progression";
 import { LIMITS, type Limit } from "./plan";
 import { ease } from "./return-break";
@@ -84,6 +84,16 @@ export function painGuard(rows: readonly PainRow[], now: number): PainGuard {
     open: new Set(open.map((r) => r.exerciseId)),
     zones: LIMITS.filter((l) => open.some((r) => r.stress === null || r.stress.includes(l))),
   };
+}
+
+/**
+ * 🛑, через яку замість картки бот радить лікаря (правило 11): за 60 днів, незакрита - хай яка зона - або на ту саму зону `zones`,
+ * якої стосується картка. Навантаження невідоме (вправи чи картки) - вважаємо, що зона та сама. Кілька - найсвіжіша; немає - null.
+ */
+export function blockingStop(rows: readonly PainRow[], zones: Stress, now: number): PainRow | null {
+  const same = (r: PainRow): boolean => r.stress === null || zones === null || r.stress.some((s) => zones.includes(s));
+  const stops = rows.filter((r) => r.level === "sharp" && r.createdAt >= now - PAIN_TTL_MS && (r.open || same(r)));
+  return stops.sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
 }
 
 /**

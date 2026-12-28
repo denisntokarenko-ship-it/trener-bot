@@ -15,7 +15,7 @@ import {
   liftScreen, limitsScreen, newPlanKeyboard, noteScreen, numberScreen, parseOb, planAcceptedText, planScreen, profileScreen,
   resumeScreen, welcomeScreen, type Screen,
 } from "./onboarding-view";
-import { limitKeyboard, limitLine, stopAdvice } from "./limit-warning";
+import { cardAdvice, limitKeyboard, limitLine, stopAdvice } from "./limit-warning";
 import { PLAN_CB, parseLimitCb } from "./pain-view";
 import { SOMETHING_WRONG, dayLabel, greeting, remindersSetLine, settingsDaysReset } from "./texts";
 
@@ -225,8 +225,8 @@ export function createOnboardingFlow(repo: Repo, now: () => number) {
       await dropKeyboard(ctx);
       return;
     }
-    // Картку могли показати ще до 🛑: у мить натискання перевіряємо знову, і тоді ні обмеження, ні плану.
-    const advice = await stopAdvice(repo, userId, now());
+    // Картку могли показати ще до 🛑: у мить натискання перевіряємо знову (і відкрите тренування), і тоді ні обмеження, ні плану.
+    const advice = await cardAdvice(repo, await repo.getPainRows(userId, true), [cb.flag], now());
     if (advice !== null) {
       await dropKeyboard(ctx);
       await ctx.reply(advice);

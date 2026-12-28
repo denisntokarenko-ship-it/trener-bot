@@ -6,7 +6,7 @@ import { parseLimits, type Repo, type Workout } from "../db/repo";
 import { candidates, rankPool } from "../domain/novelty";
 import { PAIN_HOLD, isSofter, painGuard, repeatedlyHurt, restrictionFrom, type PainGuard, type PainRow } from "../domain/pain";
 import { planProfile } from "./novelty-flow";
-import { stopAdvice } from "./limit-warning";
+import { cardAdvice } from "./limit-warning";
 import { limitCardCb } from "./pain-view";
 import { PAIN_CARD_BTN, PAIN_LIMIT_BTN, painCardText, painLimitText, painSharpCardText } from "./texts";
 
@@ -71,8 +71,8 @@ export function createPainCard(repo: Repo, now: () => number) {
     const found = restrictionFrom(marks, since, stress, parseLimits(profile?.limits));
     if (!found) return null;
     const { flag } = found;
-    // Пораду Е2 не помʼякшуємо: після 🛑 не пропонуємо тренуватись за новим планом, а кажемо показатись лікарю.
-    const advice = await stopAdvice(repo, userId, now());
+    // Пораду Е2 не помʼякшуємо: 🛑 незакрита або на ту саму зону - не пропонуємо тренуватись за новим планом, а кажемо показатись лікарю.
+    const advice = await cardAdvice(repo, marks, [flag], now());
     if (advice !== null) return { send: async (ctx) => void (await ctx.reply(advice)) };
     const names = new Map((await repo.getExercises(found.ids)).map((e) => [e.id, e.nameUk]));
     const text = painLimitText(names.get(found.ids[0])!, names.get(found.ids[1])!, flag);
