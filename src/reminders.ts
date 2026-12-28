@@ -214,7 +214,8 @@ async function processPair(c: PairCtx, user: UserRow, kind: ReminderKind, date: 
   // Після 🛑 (phase-8-pain.md, правила 8 і 10): доки /trening відмовляє, не кличемо зовсім, далі - порада замість заклику. Збій читання - виняток до
   // заявки: наступний тік спробує знову, а звичайного заклику не буде.
   const stop = kind === "train" || kind === "report" ? await c.repo.getStopState(user.id) : null;
-  if (kind === "train" && restingAfterStop(stop!.lastAt, c.now, user.tz)) return "skipped";
+  const resting = stop !== null && restingAfterStop(stop.lastAt, c.now, user.tz);
+  if (kind === "train" && resting) return "skipped";
   const stopped = stop?.pending ?? false;
   // Недільний звіт: дані й коментар ШІ — ДО заявки, після `wanted` (спека 4.3): виклик не подовжує вікно «заявлено, ще не надіслано».
   // Коментар ніколи не кидає й не блокує звіт: будь-яка відмова → звіт без коментаря. Коли заявку перехопив інший тік, виклик марний (≈ $0,003) — прийнято.
@@ -236,7 +237,7 @@ async function processPair(c: PairCtx, user: UserRow, kind: ReminderKind, date: 
           ? await buildTrain(c.repo, user.id, program, c.now, c.noveltyEnabled, stopped)
           : kind === "trend"
             ? trendText({ from: formatKg(trend!.proposal.avg1Dg), to: formatKg(trend!.proposal.avg0Dg), pace: formatPace(trend!.proposal.paceCenti), delta: trend!.proposal.delta, oldKcal: trend!.oldKcal, newKcal: trend!.proposal.newKcal, carbsDeltaG: trend!.proposal.carbsDeltaG })
-            : weeklyReportText(report!, stopped);
+            : weeklyReportText(report!, stopped, resting);
   } catch (e) {
     await c.repo.releaseReminder(user.id, kind, date); // до відправки — недоставка визначена
     throw e;

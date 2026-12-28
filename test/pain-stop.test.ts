@@ -574,6 +574,24 @@ describe("В4: нагадування й недільний звіт після 
     expect(asked).toEqual([]);
   });
 
+  // Звіт іде в неділю о 19:00: «ще рано» тоді - це 🛑 тієї ж неділі (8.2d).
+  it.each([
+    ["у неділю о 18:00", "2025-10-12T15:00:00Z", false],
+    ["у неділю о 00:10, тренування почали в суботу", "2025-10-11T21:10:00Z", false],
+    ["у суботу о 23:55", "2025-10-11T20:55:00Z", true],
+  ])("🛑 %s: порада у звіті є, наступний день - лише коли вже можна", async (_name, at, shown) => {
+    await past({ calm: 2, done: true });
+    bot.now = Date.parse(at);
+    const w = (await repo.startWorkout(OWNER, (await dayOf(OWNER, "B")).id, bot.now - 40 * MIN))!.workout.id;
+    await repo.recordPain(OWNER, w, { exerciseId: 7, level: "sharp", setsDone: 0, lighterKg: null }, bot.now);
+    await repo.stopWorkout(OWNER, w, bot.now);
+    const { texts, asked } = await report();
+    expect(texts).toEqual([
+      `📊 <b>Тиждень 6–12 жовтня</b>\n${LINE}\nТренувань: <b>1 з 3</b> · Підходів: <b>1</b> · Обсяг: <b>320 кг</b>${shown ? "\nБуло інше, і все минуло - далі: Все тіло B (ноги, спина, груди)." : ""}`,
+    ]);
+    expect(asked).toEqual([]);
+  });
+
   it("звіт із готовими: цифри лишаються, заклику /trening немає; після спокійного - звіт звичайний, із коментарем", async () => {
     await past({ calm: 2, done: true });
     bot.now += DAY;

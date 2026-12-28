@@ -1130,8 +1130,11 @@ export interface WeeklyReportTextModel {
   comment?: string | null;
 }
 
-/** `stopped` - останнє тренування зупинено через 🛑: порада замість заклику. Окремо від моделі, бо її поля йдуть у запит до ШІ. */
-export function weeklyReportText(m: WeeklyReportTextModel, stopped = false): string {
+/**
+ * `stopped` - останнє тренування зупинено через 🛑: порада замість заклику; `resting` - тренуватись ще рано (`restingAfterStop`), тож і
+ * наступного дня не називаємо. Окремо від моделі, бо її поля йдуть у запит до ШІ.
+ */
+export function weeklyReportText(m: WeeklyReportTextModel, stopped = false, resting = false): string {
   const lines = [`📊 <b>Тиждень ${weekRangeLabel(m.weekStart, m.weekEnd)}</b>`, ...(stopped ? [STOP_PENDING] : [])];
   const next = m.next && !stopped ? `${esc(m.next)} — /trening` : "";
   if (m.workouts === 0 && stopped) lines.push("Готових тренувань цього тижня не було.");
@@ -1147,7 +1150,7 @@ export function weeklyReportText(m: WeeklyReportTextModel, stopped = false): str
   }
   if (m.comment) lines.push(`💬 ${esc(m.comment)}`);
   if (m.workouts > 0 && next) lines.push(`Далі: ${next}`);
-  if (stopped && m.next) lines.push(`${ALL_CLEAR} далі: ${esc(m.next)}.`);
+  if (stopped && !resting && m.next) lines.push(`${ALL_CLEAR} далі: ${esc(m.next)}.`);
   return clip(lines.join("\n"));
 }
 
