@@ -246,8 +246,8 @@ describe("P8.2.1–P8.2.7 зупинитись", () => {
     bot.now += 5 * 60 * 60_000;
     await hurts();
     await bot.press("🛑");
-    await bot.say("/trening"); // минуло понад 4 год: чинне закриття за часом
-    expect((await workouts()).map((w) => w.status)).toEqual(["abandoned", "active"]);
+    await bot.say("/trening"); // минуло понад 4 год: чинне закриття за часом, а нового тієї ж доби немає (R-8, В1)
+    expect((await workouts()).map((w) => w.status)).toEqual(["abandoned"]);
   });
 
   it("P8.2.7 [↩️ Помилково]: 🛑 знято, раніша позначка про дискомфорт лишилась, екран із тим самим вибором", async () => {
@@ -513,6 +513,7 @@ describe("P8.2.4 Е2 приходить завжди", () => {
     expect(bot.view().text).toBe(E2);
     await bot.press("🏁");
     expect(bot.view().text).toBe(E3_SHARP.replace(" Цей день повториться наступного разу.", ""));
+    bot.now += DAY; // тієї ж доби тренування не починається (R-8, В1)
     await bot.say("/trening");
     expect(bot.view().text).not.toContain("оцінка");
     expect((await all<{ code: string }>("SELECT d.code FROM workouts w JOIN program_days d ON d.id = w.program_day_id ORDER BY w.id")).map((r) => r.code)).toEqual(["A", "B"]);

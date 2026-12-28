@@ -3,6 +3,7 @@ import { PAIN_LIGHTER_PCT } from "../config";
 import { analyzeSession, nextPrescription, type ProgressionExercise, type ProgressionSession, type ProgressionSlot } from "./progression";
 import { LIMITS, type Limit } from "./plan";
 import { ease } from "./return-break";
+import { localDate } from "./time";
 
 /** Позначка сьогоднішнього тренування; `setsDone` - скільки підходів вправи вже було записано. */
 export interface PainEvent {
@@ -129,6 +130,9 @@ export function limitConflicts(slots: readonly { name: string; stress: readonly 
   if (bad.length === 0) return null;
   return { flags: LIMITS.filter((l) => limits.includes(l) && bad.some((s) => s.stress.includes(l))), names: [...new Set(bad.map((s) => s.name))] };
 }
+
+/** 🛑 натиснуто цієї ж локальної доби: сьогодні вже не тренуємось. */
+export const stoppedToday = (lastAt: number | null, now: number, tz: string): boolean => lastAt !== null && localDate(lastAt, tz) === localDate(now, tz);
 
 /** 80 % від призначення «ніби болю не було». */
 export const easedByPain = (usual: Level, ex: ProgressionExercise, slot: ProgressionSlot): Level => ease({ weightKg: usual.weightKg, targetReps: usual.targetReps }, PAIN_LIGHTER_PCT, ex, slot);

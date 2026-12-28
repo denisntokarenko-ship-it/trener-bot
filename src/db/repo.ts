@@ -1496,6 +1496,27 @@ export function createRepo(db: Db) {
       return rows[0]?.stopped === 1;
     },
 
+    /**
+     * Чи зупинялась людина (🛑) і чи вже повернулась: `lastAt` - коли натиснуто востаннє, `pending` - після якоїсь 🛑 ще немає
+     * готового тренування без болю з хоч одним зробленим підходом. Немає 🛑 - null і false.
+     */
+    async getStopState(userId: number): Promise<{ tz: string | null; lastAt: number | null; pending: boolean }> {
+      const row = await db.$client
+        .prepare(
+          `SELECT u.tz,
+                  (SELECT MAX(pn.created_at) FROM pain_events pn WHERE pn.user_id = u.id AND pn.level = 'sharp') AS last_at,
+                  EXISTS (SELECT 1 FROM pain_events pn JOIN workouts w ON w.id = pn.workout_id
+                    WHERE pn.user_id = u.id AND pn.level = 'sharp' AND NOT EXISTS (
+                      SELECT 1 FROM workouts c WHERE c.user_id = u.id AND c.status = 'done' AND c.started_at > w.started_at
+                        AND EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = c.id AND s.skipped = 0)
+                        AND NOT EXISTS (SELECT 1 FROM pain_events p WHERE p.workout_id = c.id))) AS pending
+           FROM users u WHERE u.id = ?`,
+        )
+        .bind(userId)
+        .first<{ tz: string; last_at: number | null; pending: number }>();
+      return { tz: usableTz(row?.tz), lastAt: row?.last_at ?? null, pending: row?.pending === 1 };
+    },
+
     /** Вправи з позначкою «болить» (позначки живуть 60 днів). */
     async getPainExerciseIds(userId: number): Promise<number[]> {
       return (await db.selectDistinct({ id: painEvents.exerciseId }).from(painEvents).where(eq(painEvents.userId, userId)).all()).map((r) => r.id);
