@@ -1,5 +1,5 @@
 // «Болить» (docs/spec/phase-8-pain.md): що мʼякше й наскільки легше. Чисті функції без I/O.
-import { PAIN_LIGHTER_PCT, PAIN_QUIET_MS } from "../config";
+import { PAIN_LIGHTER_PCT, PAIN_QUIET_MS, PAIN_REST_MS } from "../config";
 import { analyzeSession, nextPrescription, type ProgressionExercise, type ProgressionSession, type ProgressionSlot } from "./progression";
 import { LIMITS, type Limit } from "./plan";
 import { ease } from "./return-break";
@@ -163,8 +163,9 @@ export function limitConflicts(slots: readonly { name: string; stress: readonly 
   return { flags: LIMITS.filter((l) => limits.includes(l) && bad.some((s) => s.stress.includes(l))), names: [...new Set(bad.map((s) => s.name))] };
 }
 
-/** 🛑 натиснуто цієї ж локальної доби: сьогодні вже не тренуємось. */
-export const stoppedToday = (lastAt: number | null, now: number, tz: string): boolean => lastAt !== null && localDate(lastAt, tz) === localDate(now, tz);
+/** Після 🛑 ще рано тренуватись: та сама локальна доба або минуло менше `PAIN_REST_MS` (🛑 о 23:55 діє й о 00:05). */
+export const restingAfterStop = (lastAt: number | null, now: number, tz: string): boolean =>
+  lastAt !== null && (localDate(lastAt, tz) === localDate(now, tz) || now - lastAt < PAIN_REST_MS);
 
 /** 80 % від призначення «ніби болю не було». */
 export const easedByPain = (usual: Level, ex: ProgressionExercise, slot: ProgressionSlot): Level => ease({ weightKg: usual.weightKg, targetReps: usual.targetReps }, PAIN_LIGHTER_PCT, ex, slot);

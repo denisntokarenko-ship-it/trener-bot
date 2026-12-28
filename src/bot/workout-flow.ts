@@ -6,7 +6,7 @@ import { NOVELTY_ENABLED, STALE_AFTER_MS } from "../config";
 import { noveltyLevel, referenceExercises, shortPlan } from "../domain/novelty";
 import { nextDayCode } from "../domain/progression";
 import { MAX_WEIGHT_KG, parseCb, type Cb } from "./callbacks";
-import { sharedStress, stoppedToday } from "../domain/pain";
+import { restingAfterStop, sharedStress } from "../domain/pain";
 import { chooseFresh, createNoveltyFlow } from "./novelty-flow";
 import { createPainCard, parseCardCb } from "./pain-card";
 import { limitKeyboard, limitLine, todayLimitLine } from "./limit-warning";
@@ -19,7 +19,7 @@ import { addDays, localDate } from "../domain/time";
 import { ageFromBirthYear, heavyGroup, rampSets, warmupPulse } from "../domain/warmup";
 import { unitsOf } from "../domain/units";
 import { PROGRESS_BACK_CB, PROGRESS_RECENT_CB, fullProgressText, programText, progressKeyboard, progressText, recentKeyboard, weightModel } from "./progress-view";
-import { NOVELTY_STALE, PROGRESS_EMPTY, WEIGHT_STALE, lateRatingText, recordReps, recordWeight, stoppedTodayText, weightEcho, withRestHint } from "./texts";
+import { NOVELTY_STALE, PROGRESS_EMPTY, WEIGHT_STALE, lateRatingText, recordReps, recordWeight, stoppedRecentlyText, weightEcho, withRestHint } from "./texts";
 import { restDueAt, restHhmm, slotOrder, type RestTimerPort, type ScreenView } from "../domain/rest";
 import {
   ANSWER,
@@ -747,10 +747,10 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       // Профіль і пояс потрібні розминці нового тренування; рівень новизни читається тим самим запитом.
       let about: { profile: Awaited<ReturnType<Repo["getProfile"]>>; tz: string } | null = null;
       if (!workout) {
-        // 🛑 сьогодні: нового тренування цієї доби не починаємо (Е2 каже те саме).
+        // 🛑 сьогодні чи менш як 12 годин тому: нового тренування не починаємо (Е2 каже те саме).
         const stop = await repo.getStopState(userId);
-        if (stoppedToday(stop.lastAt, now(), stop.tz ?? "Europe/Kyiv")) {
-          await ctx.reply(stoppedTodayText());
+        if (restingAfterStop(stop.lastAt, now(), stop.tz ?? "Europe/Kyiv")) {
+          await ctx.reply(stoppedRecentlyText());
           return;
         }
         // Останнє пройдено до кінця, та оцінку забуто: спершу вона, інакше тренування випало б зі звіту.

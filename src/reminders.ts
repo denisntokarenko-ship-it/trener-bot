@@ -9,7 +9,7 @@ import type { ActiveProgram, ProgramDay, Repo } from "./db/repo";
 import type { ReminderKind } from "./db/schema";
 import { nextDayCode } from "./domain/progression";
 import { formatPace, trendProposal, type Goal, type TrendProposal } from "./domain/nutrition";
-import { stoppedToday } from "./domain/pain";
+import { restingAfterStop } from "./domain/pain";
 import { dueReminders, parseTrainingDays } from "./domain/reminders";
 import { addDays, localDate, localDayStartUtc, localTimeUtc } from "./domain/time";
 import { unitsOf } from "./domain/units";
@@ -211,10 +211,10 @@ async function processPair(c: PairCtx, user: UserRow, kind: ReminderKind, date: 
   }
   const program = kind === "weigh" || kind === "trend" ? null : await c.repo.getActiveProgram(user.id);
   if (kind !== "trend" && !(await wanted(c.repo, user, kind, date, program))) return "skipped";
-  // Після 🛑 (phase-8-pain.md, правило 10): того ж дня не кличемо зовсім, далі - порада замість заклику. Збій читання - виняток до
+  // Після 🛑 (phase-8-pain.md, правила 8 і 10): доки /trening відмовляє, не кличемо зовсім, далі - порада замість заклику. Збій читання - виняток до
   // заявки: наступний тік спробує знову, а звичайного заклику не буде.
   const stop = kind === "train" || kind === "report" ? await c.repo.getStopState(user.id) : null;
-  if (kind === "train" && stoppedToday(stop!.lastAt, c.now, user.tz)) return "skipped";
+  if (kind === "train" && restingAfterStop(stop!.lastAt, c.now, user.tz)) return "skipped";
   const stopped = stop?.pending ?? false;
   // Недільний звіт: дані й коментар ШІ — ДО заявки, після `wanted` (спека 4.3): виклик не подовжує вікно «заявлено, ще не надіслано».
   // Коментар ніколи не кидає й не блокує звіт: будь-яка відмова → звіт без коментаря. Коли заявку перехопив інший тік, виклик марний (≈ $0,003) — прийнято.
