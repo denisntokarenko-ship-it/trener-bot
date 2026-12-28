@@ -238,7 +238,7 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
       const { catalog } = context;
       const from = offer.payload[choice][0]?.[1];
       if (!novelty && from !== undefined) {
-        const advice = await cardAdvice(repo, context.pain, (await repo.getStress([from])).get(from) ?? null, now(), from);
+        const advice = await cardAdvice(repo, context.pain, (await repo.getStress([from])).get(from) ?? null, now());
         if (advice !== null) {
           await repo.expireNoveltyOffer(userId, id, now());
           await quietEdit(() => ctx.editMessageReplyMarkup());

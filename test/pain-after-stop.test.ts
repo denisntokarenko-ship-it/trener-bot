@@ -302,6 +302,7 @@ describe("(в) повна вага після 🛑 - за два спокійн�
     expect(await before()).toEqual([60, 7]);
     await calm(1, { hurt: [[1, "mild"]] });
     expect(await next(1)).toEqual([45, 6]);
+    expect((await repo.getPrescriptionHistory(OWNER, 1, 12, "skip")).halfway).toBeNull();
     await calm();
     expect(await next(1)).toEqual([60, 7]);
   });
@@ -383,6 +384,16 @@ describe("(в) повна вага після 🛑 - за два спокійн�
     expect(path).toEqual(then);
   });
 
+  it("власна вага: менше повторів, ніж просили, - її вибір, далі звичайна прогресія", async () => {
+    await session({ code: "B", reps: (x, t) => (x === 10 ? 11 : t) });
+    await stopOn(10, { code: "B" });
+    expect(await next(10)).toEqual([0, 9]);
+    await calm(10, { reps: (x, t) => (x === 10 ? 8 : t) });
+    expect(await next(10)).toEqual([0, 9]);
+    await calm(10);
+    expect(await next(10)).toEqual([0, 10]);
+  });
+
   it("не вийшло й на 45 - лишаємось на 45, без проміжної", async () => {
     await before();
     await stopOn(1);
@@ -417,6 +428,15 @@ describe("(в) повна вага після 🛑 - за два спокійн�
     bot.now -= 18 * DAY; // 15 днів: перерва дала б ті самі 50 - пояснює її рядок
     const q = await prescribeSlot(repo, OWNER, s.exercise, s, bot.now, true);
     expect([q.weightKg, q.easedFrom?.weightKg, q.pain]).toEqual([50, 60, null]);
+    // Жим ногами 15 кг із кроком 5: перерва лишила б 15 і зняла повтори, після 🛑 легше - ще раз 10, і пояснює це рядок про зупинку.
+    await bot.fresh();
+    await before(7, [15, 8]);
+    await stopOn(7, { code: "B" });
+    await calm(7);
+    bot.now += 9 * DAY;
+    const leg = (await repo.getProgramDay(OWNER, "B"))!.slots.find((x) => x.exercise.id === 7)!;
+    const r = await prescribeSlot(repo, OWNER, leg.exercise, leg, bot.now, true);
+    expect([r.reason, r.weightKg, r.easedFrom, r.pain]).toEqual(["return", 10, null, { level: "sharp", lighter: true, back: "weight" }]);
   });
 
   it.each([
@@ -526,6 +546,11 @@ describe("(в) повна вага після 🛑 - за два спокійн�
     expect(calmLeft([4, 6, 8], [m(3), m(5, "mild")])).toEqual({ before: [2, 2, 1], now: 0 });
     expect(calmLeft([4, 6, 8], [m(3), m(7, "mild")])).toEqual({ before: [2, 1, 1], now: 0 });
     expect(calmLeft([4], [m(3), m(5, "mild")]).now).toBe(2);
+  });
+
+  it("halfwayStep: повторів узято менше за найменші в програмі - нижче за них не опускаємось", () => {
+    const ex = { weightStepKg: 0, minWeightKg: 0 };
+    expect(halfwayStep({ weightKg: 0, targetReps: 5 }, { weightKg: 0, targetReps: 8 }, ex, { repMin: 8, repMax: 12 })).toEqual({ weightKg: 0, targetReps: 8 });
   });
 
   it("halfwayStep: для будь-яких ваг проміжна не нижча за взяте й не повна; узяли повну - кроку немає", () => {
