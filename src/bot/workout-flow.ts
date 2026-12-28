@@ -273,7 +273,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       canPostpone: canPostpone(day, sets, slot),
       strain: await strain(day, exercise.id),
       // Свою більшу вагу поставила людина - «починаємо легше» вже неправда.
-      painBefore: pres.pain && { sharp: pres.pain.level === "sharp", lighter: pres.pain.lighter && weightKg <= pres.weightKg },
+      painBefore: pres.pain?.back ? (weightKg <= pres.weightKg ? { back: pres.pain.back } : null) : pres.pain && { sharp: pres.pain.level === "sharp", lighter: pres.pain.lighter && weightKg <= pres.weightKg },
       novelty: fresh,
       // Нової вправи людина ще не бачила: техніку показуємо одразу.
       showCues: o.cues ?? (fresh !== null && pres.last.length === 0),

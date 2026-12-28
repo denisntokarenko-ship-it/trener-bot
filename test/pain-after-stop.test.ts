@@ -3,8 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDb } from "../src/db/client";
 import { createRepo } from "../src/db/repo";
+import { runTool } from "../src/ai/tools";
 import { prescribeSlot } from "../src/bot/prescribe";
-import { blockingStop, type PainRow } from "../src/domain/pain";
+import { blockingStop, calmLeft, type PainRow } from "../src/domain/pain";
+import { halfwayStep } from "../src/domain/return-break";
 import { DAY, T0, createFlowBot } from "./flow-kit";
 import { OWNER, env, outgoingProblems } from "./helpers";
 
@@ -24,6 +26,10 @@ interface SessionOpts {
   /** Що людина взяла насправді; типово - як призначено. */
   kg?: (exercise: number, target: number) => number;
   reps?: (exercise: number, target: number) => number;
+  /** «Коротше»: у вправи один підхід. */
+  cut?: number;
+  /** Замість вправи зробили іншу (свіжу чи заміну). */
+  other?: [exercise: number, instead: number];
   /** Оцінку поставлено кнопкою. */
   tap?: boolean;
   /** Кинуте, а не готове. */
@@ -34,7 +40,9 @@ interface SessionOpts {
 async function session(o: SessionOpts = {}): Promise<string[]> {
   const day = (await repo.getProgramDay(OWNER, o.code ?? "A"))!;
   const w = (await repo.startWorkout(OWNER, day.id, bot.now))!.workout.id;
-  for (const s of day.slots) {
+  if (o.cut) await run("UPDATE workout_slots SET sets = 1 WHERE workout_id = ? AND exercise_id = ?", w, o.cut);
+  if (o.other) await run("UPDATE workout_slots SET exercise_id = ?, fresh = 1 WHERE workout_id = ? AND exercise_id = ?", o.other[1], w, o.other[0]);
+  for (const s of (await repo.getWorkoutDay(OWNER, (await repo.getActiveWorkout(OWNER))!))!.slots) {
     const e = s.exercise.id;
     const p = await prescribeSlot(repo, OWNER, s.exercise, s, bot.now, true);
     const skipped = o.skip?.includes(e) ?? false;
@@ -248,5 +256,294 @@ describe("(б) картка заміни після 🛑", () => {
     bot.tg.calls.length = 0;
     await bot.tap(no);
     expect([sent(), bot.view().text, await offers()]).toEqual([[], "👌 Лишаємо як є.", ["keep"]]);
+  });
+});
+
+describe("(в) повна вага після 🛑 - за два спокійні тренування", () => {
+  const WEIGHT = "🩹 Після зупинки повертаємо вагу поступово, сьогодні вона ще не повна. Заболить - зупинись.";
+  const REPS = "🩹 Після зупинки повертаємо повтори поступово, сьогодні їх ще менше. Заболить - зупинись.";
+  const codeOf = (e: number): "A" | "B" => (e <= 5 ? "A" : "B");
+  const next = async (e: number): Promise<[number, number]> => {
+    const s = (await repo.getProgramDay(OWNER, codeOf(e)))!.slots.find((x) => x.exercise.id === e)!;
+    const p = await prescribeSlot(repo, OWNER, s.exercise, s, bot.now, true);
+    return [p.weightKg, p.targetReps];
+  };
+  const kg = async (e = 1) => (await next(e))[0];
+  /** Стартова вага з анкети й одне спокійне тренування: далі 60 × 7. */
+  const before = async (e = 1, start?: [number, number]) => {
+    if (start) await repo.setStartWeight(OWNER, e, start[0], start[1], T0);
+    await session({ code: codeOf(e), ...(start ? { reps: (x: number, t: number) => (x === e ? start[1] : t) } : {}) });
+    return next(e);
+  };
+  const calm = (e = 1, o: SessionOpts = {}) => session({ code: codeOf(e), ...o });
+
+  it.each([
+    ["присідання 60 кг", 1, [60, 6], [45, 6], [50, 6], [60, 7]],
+    ["жим лежачи 100 кг", 2, [100, 8], [80, 6], [90, 6], [100, 9]],
+    ["гантелі 24 кг", 4, [24, 8], [18, 8], [20, 8], [24, 9]],
+    ["гантелі 10 кг: проміжної за кроком 2 кг немає - ще раз легша", 4, [10, 8], [8, 8], [8, 8], [10, 9]],
+    ["жим ногами 20 кг: проміжної за кроком 5 кг немає", 7, [20, 8], [15, 8], [15, 8], [20, 9]],
+    ["тренажер 10 кг: легшої ваги немає - повтори", 9, [10, 11], [10, 9], [10, 10], [10, 12]],
+    ["тренажер 5 кг: між повторами проміжної немає", 9, [5, 8], [5, 8], [5, 8], [5, 9]],
+    ["власна вага: лише повтори", 10, [0, 11], [0, 9], [0, 10], [0, 12]],
+  ] as [string, number, [number, number], [number, number], [number, number], [number, number]][])("%s", async (_name, e, start, eased, half, full) => {
+    if (start[0] === 0) await session({ code: "B", reps: (x, t) => (x === e ? start[1] : t) });
+    else await before(e, start);
+    expect(await next(e)).toEqual(full);
+    await stopOn(e, { code: codeOf(e) });
+    expect(await next(e)).toEqual(eased);
+    await calm(e);
+    expect(await next(e)).toEqual(half);
+    await calm(e);
+    expect(await next(e)).toEqual(full); // рівно те, що було б без болю
+  });
+
+  it("після дискомфорту - один крок, як і було: 45, далі повна", async () => {
+    expect(await before()).toEqual([60, 7]);
+    await calm(1, { hurt: [[1, "mild"]] });
+    expect(await next(1)).toEqual([45, 6]);
+    await calm();
+    expect(await next(1)).toEqual([60, 7]);
+  });
+
+  it.each(["mild", "sharp"] as const)("біль на проміжному кроці (%s): знову 45 і ще два спокійні", async (level) => {
+    await before();
+    await stopOn(1);
+    await calm();
+    expect(await kg()).toBe(50);
+    await calm(1, { hurt: [[1, level]], stop: level === "sharp" });
+    const path = [await kg()];
+    for (let i = 0; i < 3; i++) {
+      await calm();
+      path.push(await kg());
+    }
+    expect(path.slice(0, 3)).toEqual([45, 50, 60]);
+    expect(path[3]).toBe(60);
+  });
+
+  it("друга 🛑 на 45 і дискомфорт уже після повернення: перше - спочатку, друге - один крок", async () => {
+    await before();
+    await stopOn(1);
+    await stopOn(1);
+    await calm();
+    expect(await kg()).toBe(50);
+    await calm();
+    expect(await kg()).toBe(60);
+    await calm(1, { hurt: [[1, "mild"]] });
+    expect(await kg()).toBe(45);
+    await calm();
+    expect(await kg()).toBe(60);
+  });
+
+  it("пропущена вправа й інша замість неї спокійним тренуванням не рахуються - на жодному кроці", async () => {
+    await before();
+    await stopOn(1);
+    for (const o of [{ skip: [1] }, { other: [1, 11] as [number, number] }]) {
+      await calm(1, o);
+      expect(await kg()).toBe(45);
+    }
+    await calm();
+    for (const o of [{ skip: [1] }, { other: [1, 11] as [number, number] }]) {
+      await calm(1, o);
+      expect(await kg()).toBe(50);
+    }
+    await calm();
+    expect(await kg()).toBe(60);
+  });
+
+  it("кинуте, але зроблене без болю - спокійне; скорочене («Коротше») - теж", async () => {
+    await before();
+    await stopOn(1);
+    await calm(1, { stop: true });
+    expect(await kg()).toBe(50);
+    await calm();
+    expect(await kg()).toBe(60);
+    await stopOn(1);
+    await calm(1, { cut: 1 });
+    expect(await kg()).toBe(50);
+    await calm(1, { cut: 1 });
+    expect(await kg()).toBeGreaterThanOrEqual(60);
+  });
+
+  it.each([
+    ["55 замість 45: нижче за взяте не даємо, але й повної ще ні", [55], [55, 60]],
+    ["60 замість 45: людина вже на повній - повернення закінчено", [60], [60]],
+    ["30 замість 45: її вибір, далі звичайна прогресія від 30", [30], [30, 30]],
+    ["45 і ще раз 45 замість 50: далі від 45", [45, 45], [45]],
+    ["45, а тоді 60 замість 50: повна", [45, 60], [60]],
+  ] as [string, number[], number[]][])("людина сама ставить вагу: %s", async (_name, took, then) => {
+    await before();
+    await stopOn(1);
+    for (const w of took) await calm(1, { kg: (e, t) => (e === 1 ? w : t) });
+    const path = [];
+    for (let i = 0; i < then.length; i++) {
+      path.push(await kg());
+      await calm();
+    }
+    expect(path).toEqual(then);
+  });
+
+  it("не вийшло й на 45 - лишаємось на 45, без проміжної", async () => {
+    await before();
+    await stopOn(1);
+    await calm(1, { reps: (e, t) => (e === 1 ? 4 : t) });
+    expect(await next(1)).toEqual([45, 6]);
+  });
+
+  it("калібрування: рівня до болю немає - від узятої звичайною прогресією; боліло вже в першому тренуванні - рівнем стає вага з нього", async () => {
+    await stopOn(1); // вагу 60 назвали в анкеті, вправи ще не робили
+    expect(await next(1)).toEqual([45, 6]);
+    await calm();
+    expect(await next(1)).toEqual([45, 7]);
+    await bot.fresh();
+    await repo.setStartWeight(OWNER, 1, 60, 8, T0);
+    await session({ hurt: [[1, "sharp"]], stop: true });
+    const path = [await kg()];
+    for (let i = 0; i < 2; i++) {
+      await calm();
+      path.push(await kg());
+    }
+    expect(path).toEqual([45, 50, 60]);
+  });
+
+  it("перерва посеред повернення: діє легше з двох; пояснення - одне", async () => {
+    await before();
+    await stopOn(1);
+    await calm();
+    bot.now += 30 * DAY;
+    const s = (await repo.getProgramDay(OWNER, "A"))!.slots[0]!;
+    const p = await prescribeSlot(repo, OWNER, s.exercise, s, bot.now, true);
+    expect([p.weightKg, p.easedFrom?.weightKg, p.pain]).toEqual([45, 60, null]);
+    bot.now -= 18 * DAY; // 15 днів: перерва дала б ті самі 50 - пояснює її рядок
+    const q = await prescribeSlot(repo, OWNER, s.exercise, s, bot.now, true);
+    expect([q.weightKg, q.easedFrom?.weightKg, q.pain]).toEqual([50, 60, null]);
+  });
+
+  it.each([
+    ["після одного спокійного: далі звичайна прогресія від узятих 45, без стрибка до 60", 1, 45, [[45, 7], [45, 8]]],
+    ["посеред: узяли 45 і 50 - від 50", 2, 50, [[50, 7], [50, 8]]],
+  ] as [string, number, number, [number, number][]][])("позначку стер крон %s", async (_name, done, took, then) => {
+    await before();
+    const at = bot.now;
+    await stopOn(1);
+    // Вісім тижнів людина тренується без присідань (перерви немає), далі повертається до них.
+    for (let i = 0; i < 6; i++) await calm(1, { skip: [1], days: 8 });
+    for (let i = 0; i < done; i++) await calm();
+    expect((await all<{ kg: number }>("SELECT weight_kg AS kg FROM workout_sets WHERE exercise_id = 1 ORDER BY id DESC LIMIT 1"))[0]!.kg).toBe(took);
+    bot.now = at + 60 * DAY + 1;
+    expect(await kg()).toBe(done === 1 ? 50 : 60); // доки позначка є
+    expect(await repo.purgePain(OWNER, at + 1)).toBe(1);
+    const path = [];
+    for (let i = 0; i < then.length; i++) {
+      path.push(await next(1));
+      await calm();
+    }
+    expect(path).toEqual(then);
+  });
+
+  const lines = () => bot.view().text.split("\n");
+  const open = async (e: number) => {
+    await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, codeOf(e)))!.id, bot.now);
+    await bot.say("/trening");
+  };
+  const quit = () => run("UPDATE workouts SET status = 'abandoned', finished_at = 1 WHERE status = 'active'");
+
+  it("екран: на проміжному кроці - чому вага не повна, лише перед першим підходом; на 45 - чинний рядок; на 60 - нічого", async () => {
+    await before();
+    await stopOn(1);
+    await open(1);
+    expect(lines()[2]).toBe("Підхід 1/3 · ціль <b>45 кг × 6</b>");
+    expect(lines()).toContain("🩹 Минулого разу тут зупинились, починаємо легше. Не минуло - пропусти й покажись лікарю.");
+    expect(lines()).not.toContain(WEIGHT);
+    await quit();
+    await calm();
+    await open(1);
+    expect(lines()[2]).toBe("Підхід 1/3 · ціль <b>50 кг × 6</b>");
+    expect(lines().filter((l) => l.startsWith("🩹"))).toEqual([WEIGHT]);
+    expect(bot.view().text).not.toMatch(/коротко|вийшли всі|Вага та сама|Після перерви/);
+    // Людина ставить повну сама - «ще не повна» вже неправда; меншу - правда.
+    await bot.press("⚖️ Вага");
+    await bot.say("60");
+    expect([lines()[2], lines().filter((l) => l.startsWith("🩹"))]).toEqual(["Підхід 1/3 · ціль <b>60 кг × 6</b>", []]);
+    await bot.press("⚖️ Вага");
+    await bot.say("40");
+    expect(lines()).toContain(WEIGHT);
+    await bot.press("✅");
+    expect(lines()).not.toContain(WEIGHT);
+    await quit();
+  });
+
+  it("екран на повній вазі після двох спокійних - без жодного слова про зупинку", async () => {
+    await before();
+    await stopOn(1);
+    await calm();
+    await calm();
+    await open(1);
+    expect(lines()[2]).toBe("Підхід 1/3 · ціль <b>60 кг × 7</b>");
+    expect(bot.view().text).not.toContain("🩹");
+  });
+
+  it("екран вправи без легшої ваги - про повтори", async () => {
+    await before(9, [10, 11]);
+    await stopOn(9, { code: "B" });
+    await calm(9);
+    await open(9);
+    for (let n = 0; n < 40 && !bot.view().text.includes("Жим від грудей"); n++) await bot.press("✅");
+    expect(lines()[2]).toBe("Підхід 1/3 · ціль <b>10 кг × 10</b>");
+    expect(lines().filter((l) => l.startsWith("🩹"))).toEqual([REPS]);
+  });
+
+  it.each([["🛑", "🏁"], ["🩹 Дискомфорт", "🏁"]])("Е3 на проміжному кроці (%s): «щоб почати легше» - правда", async (level, finish) => {
+    await before();
+    await stopOn(1);
+    await calm();
+    await open(1);
+    for (const b of ["⋯ Ще", "🩹 Болить", level, finish]) await bot.press(b);
+    expect(lines().at(-1)).toBe("Памʼятатиму про це 60 днів, щоб почати легше.");
+    bot.now += 2 * DAY;
+    expect(await kg()).toBe(45);
+  });
+
+  it("ШІ бачить проміжну вагу з нейтральною причиною; правила росту - без обох перевірних", async () => {
+    await before();
+    await stopOn(1);
+    await calm();
+    const out = await runTool({ repo, userId: OWNER, tz: "Europe/Kyiv", now: bot.now }, "get_exercise_history", { exercise_id: 1 });
+    expect((JSON.parse(out.content) as { next_prescription: unknown }).next_prescription).toEqual({ weight_kg: 50, reps: 6, reason: "deload" });
+    await calm();
+    const sessions = (await repo.getNoveltyState(OWNER))!.sessions as unknown as ReadonlyMap<number, readonly unknown[]>;
+    expect([sessions.get(1)!.length, sessions.get(2)!.length]).toEqual([1, 3]);
+  });
+
+  it("calmLeft: скільки спокійних лишається", () => {
+    const m = (at: number, level: Level = "sharp") => ({ at, level });
+    expect(calmLeft([1, 2], [])).toEqual({ before: [0, 0], now: 0 });
+    expect(calmLeft([], [m(1)])).toEqual({ before: [], now: 2 });
+    expect(calmLeft([2, 4, 6, 8], [m(3)])).toEqual({ before: [0, 2, 1, 0], now: 0 });
+    expect(calmLeft([2, 4], [m(3)]).now).toBe(1);
+    expect(calmLeft([2, 4], [m(3, "mild")])).toEqual({ before: [0, 1], now: 0 });
+    expect(calmLeft([4, 6], [m(2, "mild"), m(3)]).before).toEqual([2, 1]);
+    expect(calmLeft([4, 6, 8], [m(3), m(5, "mild")])).toEqual({ before: [2, 2, 1], now: 0 });
+    expect(calmLeft([4, 6, 8], [m(3), m(7, "mild")])).toEqual({ before: [2, 1, 1], now: 0 });
+    expect(calmLeft([4], [m(3), m(5, "mild")]).now).toBe(2);
+  });
+
+  it("halfwayStep: для будь-яких ваг проміжна не нижча за взяте й не повна; узяли повну - кроку немає", () => {
+    const slot = { repMin: 6, repMax: 10 };
+    for (const step of [0, 1, 2, 2.5, 5, 10])
+      for (let kg = step || 10; kg <= 200; kg += step || 10)
+        for (const reps of [6, 7, 8, 10]) {
+          const ex = { weightStepKg: step, minWeightKg: step };
+          const top = { weightKg: kg, targetReps: reps };
+          const below = (a: typeof top, b: typeof top) => a.weightKg < b.weightKg || (a.weightKg === b.weightKg && a.targetReps < b.targetReps);
+          expect(halfwayStep(top, top, ex, slot)).toBeNull();
+          for (const pct of [0.5, 0.8, 0.95]) {
+            const taken = step === 0 ? { weightKg: kg, targetReps: Math.max(6, Math.floor(reps * pct)) } : { weightKg: Math.max(step, Math.floor((kg * pct) / step) * step), targetReps: 6 };
+            const next = halfwayStep(taken, top, ex, slot);
+            if (!below(taken, top)) continue;
+            if (next === null) expect(taken.weightKg).toBe(kg);
+            else expect([below(next, taken), below(next, top)]).toEqual([false, true]);
+          }
+        }
   });
 });

@@ -4,8 +4,8 @@ import { NOVELTY_ENABLED } from "../config";
 import type { Exercise, Repo, Slot } from "../db/repo";
 import { holdAfterLongPause, noveltyLevel, whyNow, type Why } from "../domain/novelty";
 import { dropVerifying, easedByPain, isBelow, type PainHistory, type PainLevel } from "../domain/pain";
-import { nextPrescription, type ProgressionSession, type StartWeight } from "../domain/progression";
-import { prescribeWithReturn, type ReturnPrescription } from "../domain/return-break";
+import { analyzeSession, nextPrescription, type ProgressionSession, type StartWeight } from "../domain/progression";
+import { halfwayStep, prescribeWithReturn, type ReturnPrescription } from "../domain/return-break";
 import { usableTz } from "../domain/time";
 
 /** Зроблений підхід минулої сесії. */
@@ -18,10 +18,11 @@ export interface LastSet {
  * `last` — підходи справді останньої сесії; `short` — вона у призначення не ввійшла (скорочена або з болем): тоді тут те, що було
  * призначено на неї, інакше null.
  * `afterPain` - на останній сесії вправа боліла: призначення рахується без неї, і «минулого разу» його не пояснює.
- * `pain` - незакрита позначка: `level` - наскільки боліло, `lighter` - призначення справді легше, ніж було б без болю.
+ * `pain` - незакрита позначка: `level` - наскільки боліло, `lighter` - призначення справді легше, ніж було б без болю. Або `back` -
+ * після 🛑 минуло одне спокійне тренування з двох: що ще не повне, вага чи повтори.
  * `surveyedKg` — історії немає, але робочу вагу людина назвала в анкеті. `why` — чим ця вправа була б як новинка: ще не робили чи скільки тижнів тому.
  */
-export type SlotPrescription = ReturnPrescription & { last: LastSet[]; why: Why; surveyedKg: number | null; short: LastSet | null; afterPain: boolean; pain: { level: PainLevel; lighter: boolean } | null };
+export type SlotPrescription = ReturnPrescription & { last: LastSet[]; why: Why; surveyedKg: number | null; short: LastSet | null; afterPain: boolean; pain: { level: PainLevel; lighter: boolean; back?: "weight" | "reps" } | null };
 
 const DEFAULT_TZ = "Europe/Kyiv";
 const PRESCRIPTION_SESSIONS = 12;
@@ -49,7 +50,7 @@ export async function willStartLighter(repo: Repo, userId: number, exercise: Exe
 
 export async function prescribeSlot(repo: Repo, userId: number, exercise: Exercise, slot: Slot, now: number, noveltyEnabled: boolean = NOVELTY_ENABLED): Promise<SlotPrescription> {
   // Рушію досить двох останніх зарахованих сесій; запас — на легкі дні після перерви: рівень до неї має лишатись у вікні.
-  const { sessions: history, latest, latestPain, unclosed, latestTarget, starts, activeStartedAt, tz: savedTz, novelty, reference } = await repo.getPrescriptionHistory(userId, exercise.id, PRESCRIPTION_SESSIONS, "skip");
+  const { sessions: history, latest, latestPain, unclosed, halfway, latestTarget, starts, activeStartedAt, tz: savedTz, novelty, reference } = await repo.getPrescriptionHistory(userId, exercise.id, PRESCRIPTION_SESSIONS, "skip");
   const sessions = dropVerifying(history, exercise, slot);
   // Робоча вага з анкети діє лише без історії вправи (phase-1b.md, §2).
   const start = sessions.length === 0 ? await repo.getStartWeight(userId, exercise.id) : null;
@@ -67,6 +68,16 @@ export async function prescribeSlot(repo: Repo, userId: number, exercise: Exerci
     // Перерва вже дала те саме чи легше - лишаємо її призначення разом із поясненням.
     if (isBelow(eased, p)) target = { ...p, weightKg: eased.weightKg, targetReps: eased.targetReps, easedFrom: null };
     pain = { level: unclosed, lighter: isBelow(target, usual) };
+  } else if (halfway && !sessions.some((s) => s.workoutId === halfway.workoutId)) {
+    // Після 🛑 повна вага - за два спокійні тренування (правило 12). Сесія, що лишилась в історії, повернення вже закінчила: взято повну
+    // вагу або менше за призначене. Перерва дала легше - лишаємо її призначення з її поясненням.
+    const usual = usualWithoutPain(sessions, exercise, slot, start);
+    const a = analyzeSession(halfway, slot)!;
+    const step = halfwayStep({ weightKg: a.weightKg, targetReps: a.maxReps }, usual, exercise, slot);
+    if (step && isBelow(step, p)) {
+      target = { ...p, weightKg: step.weightKg, targetReps: step.targetReps, easedFrom: null };
+      pain = { level: "sharp", lighter: true, back: step.weightKg < usual.weightKg ? "weight" : "reps" };
+    }
   }
   const last = [...(latest?.sets ?? [])]
     .sort((a, b) => a.setNo - b.setNo)

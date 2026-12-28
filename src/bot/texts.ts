@@ -206,8 +206,11 @@ export interface ScreenTextModel {
   novelty?: { base: string; why: Why; surveyedKg: number | null } | null;
   /** Що з навантаженого цією вправою сьогодні вже боліло в іншій; порожньо чи немає - рядка немає. */
   strain?: readonly Limit[];
-  /** Минулого разу ця вправа боліла й спокійної ще не було; `lighter` - ціль на екрані справді легша, ніж була б. */
-  painBefore?: { sharp: boolean; lighter: boolean } | null;
+  /**
+   * Минулого разу ця вправа боліла й спокійної ще не було; `lighter` - ціль на екрані справді легша, ніж була б. Або `back` - після 🛑
+   * минуло одне спокійне тренування з двох: що ще не повне.
+   */
+  painBefore?: { sharp: boolean; lighter: boolean } | { back: "weight" | "reps" } | null;
 }
 
 const isBodyweight = (e: Pick<Exercise, "equipment">): boolean => e.equipment === "bodyweight";
@@ -500,7 +503,12 @@ export const PAIN_ANSWER = {
 /** Знахідний відмінок: «навантажує спину» (`LIMIT_LABELS` - називний). */
 const STRAINED: Record<Limit, string> = { knee: "коліна", back: "спину", shoulder: "плечі", wrist: "запʼястя" };
 /** Вправа з незакритою позначкою (phase-8-pain.md, розділ 3). Легше нікуди - про «легше» не кажемо. */
-const painBeforeLine = ({ sharp, lighter }: { sharp: boolean; lighter: boolean }): string =>
+const PAIN_BACK = {
+  weight: "🩹 Після зупинки повертаємо вагу поступово, сьогодні вона ще не повна. Заболить - зупинись.",
+  reps: "🩹 Після зупинки повертаємо повтори поступово, сьогодні їх ще менше. Заболить - зупинись.",
+} as const;
+const painBeforeLine = (b: NonNullable<ScreenTextModel["painBefore"]>): string => ("back" in b ? PAIN_BACK[b.back] : painUnclosedLine(b));
+const painUnclosedLine = ({ sharp, lighter }: { sharp: boolean; lighter: boolean }): string =>
   `🩹 Минулого разу тут ${sharp ? "зупинились" : "було неприємно"}${lighter ? ", починаємо легше" : ""}. ${sharp ? "Не минуло - пропусти й покажись лікарю." : "Заболить - зупинись."}`;
 
 /** Картка програми після повторного болю (phase-8-pain.md, розділ 3); `softer` null - мʼякшої заміни немає. */
