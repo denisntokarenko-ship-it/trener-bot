@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDb } from "../src/db/client";
 import { createRepo } from "../src/db/repo";
 import { prescribeSlot } from "../src/bot/prescribe";
+import { runCron } from "../src/cron";
 import { painGuard, type PainRow } from "../src/domain/pain";
 import { seedStatements } from "../scripts/seed-core";
 import { DAY, MIN, T0, createFlowBot } from "./flow-kit";
-import { OWNER, STRANGER, env, outgoingProblems } from "./helpers";
+import { OWNER, STRANGER, env, outgoingProblems, scriptedTelegram } from "./helpers";
 
 const TODAY =
   "🛑 <b>Сьогодні більше не тренуйся</b>, навіть якщо вже минуло.\n\n" +
@@ -415,5 +416,113 @@ describe("В2, В3: свіжі вправи", () => {
     expect(painGuard([row({ stress: null })], now).zones).toEqual(["knee", "back", "shoulder", "wrist"]);
     expect(painGuard([row({ level: "sharp", stress: [] })], now)).toEqual({ quiet: true, open: new Set([1]), zones: [] });
     expect(painGuard([row({ level: "sharp", open: false })], now).quiet).toBe(false);
+  });
+});
+
+describe("В4: нагадування й недільний звіт після 🛑", () => {
+  // T0 - четвер, 9 жовтня; тренувальні дні Пн, Ср, Пт о 08:00 (05:00Z), звіт у неділю о 19:00 (16:00Z).
+  const FRI = Date.parse("2025-10-10T05:00:00Z");
+  const MON = Date.parse("2025-10-13T05:00:00Z");
+  const SUN = Date.parse("2025-10-12T16:00:00Z");
+  const LINE = "🩹 Минулого разу зупинились через самопочуття. Не минуло - не тренуйся, покажись лікарю.";
+  const REMIND = `${LINE}\nУсе минуло й нічого не болить - сьогодні за планом <b>Все тіло A (ноги, груди, спина)</b>: /trening`;
+  let logs: ReturnType<typeof vi.spyOn>[] = [];
+
+  beforeEach(async () => {
+    logs = (["log", "warn", "error"] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => undefined));
+    await run("UPDATE users SET weigh_time = NULL");
+  });
+  const tick = async (now: number, ai?: typeof fetch) => {
+    const tg = scriptedTelegram();
+    const c = await runCron(env, now, { fetch: tg.fetch, timeoutMs: 50, ...(ai ? { anthropicApiKey: "sk-ant-test-0000000000", anthropicFetch: ai } : {}) });
+    expect(outgoingProblems(tg.calls)).toEqual([]);
+    return { texts: tg.texts(), errors: c.errors };
+  };
+
+  it("наступного тренувального дня - порада й день без ваг і вправ, дослівно", async () => {
+    await past({ hurt: 1 });
+    expect((await tick(FRI)).texts).toEqual([REMIND]);
+    expect(logs.flatMap((s) => s.mock.calls).map((c) => JSON.stringify(c)).join("\n")).not.toMatch(/pain|sharp|hurt|stop|бол[іи]|🩹|самопочут/i);
+  });
+
+  it.each([
+    ["нічого не було", async () => undefined, true],
+    ["дискомфорт, а не 🛑", async () => run("UPDATE pain_events SET level = 'mild'"), false],
+    ["спокійне готове", async () => past({ calm: 2, done: true }), false],
+    ["спокійне, але кинуте", async () => past({ calm: 2 }), true],
+    ["готове, де все пропущено", async () => past({ calm: 2, skipped: true, done: true }), true],
+    ["готове, де знову боліло", async () => past({ calm: 2, hurt: 2, level: "mild", done: true }), true],
+    ["спокійне готове іншої людини", async () => (await stranger(), past({ user: STRANGER, calm: 2, done: true })), true],
+  ] as [string, () => Promise<unknown>, boolean][])("між 🛑 і понеділком: %s - порада: %s", async (_name, between, advice) => {
+    await past({ hurt: 1 });
+    bot.now += DAY;
+    await between();
+    await run("UPDATE users SET remind_time = NULL WHERE id <> ?", OWNER);
+    const { texts } = await tick(MON);
+    expect(texts).toHaveLength(1);
+    expect(texts[0]!.startsWith(LINE)).toBe(advice);
+    expect(texts[0]!.includes("🏋️ <b>Сьогодні тренування")).toBe(!advice);
+    expect(/ кг|калібрування/.test(texts[0]!)).toBe(!advice);
+  });
+
+  it("🛑 після півночі в учорашньому тренуванні - зранку тієї ж доби не кличемо зовсім", async () => {
+    bot.now = FRI - 9 * 60 * MIN;
+    const w = (await repo.startWorkout(OWNER, (await dayOf(OWNER)).id, bot.now))!.workout.id;
+    await repo.recordPain(OWNER, w, { exerciseId: 1, level: "sharp", setsDone: 0, lighterKg: null }, FRI - 7 * 60 * MIN);
+    await repo.stopWorkout(OWNER, w, FRI - 7 * 60 * MIN);
+    expect((await tick(FRI)).texts).toEqual([]);
+    expect((await tick(MON)).texts).toEqual([REMIND]);
+  });
+
+  it("стан не прочитався - звичайного заклику немає; наступний тік надсилає пораду", async () => {
+    await past({ hurt: 1 });
+    const prepare = env.DB.prepare.bind(env.DB);
+    const broken = vi.spyOn(env.DB, "prepare").mockImplementation((q) => {
+      if (q.includes("AS last_at")) throw new Error("D1");
+      return prepare(q);
+    });
+    expect(await tick(FRI)).toEqual({ texts: [], errors: 1 });
+    broken.mockRestore();
+    expect((await tick(FRI + 15 * MIN)).texts).toEqual([REMIND]);
+  });
+
+  /** Недільний звіт і скільки разів питали ШІ. */
+  const report = async () => {
+    const asked: string[] = [];
+    const ai = (async (_u: unknown, init?: RequestInit) => {
+      asked.push(String(init?.body));
+      return new Response(JSON.stringify({ id: "m", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [{ type: "text", text: "Так тримати!" }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    return { texts: (await tick(SUN, ai)).texts, asked };
+  };
+
+  it("звіт без готових тренувань: порада, без «Нічого страшного» й без заклику; ШІ не питаємо", async () => {
+    await run("INSERT INTO body_weights (user_id, local_date, weight_dg, updated_at) VALUES (?, '2025-10-08', 800, 1)", OWNER);
+    await past({ hurt: 1 });
+    const { texts, asked } = await report();
+    expect(texts).toEqual([
+      `📊 <b>Тиждень 6–12 жовтня</b>\n${LINE}\nГотових тренувань цього тижня не було.\n⚖️ Середня вага <b>80,0 кг</b> (1 зваж.)\nУсе минуло й нічого не болить - далі: Все тіло A (ноги, груди, спина).`,
+    ]);
+    expect(asked).toEqual([]);
+  });
+
+  it("звіт із готовими: цифри лишаються, заклику /trening немає; після спокійного - звіт звичайний, із коментарем", async () => {
+    await past({ calm: 2, done: true });
+    bot.now += DAY;
+    await past({ code: "B", hurt: 7 });
+    const first = await report();
+    expect(first.texts).toEqual([
+      `📊 <b>Тиждень 6–12 жовтня</b>\n${LINE}\nТренувань: <b>1 з 3</b> · Підходів: <b>1</b> · Обсяг: <b>320 кг</b>\nУсе минуло й нічого не болить - далі: Все тіло B (ноги, спина, груди).`,
+    ]);
+    expect(first.asked).toEqual([]);
+    await run("DELETE FROM reminders_sent");
+    bot.now += DAY;
+    await past({ code: "B", calm: 7, done: true });
+    const second = await report();
+    expect(second.texts[0]).toContain("Далі: Все тіло A (ноги, груди, спина) — /trening");
+    expect(second.texts[0]).toContain("💬 Так тримати!");
+    expect(second.texts[0]).not.toContain("🩹");
+    expect(second.asked).toHaveLength(1);
+    expect(second.asked.join()).not.toMatch(/pain|sharp|бол[іи]|самопочут|зупин/i);
   });
 });

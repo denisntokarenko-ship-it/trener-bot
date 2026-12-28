@@ -1063,6 +1063,13 @@ function trainLine(l: TrainReminderLine): string {
   return l.calibration ? `${esc(l.nameUk)} — калібрування, старт ≈ ${kg} × ${reps}` : `${esc(l.nameUk)} — ${kg} × ${reps}`;
 }
 
+/** Після 🛑, доки не було спокійного готового тренування: перший рядок нагадування й недільного звіту. */
+const STOP_PENDING = "🩹 Минулого разу зупинились через самопочуття. Не минуло - не тренуйся, покажись лікарю.";
+const ALL_CLEAR = "Усе минуло й нічого не болить -";
+
+/** Ранкове нагадування після 🛑: без ваг і вправ. */
+export const stoppedReminderText = (day: string): string => `${STOP_PENDING}\n${ALL_CLEAR} сьогодні за планом <b>${esc(day)}</b>: /trening`;
+
 /** Нагадування про тренування. Не влізло в 4096 — список різався з кінця (N6), «Почати» лишається. */
 export function trainReminderText(m: { dayLabel: string; lines: readonly TrainReminderLine[] }): string {
   const head = `🏋️ <b>Сьогодні тренування — ${esc(m.dayLabel)}</b>`;
@@ -1100,10 +1107,12 @@ export interface WeeklyReportTextModel {
   comment?: string | null;
 }
 
-export function weeklyReportText(m: WeeklyReportTextModel): string {
-  const lines = [`📊 <b>Тиждень ${weekRangeLabel(m.weekStart, m.weekEnd)}</b>`];
-  const next = m.next ? `${esc(m.next)} — /trening` : "";
-  if (m.workouts === 0) {
+/** `stopped` - після 🛑 ще не було спокійного тренування: порада замість заклику. Окремо від моделі, бо її поля йдуть у запит до ШІ. */
+export function weeklyReportText(m: WeeklyReportTextModel, stopped = false): string {
+  const lines = [`📊 <b>Тиждень ${weekRangeLabel(m.weekStart, m.weekEnd)}</b>`, ...(stopped ? [STOP_PENDING] : [])];
+  const next = m.next && !stopped ? `${esc(m.next)} — /trening` : "";
+  if (m.workouts === 0 && stopped) lines.push("Готових тренувань цього тижня не було.");
+  else if (m.workouts === 0) {
     lines.push(`Цього тижня тренувань не було. Нічого страшного${next ? ` — далі: ${next}` : "."}`);
   } else {
     lines.push(`Тренувань: <b>${m.planned > 0 ? `${m.workouts} з ${m.planned}` : m.workouts}</b> · Підходів: <b>${m.sets}</b> · Обсяг: <b>${fmtInt(m.volumeKg)} кг</b>`);
@@ -1115,6 +1124,7 @@ export function weeklyReportText(m: WeeklyReportTextModel): string {
   }
   if (m.comment) lines.push(`💬 ${esc(m.comment)}`);
   if (m.workouts > 0 && next) lines.push(`Далі: ${next}`);
+  if (stopped && m.next) lines.push(`${ALL_CLEAR} далі: ${esc(m.next)}.`);
   return clip(lines.join("\n"));
 }
 

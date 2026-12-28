@@ -1172,7 +1172,8 @@ describe("дані й приватність", () => {
     expect(["reps", "increase", "hold", "calibration", "deload"]).toContain(next.reason);
   });
 
-  it("того ж дня після зупинки бот не кличе тренуватись; наступного - кличе", async () => {
+  // Наступного дня нагадування приходить, але починається порадою й не кличе: pain-stop.test.ts, В4 (R-8).
+  it("того ж дня після зупинки нагадування про тренування немає; наступний день уже не «зайнятий»", async () => {
     await bot.start();
     const { id, started } = (await all<{ id: number; started: number }>("SELECT id, started_at AS started FROM workouts"))[0]!;
     await repo.stopWorkout(OWNER, id, bot.now);
