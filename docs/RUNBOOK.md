@@ -160,6 +160,8 @@ powershell -ExecutionPolicy Bypass -File scripts\set-bot-profile.ps1 production
 
 ## Реліз 8.2c + R-8 - картка обмеження й тиша після 🛑 (без міграції)
 
+**Випущено 2026-12-28, 07:41 UTC:** `2db768a4-6e9a-4786-a76e-24b8e9aa6872` (`d42c3ee`), за «так» Дениса. Бекап `prod-20261228-074016`, bookmark `00000ee8-00000000-0000514f-50ea57f4490afc518f761a5d098fa842`. Лічильники до й після однакові: w 25, s 252, pe 113, pn 0, a 0. Перевірка тестовим акаунтом не робилась.
+
 Міграцій немає: `npx wrangler d1 migrations list DB --remote --env production` - незастосованих немає (остання `0021_pain_events`). До деплою:
 
 1. `npm run backup:prod`.
