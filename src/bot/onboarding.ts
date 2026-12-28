@@ -15,7 +15,7 @@ import {
   liftScreen, limitsScreen, newPlanKeyboard, noteScreen, numberScreen, parseOb, planAcceptedText, planScreen, profileScreen,
   resumeScreen, welcomeScreen, type Screen,
 } from "./onboarding-view";
-import { limitKeyboard, limitLine } from "./limit-warning";
+import { limitKeyboard, limitLine, stopAdvice } from "./limit-warning";
 import { PLAN_CB, parseLimitCb } from "./pain-view";
 import { SOMETHING_WRONG, dayLabel, greeting, remindersSetLine, settingsDaysReset } from "./texts";
 
@@ -202,7 +202,9 @@ export function createOnboardingFlow(repo: Repo, now: () => number) {
   /** Чинний екран плану анкети новим повідомленням; програма міняється лише після [✅ Прийняти]. Без цілі - питання про неї. */
   async function showPlan(ctx: Context, userId: number): Promise<void> {
     const old = await repo.getOnboarding(userId);
-    await repo.upsertOnboarding(userId, { status: "active", step: "plan", sub: 0, planVariant: 0 }, now());
+    // Повторне [🔄] не скидає варіант плану, який людина вже обрала.
+    const planVariant = old?.status === "active" && old.step === "plan" ? old.planVariant : 0;
+    await repo.upsertOnboarding(userId, { status: "active", step: "plan", sub: 0, planVariant }, now());
     const st = await normalize(userId, (await repo.getOnboarding(userId))!);
     await sendNew(ctx, userId, await render(userId, st), old?.msgId ?? null);
   }
@@ -211,6 +213,9 @@ export function createOnboardingFlow(repo: Repo, now: () => number) {
     const userId = ctx.from!.id;
     const data = ctx.callbackQuery?.data ?? "";
     if (data === PLAN_CB) {
+      // План людина просить сама (свої обмеження), тож показуємо, але після 🛑 - спершу порада про лікаря.
+      const advice = await stopAdvice(repo, userId, now());
+      if (advice !== null) await ctx.reply(advice);
       await showPlan(ctx, userId);
       return;
     }
@@ -218,6 +223,13 @@ export function createOnboardingFlow(repo: Repo, now: () => number) {
     if (!cb) return MSG.stale;
     if (!cb.yes) {
       await dropKeyboard(ctx);
+      return;
+    }
+    // Картку могли показати ще до 🛑: у мить натискання перевіряємо знову, і тоді ні обмеження, ні плану.
+    const advice = await stopAdvice(repo, userId, now());
+    if (advice !== null) {
+      await dropKeyboard(ctx);
+      await ctx.reply(advice);
       return;
     }
     const added = await repo.addLimit(userId, cb.flag, now());

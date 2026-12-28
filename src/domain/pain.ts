@@ -95,32 +95,31 @@ export function repeatedlyHurt(marks: readonly { exerciseId: number; workoutId: 
   return [...byExercise].filter(([, x]) => x.workouts.size >= 2 && x.last > since).sort((a, b) => b[1].last - a[1].last || a[0] - b[0]).map(([id]) => id);
 }
 
-/** Картка обмеження (P4): прапорець, який мають дві вправи з позначкою; `stoppedId` - на одній із таких вправ зупинялись (🛑). */
+/** Картка обмеження (P4): прапорець, який мають дві вправи з позначкою. */
 export interface Restriction {
   flag: Limit;
   /** Дві найсвіжіші. */
   ids: [number, number];
-  stoppedId: number | null;
 }
 
 /**
  * Прапорець поза обмеженнями людини, спільний двом різним вправам, що боліли; хоч одна позначка з них новіша за `since`
- * (правило 4). Невідоме навантаження не рахуємо. Кілька прапорців - спершу той, де зупинялись, далі де більше вправ і свіжіше.
+ * (правило 4). Невідоме навантаження не рахуємо. Кілька прапорців - де більше вправ, далі свіжіший.
  */
 export function restrictionFrom(
-  marks: readonly { exerciseId: number; at: number; level: PainLevel }[],
+  marks: readonly { exerciseId: number; at: number }[],
   since: number,
   stress: ReadonlyMap<number, Stress>,
   limits: readonly Limit[],
 ): Restriction | null {
   const found = LIMITS.filter((flag) => !limits.includes(flag)).flatMap((flag) => {
     const own = marks.filter((m) => stress.get(m.exerciseId)?.includes(flag)).sort((a, b) => b.at - a.at || a.exerciseId - b.exerciseId);
-    const [a, b] = [...new Set(own.map((m) => m.exerciseId))];
+    const hurt = [...new Set(own.map((m) => m.exerciseId))];
+    const [a, b] = hurt;
     if (a === undefined || b === undefined || own[0]!.at <= since) return [];
-    const stoppedId = own.find((m) => m.level === "sharp")?.exerciseId ?? null;
-    return [{ card: { flag, ids: [a, b] as [number, number], stoppedId }, size: new Set(own.map((m) => m.exerciseId)).size, last: own[0]!.at }];
+    return [{ card: { flag, ids: [a, b] as [number, number] }, size: hurt.length, last: own[0]!.at }];
   });
-  found.sort((x, y) => Number(y.card.stoppedId !== null) - Number(x.card.stoppedId !== null) || y.size - x.size || y.last - x.last);
+  found.sort((x, y) => y.size - x.size || y.last - x.last);
   return found[0]?.card ?? null;
 }
 

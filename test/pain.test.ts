@@ -1587,7 +1587,7 @@ describe("картка програми (8.2b)", () => {
 
   describe("картка обмеження (8.2c, P4)", () => {
     const LIMIT =
-      "🩹 За 60 днів неприємно було у вправах «Жим лежачи» і «Жим гантелей сидячи», обидві навантажують плечі. Додати обмеження й підібрати план без таких вправ? Спершу покажу план.";
+      "🩹 За 60 днів неприємно було у вправах «Жим лежачи» і «Жим гантелей сидячи», обидві навантажують плечі. Додати обмеження й підібрати план без таких вправ? Спершу покажу план.\nБолить і поза залом - покажись лікарю.";
     const WARN =
       "⚠️ У програмі є вправи, що навантажують плечі: «Жим лежачи», «Жим гантелей сидячи», «Жим від грудей у тренажері», «Підйом ніг у висі».";
     const limitCards = () => bot.tg.calls.filter((c) => c.method === "sendMessage" && /обидві навантажують/.test(String(c.payload.text)));
@@ -1668,6 +1668,145 @@ describe("картка програми (8.2b)", () => {
       await repo.stopWorkout(STRANGER, w, bot.now);
       await rated(2);
       expect(limitCards()).toEqual([]);
+    });
+
+    const stopText = (name: string): string => `🩹 «${name}»: тут уже зупинялись через самопочуття. Покажись лікарю, перш ніж продовжувати.`;
+    /** 🛑 в окремому тренуванні; `finish` - чи натиснули [🏁]. */
+    const stopOn = async (exerciseId: number, finish = true): Promise<void> => {
+      const w = (await repo.startWorkout(OWNER, (await repo.getProgramDay(OWNER, "A"))!.id, bot.now))!.workout.id;
+      await repo.recordPain(OWNER, w, { exerciseId, level: "sharp", setsDone: 0, lighterKg: null }, bot.now);
+      if (finish) await repo.stopWorkout(OWNER, w, bot.now);
+      bot.now += DAY;
+    };
+
+    it.each([
+      ["присіданнях, а болять два жими на плечі", 1, [2, 4], "Присідання зі штангою"],
+      ["жимі лежачи, а болять присідання й жим ногами", 2, [1, 7], "Жим лежачи"],
+    ])("В2: 🛑 на %s - порада про лікаря замість картки з новим планом", async (_, stopped, hurt, name) => {
+      await strong();
+      await doneA({ pain: stopped, level: "sharp" });
+      await rated(...hurt);
+      expect(limitCards()).toEqual([]);
+      expect(cards().map((c) => c.payload.text)).toEqual([stopText(name)]);
+      expect(cards()[0]!.payload.reply_markup).toBeUndefined();
+    });
+
+    it("В3: 🛑 на третій, найстарішій вправі зони - теж порада про лікаря", async () => {
+      await strong();
+      await doneA({ pain: 9, level: "sharp" });
+      await doneA({ pain: 4 });
+      await rated(2);
+      expect(limitCards()).toEqual([]);
+      expect(cards().map((c) => c.payload.text)).toEqual([stopText("Жим від грудей у тренажері")]);
+    });
+
+    it.each([true, false])("[Додати й показати план] після 🛑 (тренування закрите: %s) - лише порада про лікаря", async (finish) => {
+      await strong();
+      await profile();
+      await rated(2, 4);
+      const yes = bot.dataOf("Додати й показати план");
+      await stopOn(1, finish);
+      bot.tg.calls.length = 0;
+      await bot.tap(yes);
+      expect(sent()).toEqual([stopText("Присідання зі штангою")]);
+      expect(await limits()).toBeNull();
+      expect(bot.tg.calls.filter((c) => c.method === "editMessageReplyMarkup")).toHaveLength(1);
+    });
+
+    it("🛑 рівно 60 днів тому ще діє, давніша - ні", async () => {
+      await strong();
+      await profile();
+      await rated(2, 4);
+      const yes = bot.dataOf("Додати й показати план");
+      const at = bot.now;
+      await stopOn(1);
+      bot.now = at + 60 * DAY;
+      bot.tg.calls.length = 0;
+      await bot.tap(yes);
+      expect(sent()).toEqual([stopText("Присідання зі штангою")]);
+      bot.now = at + 60 * DAY + 1;
+      await bot.tap(yes);
+      expect(await limits()).toBe("shoulder");
+    });
+
+    it("чужа 🛑 мого плану не спиняє", async () => {
+      await strong();
+      await profile();
+      await rated(2, 4);
+      await repo.upsertUser(STRANGER, "Інший", T0);
+      await env.DB.batch(seedStatements(0).map((q) => env.DB.prepare(q)));
+      const w = (await repo.startWorkout(STRANGER, (await repo.getProgramDay(STRANGER, "A"))!.id, bot.now))!.workout.id;
+      await repo.recordPain(STRANGER, w, { exerciseId: 1, level: "sharp", setsDone: 0, lighterKg: null }, bot.now);
+      await bot.press("Додати й показати план");
+      expect(await limits()).toBe("shoulder");
+    });
+
+    it("[🔄 Підібрати новий план] після 🛑: спершу порада про лікаря, нижче план", async () => {
+      await profile({ limits: "shoulder" });
+      await bot.say("/prohrama");
+      const pick = bot.dataOf("Підібрати");
+      await stopOn(1);
+      bot.tg.calls.length = 0;
+      await bot.tap(pick);
+      expect(sent()).toHaveLength(2);
+      expect(sent()[0]).toBe(stopText("Присідання зі штангою"));
+      expect(sent()[1]).toContain("⚠️ Враховано: плечі");
+    });
+
+    it("[🔄 Підібрати новий план] лишає обраний варіант плану", async () => {
+      await profile({ limits: "shoulder" });
+      await bot.say("/prohrama");
+      const pick = bot.dataOf("Підібрати");
+      await bot.tap(pick);
+      await bot.press("Інший варіант");
+      expect(bot.view().text).toContain("Варіант 2 з 3");
+      await bot.tap(pick);
+      expect(bot.view().text).toContain("Варіант 2 з 3");
+    });
+
+    it("[Лишити як є] прибирає кнопки картки", async () => {
+      await strong();
+      await rated(2, 4);
+      const no = bot.dataOf("Лишити як є");
+      bot.tg.calls.length = 0;
+      await bot.tap(no);
+      expect(bot.tg.calls.map((c) => c.method)).toEqual(["editMessageReplyMarkup", "answerCallbackQuery"]);
+    });
+
+    it("попередження не дійшло - анкета йде далі", async () => {
+      await profile({ limits: "shoulder" });
+      await repo.upsertOnboarding(OWNER, { status: "active", step: "limits", sub: 0 }, T0);
+      bot.fetch = async (input, init) => {
+        if (String(init?.body).includes("У програмі є вправи")) return new Response(JSON.stringify({ ok: false, error_code: 400, description: "x" }), { status: 400 });
+        return bot.tg.fetch(input, init);
+      };
+      await bot.tap("o:l:ok");
+      expect((await repo.getOnboarding(OWNER))!.step).toBe("limits_note");
+      expect(bot.answer()).toBeUndefined();
+    });
+
+    it("запит попередження впав - розминка й /prohrama все одно є", async () => {
+      await profile({ limits: "shoulder" });
+      const prepare = env.DB.prepare.bind(env.DB);
+      vi.spyOn(env.DB, "prepare").mockImplementation((q) => {
+        if (q.includes("JOIN user_profiles up")) throw new Error("D1");
+        return prepare(q);
+      });
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      await bot.say("/prohrama");
+      await bot.say("/trening");
+      expect(bot.view().text).toContain("🔥 <b>Розминка</b>");
+      expect(sent().join("\n")).not.toContain("⚠️ У програмі");
+      expect(sent().join("\n")).not.toContain("Щось пішло не так");
+    });
+
+    it("чужу відкриту заміну ШІ мої обмеження не гасять", async () => {
+      const swap = (to: number) => ({ kind: "swap_exercise" as const, subjectKey: "swap_exercise:1", payloadJson: JSON.stringify({ program_exercise_id: 1, from_exercise_id: 1, to_exercise_id: to }), reason: "r" });
+      await repo.upsertUser(STRANGER, "Інший", T0);
+      await repo.createProposal(STRANGER, swap(11), T0);
+      await profile({ limits: "knee" });
+      await repo.createProposal(OWNER, swap(8), T0);
+      expect((await all<{ s: string }>("SELECT status AS s FROM ai_proposals WHERE user_id = ? ORDER BY id", STRANGER)).map((r) => r.s)).toEqual(["pending"]);
     });
 
     it("P8.2.24 [Додати й показати план]: обмеження в профілі, чинний екран плану; програма - лише після [Прийняти]", async () => {
@@ -1807,15 +1946,16 @@ describe("картка програми (8.2b)", () => {
       expect((await all<{ s: string }>("SELECT status AS s FROM ai_proposals ORDER BY id")).map((r) => r.s)).toEqual(["expired", "pending"]);
     });
 
-    it("restrictionFrom: невідоме навантаження не рахується; 🛑 і більша група - першими", () => {
-      const m = (exerciseId: number, at: number, level: "mild" | "sharp" = "mild") => ({ exerciseId, at, level });
+    it("restrictionFrom: невідоме навантаження не рахується; більше вправ (не позначок), далі свіжіша", () => {
+      const m = (exerciseId: number, at: number) => ({ exerciseId, at });
       const stress = new Map<number, readonly ("knee" | "back" | "shoulder" | "wrist")[] | null>([[1, ["knee"]], [2, ["knee"]], [3, null], [4, ["shoulder"]], [5, ["shoulder"]], [6, ["shoulder"]]]);
       expect(restrictionFrom([m(1, 5), m(3, 5)], 0, stress, [])).toBeNull();
       expect(restrictionFrom([m(1, 5), m(1, 6)], 0, stress, [])).toBeNull();
       expect(restrictionFrom([m(1, 5), m(2, 6)], 6, stress, [])).toBeNull();
-      expect(restrictionFrom([m(1, 5), m(2, 6)], 5, stress, [])).toEqual({ flag: "knee", ids: [2, 1], stoppedId: null });
+      expect(restrictionFrom([m(1, 5), m(2, 6)], 5, stress, [])).toEqual({ flag: "knee", ids: [2, 1] });
       expect(restrictionFrom([m(1, 9), m(2, 9), m(4, 5), m(5, 5), m(6, 5)], 0, stress, [])!.flag).toBe("shoulder");
-      expect(restrictionFrom([m(1, 1, "sharp"), m(2, 2), m(4, 9), m(5, 9), m(6, 9)], 0, stress, [])).toEqual({ flag: "knee", ids: [2, 1], stoppedId: 1 });
+      expect(restrictionFrom([m(1, 5), m(2, 5), m(4, 9), m(5, 9)], 0, stress, [])!.flag).toBe("shoulder");
+      expect(restrictionFrom([m(1, 9), m(1, 9), m(1, 9), m(2, 9), m(2, 9), m(2, 9), m(4, 5), m(5, 5), m(6, 5)], 0, stress, [])!.flag).toBe("shoulder");
       expect(restrictionFrom([m(1, 5), m(2, 6)], 0, stress, ["knee"])).toBeNull();
     });
   });

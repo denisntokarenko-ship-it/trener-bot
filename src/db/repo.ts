@@ -1756,6 +1756,18 @@ export function createRepo(db: Db) {
     },
 
     /** Профіль користувача; рядка немає — null. */
+    /** Вправа найсвіжішої 🛑 людини, не старшої за `since`, у будь-якому тренуванні (і відкритому); не зупинялась - null. */
+    async getLastStop(userId: number, since: number): Promise<string | null> {
+      const row = await db.$client
+        .prepare(
+          `SELECT e.name_uk AS name FROM pain_events p JOIN exercises e ON e.id = p.exercise_id
+           WHERE p.user_id = ? AND p.level = 'sharp' AND p.created_at >= ? ORDER BY p.created_at DESC, p.id DESC LIMIT 1`,
+        )
+        .bind(userId, since)
+        .first<{ name: string }>();
+      return row?.name ?? null;
+    },
+
     /** Борг [Z]: обмеження профілю, які досі навантажує активна програма, і назви тих вправ; чисто - null. */
     async getLimitConflicts(userId: number): Promise<{ flags: Limit[]; names: string[] } | null> {
       const { results } = await db.$client

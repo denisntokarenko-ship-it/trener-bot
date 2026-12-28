@@ -6,6 +6,7 @@ import { parseLimits, type Repo, type Workout } from "../db/repo";
 import { candidates, rankPool } from "../domain/novelty";
 import { isSofter, repeatedlyHurt, restrictionFrom, type PainLevel } from "../domain/pain";
 import { planProfile } from "./novelty-flow";
+import { stopAdvice } from "./limit-warning";
 import { limitCardCb } from "./pain-view";
 import { PAIN_CARD_BTN, PAIN_LIMIT_BTN, painCardText, painLimitText, painSharpCardText } from "./texts";
 
@@ -69,10 +70,11 @@ export function createPainCard(repo: Repo, now: () => number) {
     const [stress, profile] = await Promise.all([repo.getStress(ids), repo.getProfile(userId)]);
     const found = restrictionFrom(marks, since, stress, parseLimits(profile?.limits));
     if (!found) return null;
-    const { flag, stoppedId } = found;
-    const names = new Map((await repo.getExercises(ids)).map((e) => [e.id, e.nameUk]));
+    const { flag } = found;
     // Пораду Е2 не помʼякшуємо: після 🛑 не пропонуємо тренуватись за новим планом, а кажемо показатись лікарю.
-    if (stoppedId !== null) return { send: async (ctx) => void (await ctx.reply(painSharpCardText(names.get(stoppedId)!))) };
+    const advice = await stopAdvice(repo, userId, now());
+    if (advice !== null) return { send: async (ctx) => void (await ctx.reply(advice)) };
+    const names = new Map((await repo.getExercises(found.ids)).map((e) => [e.id, e.nameUk]));
     const text = painLimitText(names.get(found.ids[0])!, names.get(found.ids[1])!, flag);
     const keyboard = new InlineKeyboard().text(PAIN_LIMIT_BTN.yes, limitCardCb(flag, true)).row().text(PAIN_LIMIT_BTN.no, limitCardCb(flag, false));
     return { send: async (ctx) => void (await ctx.reply(text, { reply_markup: keyboard })) };

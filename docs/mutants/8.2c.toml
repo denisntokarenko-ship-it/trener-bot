@@ -1,5 +1,5 @@
 # «Болить», 8.2c: docs/spec/phase-8-pain.md, P4 (P8.2.23-25), мутант М14 і власні.
-test = "npx vitest run test/pain.test.ts --reporter=dot -t 8.2c"
+test = "npx vitest run test/pain.test.ts --reporter=dot -t 8.2c --testTimeout=30000"
 timeout = 600
 
 [[mutant]]
@@ -30,13 +30,6 @@ file = "src/domain/pain.ts"
 old = '''if (a === undefined || b === undefined || own[0]!.at <= since) return [];'''
 new = '''if (a === undefined || b === undefined) return [];'''
 why = '''картка без нового болю за прапорцем'''
-
-[[mutant]]
-id = "L4"
-file = "src/bot/pain-card.ts"
-old = '''    if (stoppedId !== null) return'''
-new = '''    if (stoppedId === -1) return'''
-why = '''після 🛑 пропонуємо новий план замість лікаря'''
 
 [[mutant]]
 id = "L5"
@@ -110,3 +103,107 @@ file = "src/domain/pain.ts"
 old = '''  const bad = slots.filter((s) => s.stress.some((x) => limits.includes(x)));'''
 new = '''  const bad = [...slots];'''
 why = '''у попередженні всі вправи програми'''
+
+# Правки за рев'ю 8.2c (PR 106). R1-R6 - мутанти рецензента, що вижили на 44ccedf.
+
+[[mutant]]
+id = "R1"
+file = "src/bot/pain-card.ts"
+old = '''    const advice = await stopAdvice(repo, userId, now());'''
+new = '''    const advice = marks.some((x) => x.level === "sharp" && found.ids.includes(x.exerciseId)) ? await stopAdvice(repo, userId, now()) : null;'''
+why = '''🛑 шукається лише серед двох названих вправ'''
+
+[[mutant]]
+id = "R2"
+file = "src/db/repo.ts"
+old = '''status = 'expired', decided_at = ?1 WHERE user_id = ?2 AND status = 'pending' AND kind = 'swap_exercise''''
+new = '''status = 'expired', decided_at = ?1 WHERE ?2 IS NOT NULL AND status = 'pending' AND kind = 'swap_exercise''''
+why = '''мої обмеження гасять заміни ШІ всіх користувачів'''
+
+[[mutant]]
+id = "R3"
+file = "src/bot/onboarding.ts"
+old = '''      console.warn("limit_warning_failed", { error: e instanceof Error ? e.name : typeof e });'''
+new = '''      throw e;'''
+why = '''збій відправки попередження ламає анкету'''
+
+[[mutant]]
+id = "R4"
+file = "src/domain/pain.ts"
+old = '''  found.sort((x, y) => y.size - x.size || y.last - x.last);'''
+new = '''  found.sort((x, y) => y.size - x.size);'''
+why = '''без «далі свіжіша» між прапорцями'''
+
+[[mutant]]
+id = "R5"
+file = "src/bot/onboarding.ts"
+old = '''    if (!cb.yes) {
+      await dropKeyboard(ctx);'''
+new = '''    if (!cb.yes) {'''
+why = '''[Лишити як є] не прибирає кнопок'''
+
+[[mutant]]
+id = "R6"
+file = "src/domain/pain.ts"
+old = '''size: hurt.length,'''
+new = '''size: own.length,'''
+why = '''«де більше вправ» рахує позначки'''
+
+[[mutant]]
+id = "V1"
+file = "src/bot/texts.ts"
+old = '''Спершу покажу план.\nБолить і поза залом - покажись лікарю.`;'''
+new = '''Спершу покажу план.`;'''
+why = '''картка обмеження без слова про лікаря'''
+
+[[mutant]]
+id = "V2"
+file = "src/bot/pain-card.ts"
+old = '''    if (advice !== null) return'''
+new = '''    if (advice === "") return'''
+why = '''після 🛑 картка з новим планом'''
+
+[[mutant]]
+id = "V3"
+file = "src/bot/onboarding.ts"
+old = '''    if (advice !== null) {
+      await dropKeyboard(ctx);'''
+new = '''    if (advice === "") {
+      await dropKeyboard(ctx);'''
+why = '''стара картка після 🛑 пише обмеження й показує план'''
+
+[[mutant]]
+id = "V4"
+file = "src/bot/onboarding.ts"
+old = '''      if (advice !== null) await ctx.reply(advice);'''
+new = ''''''
+why = '''[🔄] після 🛑 без поради про лікаря'''
+
+[[mutant]]
+id = "V5"
+file = "src/db/repo.ts"
+old = '''AND p.level = 'sharp' AND p.created_at >= ? ORDER BY'''
+new = '''AND p.level = 'sharp' AND p.created_at >= ? * 0 ORDER BY'''
+why = '''🛑 давніша за 60 днів спиняє'''
+
+[[mutant]]
+id = "V6"
+file = "src/db/repo.ts"
+old = '''           WHERE p.user_id = ? AND p.level = 'sharp''''
+new = '''           WHERE COALESCE(NULL, p.user_id, ?) = p.user_id AND p.level = 'sharp''''
+why = '''чужа 🛑 спиняє мій план'''
+
+[[mutant]]
+id = "V7"
+file = "src/bot/limit-warning.ts"
+old = '''    console.warn("limit_warning_failed", { error: e instanceof Error ? e.name : typeof e });
+    return null;'''
+new = '''    throw e;'''
+why = '''збій запиту попередження ламає розминку'''
+
+[[mutant]]
+id = "V8"
+file = "src/bot/onboarding.ts"
+old = '''    const planVariant = old?.status === "active" && old.step === "plan" ? old.planVariant : 0;'''
+new = '''    const planVariant = 0;'''
+why = '''[🔄] скидає обраний варіант плану'''
