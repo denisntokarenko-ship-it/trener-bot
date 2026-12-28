@@ -1,11 +1,14 @@
-// Картка заміни в програмі після повторного болю (docs/spec/phase-8-pain.md, розділ 3 і правила 4-5). Пропозиція - рядок
-// novelty_offers, тож «Замінити» проходить чинні перевірки `decideNoveltyOffer`; рівень новизни на картку не впливає.
+// Картки після оцінки, коли болить (docs/spec/phase-8-pain.md, розділ 3 і правила 4-5). Одна: заміна в програмі після повторного
+// болю вправи, а коли її нема - обмеження, якщо болять різні вправи на одну зону. Пропозиція заміни - рядок novelty_offers,
+// тож «Замінити» проходить чинні перевірки `decideNoveltyOffer`; рівень новизни на картки не впливає.
 import { InlineKeyboard, type Context } from "grammy";
-import type { Repo, Workout } from "../db/repo";
+import { parseLimits, type Repo, type Workout } from "../db/repo";
 import { candidates, rankPool } from "../domain/novelty";
-import { isSofter, repeatedlyHurt } from "../domain/pain";
+import { isSofter, repeatedlyHurt, restrictionFrom, type PainLevel } from "../domain/pain";
 import { planProfile } from "./novelty-flow";
-import { PAIN_CARD_BTN, painCardText, painSharpCardText } from "./texts";
+import { stopAdvice } from "./limit-warning";
+import { limitCardCb } from "./pain-view";
+import { PAIN_CARD_BTN, PAIN_LIMIT_BTN, painCardText, painLimitText, painSharpCardText } from "./texts";
 
 const CARD_CB = /^e:c:(\d{1,10}):([yn])$/;
 
@@ -18,11 +21,12 @@ export interface PainCard {
   send(ctx: Context): Promise<void>;
 }
 
+type Marks = { exerciseId: number; workoutId: number; at: number; level: PainLevel }[];
+
 const failed = (e: unknown): void => console.warn("pain_card_failed", { error: e instanceof Error ? e.name : typeof e });
 
 export function createPainCard(repo: Repo, now: () => number) {
-  async function pick(userId: number, w: Workout): Promise<PainCard | null> {
-    const { marks, since } = await repo.getPainCardInput(userId, w.startedAt);
+  async function swapCard(userId: number, marks: Marks, since: number): Promise<PainCard | null> {
     const hurt = repeatedlyHurt(marks, since);
     if (hurt.length === 0) return null;
     const [context, profile, program] = await Promise.all([repo.getNoveltyContext(userId), repo.getProfile(userId), repo.getActiveProgram(userId)]);
@@ -58,6 +62,29 @@ export function createPainCard(repo: Repo, now: () => number) {
       };
     }
     return null;
+  }
+
+  async function limitCard(userId: number, marks: Marks, since: number): Promise<PainCard | null> {
+    const ids = [...new Set(marks.map((m) => m.exerciseId))];
+    if (ids.length < 2) return null;
+    const [stress, profile] = await Promise.all([repo.getStress(ids), repo.getProfile(userId)]);
+    const found = restrictionFrom(marks, since, stress, parseLimits(profile?.limits));
+    if (!found) return null;
+    const { flag } = found;
+    // Пораду Е2 не помʼякшуємо: після 🛑 не пропонуємо тренуватись за новим планом, а кажемо показатись лікарю.
+    const advice = await stopAdvice(repo, userId, now());
+    if (advice !== null) return { send: async (ctx) => void (await ctx.reply(advice)) };
+    const names = new Map((await repo.getExercises(found.ids)).map((e) => [e.id, e.nameUk]));
+    const text = painLimitText(names.get(found.ids[0])!, names.get(found.ids[1])!, flag);
+    const keyboard = new InlineKeyboard().text(PAIN_LIMIT_BTN.yes, limitCardCb(flag, true)).row().text(PAIN_LIMIT_BTN.no, limitCardCb(flag, false));
+    return { send: async (ctx) => void (await ctx.reply(text, { reply_markup: keyboard })) };
+  }
+
+  async function pick(userId: number, w: Workout): Promise<PainCard | null> {
+    const { marks, since } = await repo.getPainCardInput(userId, w.startedAt);
+    // Без нового болю карток немає (правило 4) - і зайвих запитів теж.
+    if (!marks.some((m) => m.at > since)) return null;
+    return (await swapCard(userId, marks, since)) ?? (await limitCard(userId, marks, since));
   }
 
   return {

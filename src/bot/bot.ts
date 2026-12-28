@@ -11,7 +11,7 @@ import { createInviteFlow } from "./invite-flow";
 import { createMealFlow, isMealCb } from "./meal-flow";
 import { isNoveltyCb } from "./novelty-flow";
 import { createOnboardingFlow } from "./onboarding";
-import { isPainCb, isPainUrgentCb } from "./pain-view";
+import { isPainCb, isPainUrgentCb, isLimitCb } from "./pain-view";
 import { createSettingsFlow, isSettingsCb } from "./settings-flow";
 import { createTrendFlow, isTrendCb } from "./trend-flow";
 import { GUEST_WELCOME, NOT_UNDERSTOOD, VOICE_NOT_UNDERSTOOD, SOMETHING_WRONG } from "./texts";
@@ -124,6 +124,7 @@ export function createBot(token: string, repo: Repo, opts: BotOptions = {}): Bot
     const d = ctx.callbackQuery.data;
     // f:go|sx|ac:… — питання про профіль для норми (food-flow); f:<число>:<число> — оцінка тренування, її бере flow; m:… — прийом їжі.
     if (d.startsWith("o:")) return onboarding.callback(ctx);
+    if (isLimitCb(d)) return onboarding.limitCallback(ctx); // e:g:… і e:plan - обмеження з болю й новий план
     if (isPainCb(d)) return flow.painCallback(ctx); // e:… — «Болить»; e:o і e:r перехоплено вище
     if (isWhyCb(d)) return why.callback(ctx); // h:<exercise_id> — «Чому ця вправа?»: довідка, до flow (його parseCb зняв би клавіатуру)
     if (isFoodCb(d)) return food.callback(ctx);

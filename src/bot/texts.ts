@@ -366,7 +366,7 @@ export const GUIDE_STOP =
 
 // --- Тренування: екран розминки (перед першою вправою нового тренування) ---
 
-export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse, canShorten = false, today: readonly string[] = [], stoppedLast = false): string {
+export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse, canShorten = false, today: readonly string[] = [], stoppedLast = false, warning: string | null = null): string {
   const cardio = home
     ? "швидка ходьба або стрибки на місці"
     : "доріжка, велосипед або скакалка";
@@ -374,6 +374,7 @@ export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse, c
   return [
     `🔥 <b>Розминка</b> · <i>${esc(dayName)}</i>`,
     ...(stoppedLast ? ["🩹 Минулого разу зупинились через самопочуття. Не минуло - тренування почекає."] : []),
+    ...(warning === null ? [] : [warning]),
     `<b>Кардіо, 5–7 хв:</b> ${cardio}. ${bpm}; дихання частішає, але можеш говорити реченнями.`,
     "<b>Суглоби, 2–3 хв:</b> кола плечима й тазом, 10 присідань без ваги, 10 ягідичних містків.",
     ...(today.length > 0 ? [`⏱ Сьогодні коротко, до ${SHORT_WORKOUT_MIN} хв: <b>${today.map(esc).join(", ")}</b>`] : canShorten ? ["Мало часу чи сил? Зробимо головне."] : []),
@@ -493,6 +494,16 @@ export const painCardText = (name: string, softer: { to: string; less: readonly 
 /** Хоч раз зупинялись (🛑): без умови й без заміни - пораду Е2 не помʼякшуємо. */
 export const painSharpCardText = (name: string): string => `🩹 ${esc(quoted(name))}: тут уже зупинялись через самопочуття. Покажись лікарю, перш ніж продовжувати.`;
 export const PAIN_CARD_BTN = { yes: "✅ Замінити", no: "Лишити як є" } as const;
+
+/** Картка обмеження (розділ 3): біль у двох різних вправах зі спільним навантаженням. */
+export const painLimitText = (a: string, b: string, flag: Limit): string =>
+  `🩹 За ${PAIN_KEEP_DAYS} днів неприємно було у вправах ${esc(quoted(a))} і ${esc(quoted(b))}, обидві навантажують ${STRAINED[flag]}. Додати обмеження й підібрати план без таких вправ? Спершу покажу план.\nБолить і поза залом - покажись лікарю.`;
+export const PAIN_LIMIT_BTN = { yes: "Додати й показати план", no: "Лишити як є" } as const;
+
+/** Борг [Z]: у програмі лишились вправи, що навантажують обмеження. */
+export const limitWarningText = (c: { flags: readonly Limit[]; names: readonly string[] }): string =>
+  clip(`⚠️ У програмі є вправи, що навантажують ${c.flags.map((x) => STRAINED[x]).join(", ")}: ${c.names.map((n) => esc(quoted(n))).join(", ")}.`);
+export const NEW_PLAN_PICK_BTN = "🔄 Підібрати новий план";
 
 const painStrainLine = (l: readonly Limit[]): string => `🩹 Теж навантажує ${l.map((x) => STRAINED[x]).join(", ")}. Неприємно - пропусти.`;
 

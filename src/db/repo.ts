@@ -9,7 +9,7 @@ import type { Limit, Plan, PlanCatalogItem } from "../domain/plan";
 import type { Novelty, NoveltyExercise, Pool, ProgramDayRef, ProgramSlot, SlotSession, WorkoutRecord } from "../domain/novelty";
 import { LIMITS } from "../domain/plan";
 import { FIRST_NAME_MAX } from "../constants";
-import { dropVerifying, unclosedPain, type PainEvent, type PainHistory, type PainLevel, type PainMark, type Stress } from "../domain/pain";
+import { dropVerifying, limitConflicts, unclosedPain, type PainEvent, type PainHistory, type PainLevel, type PainMark, type Stress } from "../domain/pain";
 import type { ProgressSetRow } from "../domain/records";
 import { unitsOf } from "../domain/units";
 import { parseReminderTime, parseTrainingDays } from "../domain/reminders";
@@ -1756,6 +1756,47 @@ export function createRepo(db: Db) {
     },
 
     /** Профіль користувача; рядка немає — null. */
+    /** Вправа найсвіжішої 🛑 людини, не старшої за `since`, у будь-якому тренуванні (і відкритому); не зупинялась - null. */
+    async getLastStop(userId: number, since: number): Promise<string | null> {
+      const row = await db.$client
+        .prepare(
+          `SELECT e.name_uk AS name FROM pain_events p JOIN exercises e ON e.id = p.exercise_id
+           WHERE p.user_id = ? AND p.level = 'sharp' AND p.created_at >= ? ORDER BY p.created_at DESC, p.id DESC LIMIT 1`,
+        )
+        .bind(userId, since)
+        .first<{ name: string }>();
+      return row?.name ?? null;
+    },
+
+    /** Борг [Z]: обмеження профілю, які досі навантажує активна програма, і назви тих вправ; чисто - null. */
+    async getLimitConflicts(userId: number): Promise<{ flags: Limit[]; names: string[] } | null> {
+      const { results } = await db.$client
+        .prepare(
+          `SELECT e.name_uk AS name, e.stress AS stress, up.limits AS limits
+           FROM programs pr JOIN program_days d ON d.program_id = pr.id JOIN program_exercises pe ON pe.program_day_id = d.id
+             JOIN exercises e ON e.id = pe.exercise_id JOIN user_profiles up ON up.user_id = pr.user_id
+           WHERE pr.user_id = ? AND pr.active = 1 AND up.limits <> '' ORDER BY d.position, pe.position`,
+        )
+        .bind(userId)
+        .all<{ name: string; stress: string | null; limits: string }>();
+      return results.length === 0 ? null : limitConflicts(results.map((r) => ({ name: r.name, stress: parseLimits(r.stress) })), parseLimits(results[0]!.limits));
+    },
+
+    /** Додає обмеження в профіль одним оператором, у чинному порядку; false - воно там уже є (повторне натискання). */
+    async addLimit(userId: number, flag: Limit, now: number): Promise<boolean> {
+      const has = (l: Limit): string => `instr(',' || COALESCE(limits, '') || ',', ',${l},') > 0`;
+      const merged = LIMITS.map((l) => `CASE WHEN ?2 = '${l}' OR ${has(l)} THEN '${l},' ELSE '' END`).join(" || ");
+      const res = await db.$client
+        .prepare(
+          `INSERT INTO user_profiles (user_id, limits, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)
+           ON CONFLICT (user_id) DO UPDATE SET limits = rtrim(${merged}, ','), updated_at = ?3
+           WHERE instr(',' || COALESCE(limits, '') || ',', ',' || ?2 || ',') = 0`,
+        )
+        .bind(userId, flag, now)
+        .run();
+      return res.meta.changes === 1;
+    },
+
     async getProfile(userId: number): Promise<ProfileRow | null> {
       return (await db.select().from(userProfiles).where(eq(userProfiles.userId, userId)).get()) ?? null;
     },
@@ -2540,6 +2581,13 @@ export function createRepo(db: Db) {
       const d1 = db.$client;
       const res = await d1.batch([
         d1.prepare("UPDATE ai_proposals SET status = 'expired', decided_at = ? WHERE user_id = ? AND status = 'pending' AND expires_at <= ?").bind(now, userId, now),
+        // Відкрита заміна на вправу, що тепер не підходить (додали обмеження), не блокує нову на той самий слот.
+        d1
+          .prepare(
+            `UPDATE ai_proposals SET status = 'expired', decided_at = ?1 WHERE user_id = ?2 AND status = 'pending' AND kind = 'swap_exercise'
+             AND NOT ${fitsUser("json_extract(ai_proposals.payload_json, '$.to_exercise_id')", "?2")}`,
+          )
+          .bind(now, userId),
         d1
           .prepare(
             `INSERT INTO ai_proposals (user_id, kind, subject_key, payload_json, reason, status, expires_at, created_at)
@@ -2549,8 +2597,8 @@ export function createRepo(db: Db) {
           )
           .bind(p.kind, p.subjectKey, p.payloadJson, p.reason, now + PROPOSAL_TTL_MS, now, userId, PROPOSALS_PENDING_MAX),
       ]);
-      if (res[1]!.meta.changes === 1) {
-        const made = await repo.getProposal(userId, res[1]!.meta.last_row_id);
+      if (res[2]!.meta.changes === 1) {
+        const made = await repo.getProposal(userId, res[2]!.meta.last_row_id);
         return made ? { result: "created", proposal: made } : null;
       }
       const row = await d1
