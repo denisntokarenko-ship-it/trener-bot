@@ -1511,36 +1511,30 @@ export function createRepo(db: Db) {
       return results.map(toPain);
     },
 
-    /** Останнє закінчене тренування, де щось зробили чи заболіло, зупинено через 🛑 (розминка наступного). */
+    /** Те саме `pending` для розминки. */
     async wasLastStopped(userId: number): Promise<boolean> {
-      const rows = await db.all<{ stopped: number }>(sql`
-        SELECT EXISTS (SELECT 1 FROM pain_events pn WHERE pn.workout_id = w.id AND pn.level = 'sharp') AS stopped
-        FROM workouts w
-        WHERE w.user_id = ${userId} AND w.status IN ('done', 'abandoned')
-          AND (EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = w.id AND s.skipped = 0)
-            OR EXISTS (SELECT 1 FROM pain_events p WHERE p.workout_id = w.id))
-        ORDER BY w.started_at DESC, w.id DESC LIMIT 1`);
-      return rows[0]?.stopped === 1;
+      return (await this.getStopState(userId)).pending;
     },
 
     /**
-     * Чи зупинялась людина (🛑) і чи вже повернулась: `lastAt` - коли натиснуто востаннє, `pending` - після якоїсь 🛑 ще немає
-     * готового тренування без болю з хоч одним зробленим підходом. Немає 🛑 - null і false.
+     * Чи зупинялась людина (🛑): `lastAt` - коли натиснуто востаннє (немає - null), `pending` - «минулого разу зупинились»: останнє
+     * закінчене тренування, де щось зробили чи заболіло, зупинено через 🛑. Одне правило для розминки, нагадування й звіту.
      */
     async getStopState(userId: number): Promise<{ tz: string | null; lastAt: number | null; pending: boolean }> {
       const row = await db.$client
         .prepare(
           `SELECT u.tz,
                   (SELECT MAX(pn.created_at) FROM pain_events pn WHERE pn.user_id = u.id AND pn.level = 'sharp') AS last_at,
-                  EXISTS (SELECT 1 FROM pain_events pn JOIN workouts w ON w.id = pn.workout_id
-                    WHERE pn.user_id = u.id AND pn.level = 'sharp' AND NOT EXISTS (
-                      SELECT 1 FROM workouts c WHERE c.user_id = u.id AND c.status = 'done' AND c.started_at > w.started_at
-                        AND EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = c.id AND s.skipped = 0)
-                        AND NOT EXISTS (SELECT 1 FROM pain_events p WHERE p.workout_id = c.id))) AS pending
+                  (SELECT EXISTS (SELECT 1 FROM pain_events pn WHERE pn.workout_id = w.id AND pn.level = 'sharp')
+                   FROM workouts w
+                   WHERE w.user_id = u.id AND w.status IN ('done', 'abandoned')
+                     AND (EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = w.id AND s.skipped = 0)
+                       OR EXISTS (SELECT 1 FROM pain_events p WHERE p.workout_id = w.id))
+                   ORDER BY w.started_at DESC, w.id DESC LIMIT 1) AS pending
            FROM users u WHERE u.id = ?`,
         )
         .bind(userId)
-        .first<{ tz: string; last_at: number | null; pending: number }>();
+        .first<{ tz: string; last_at: number | null; pending: number | null }>();
       return { tz: usableTz(row?.tz), lastAt: row?.last_at ?? null, pending: row?.pending === 1 };
     },
 
