@@ -1131,7 +1131,7 @@ export interface WeeklyReportTextModel {
 }
 
 /**
- * `stopped` - останнє тренування зупинено через 🛑: порада замість заклику; `resting` - тренуватись ще рано (`restingAfterStop`), тож і
+ * `stopped` - останнє тренування зупинено через 🛑 (хай і ще відкрите): порада замість заклику; `resting` - тренуватись ще рано (`restingAfterStop`), тож і
  * наступного дня не називаємо. Окремо від моделі, бо її поля йдуть у запит до ШІ.
  */
 export function weeklyReportText(m: WeeklyReportTextModel, stopped = false, resting = false): string {

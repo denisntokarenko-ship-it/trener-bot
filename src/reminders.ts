@@ -216,7 +216,8 @@ async function processPair(c: PairCtx, user: UserRow, kind: ReminderKind, date: 
   const stop = kind === "train" || kind === "report" ? await c.repo.getStopState(user.id) : null;
   const resting = stop !== null && restingAfterStop(stop.lastAt, c.now, user.tz);
   if (kind === "train" && resting) return "skipped";
-  const stopped = stop?.pending ?? false;
+  // `pending` бачить лише закінчені тренування: 🛑 натиснули, а [🏁] ще ні - звіт однаково з порадою й без заклику.
+  const stopped = stop !== null && (stop.pending || resting);
   // Недільний звіт: дані й коментар ШІ — ДО заявки, після `wanted` (спека 4.3): виклик не подовжує вікно «заявлено, ще не надіслано».
   // Коментар ніколи не кидає й не блокує звіт: будь-яка відмова → звіт без коментаря. Коли заявку перехопив інший тік, виклик марний (≈ $0,003) — прийнято.
   let report: WeeklyReportTextModel | null = null;

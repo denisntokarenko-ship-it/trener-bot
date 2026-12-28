@@ -322,6 +322,29 @@ describe("(в) повна вага після 🛑 - за два спокійн�
     expect(path[3]).toBe(60);
   });
 
+  it("K1 🛑, далі дискомфорт, і лише тоді спокійні: 45 → 45 → 50 → 60", async () => {
+    await before();
+    await stopOn(1);
+    const path = [await kg()];
+    await calm(1, { hurt: [[1, "mild"]] });
+    path.push(await kg());
+    for (let i = 0; i < 2; i++) {
+      await calm();
+      path.push(await kg());
+    }
+    expect(path).toEqual([45, 45, 50, 60]);
+  });
+
+  it("K4 🛑 на присіданнях не змінює жиму: 50 × 8 лишається 50 × 8 на кожному кроці", async () => {
+    await before(2, [50, 6]);
+    await calm();
+    expect(await next(2)).toEqual([50, 8]);
+    await stopOn(1);
+    expect([await kg(1), await next(2)]).toEqual([45, [50, 8]]);
+    await calm(1, { skip: [2] });
+    expect([await kg(1), await next(2)]).toEqual([50, [50, 8]]);
+  });
+
   it("друга 🛑 на 45 і дискомфорт уже після повернення: перше - спочатку, друге - один крок", async () => {
     await before();
     await stopOn(1);
