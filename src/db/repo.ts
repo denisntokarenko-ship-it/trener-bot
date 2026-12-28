@@ -9,7 +9,7 @@ import type { Limit, Plan, PlanCatalogItem } from "../domain/plan";
 import type { Novelty, NoveltyExercise, Pool, ProgramDayRef, ProgramSlot, SlotSession, WorkoutRecord } from "../domain/novelty";
 import { LIMITS } from "../domain/plan";
 import { FIRST_NAME_MAX } from "../constants";
-import { dropVerifying, limitConflicts, unclosedPain, type PainEvent, type PainHistory, type PainLevel, type PainMark, type PainRow, type Stress } from "../domain/pain";
+import { calmLeft, dropVerifying, limitConflicts, unclosedPain, type PainEvent, type PainHistory, type PainLevel, type PainMark, type PainRow, type Stress } from "../domain/pain";
 import type { ProgressSetRow } from "../domain/records";
 import { unitsOf } from "../domain/units";
 import { parseReminderTime, parseTrainingDays } from "../domain/reminders";
@@ -182,15 +182,15 @@ function skipCut<S extends HistorySession>(all: readonly CutSession<S>[]): S[] {
 }
 
 /**
- * Сесії, за якими рахуємо призначення: без болю, далі - без скорочених. Першій спокійній після болю (`marks`, навіть коли
- * вправу тоді замінили) лишаємо призначене - за ним рушій впізнає перевірну. Спокійної до болю не було - попереду стає перша
+ * Сесії, за якими рахуємо призначення: без болю, далі - без скорочених. Спокійній на шляху до повної ваги (`calmLeft`; `marks` є,
+ * навіть коли вправу тоді замінили) лишаємо призначене - за ним рушій впізнає перевірну. Спокійної до болю не було - попереду стає перша
  * сесія з болем, неповною і з найбільшою взятою в ній вагою: далі вага не росте й не падає щоразу.
  */
 function countedSessions<S extends HistorySession>(all: readonly CutSession<S>[], marks: readonly PainMark[]): S[] {
   const calm = all.filter((x) => !x.pain);
+  const { before } = calmLeft(calm.map((x) => x.session.startedAt), marks);
   calm.forEach((x, i) => {
-    const prev = calm[i - 1]?.session.startedAt ?? -Infinity;
-    if (marks.some((m) => m.at > prev && m.at < x.session.startedAt)) x.session = { ...x.session, afterPain: x.asked };
+    if (before[i]! > 0) x.session = { ...x.session, afterPain: x.asked };
   });
   const sore = all.find((x) => x.pain);
   if (!sore || (calm.length > 0 && !calm[0]!.session.afterPain)) return skipCut(calm);
@@ -218,6 +218,8 @@ export interface PrescriptionHistory {
   latestPain: boolean;
   /** Незакрита позначка «болить» (phase-8-pain.md, правило 1): найважчий рівень; немає - null. */
   unclosed: PainLevel | null;
+  /** Після 🛑 було одне спокійне тренування вправи з двох: ця сесія (хай і скорочена); інакше null. */
+  halfway: HistorySession | null;
   /** Що було призначено на `latest` (за її першим записаним підходом). */
   latestTarget: { weightKg: number; reps: number } | null;
   starts: number[];
@@ -1505,9 +1507,9 @@ export function createRepo(db: Db) {
       return { marks, since: prev[0]?.at ?? 0 };
     },
 
-    /** Позначки «болить» у закінчених тренуваннях. */
-    async getPainRows(userId: number): Promise<PainRow[]> {
-      const { results } = await db.$client.prepare(`${PAIN_ROWS} AND w.status IN ('done', 'abandoned')`).bind(userId).all<PainMarkRow>();
+    /** Позначки «болить» у закінчених тренуваннях; `withActive` - і у відкритому. */
+    async getPainRows(userId: number, withActive = false): Promise<PainRow[]> {
+      const { results } = await db.$client.prepare(withActive ? PAIN_ROWS : `${PAIN_ROWS} AND w.status IN ('done', 'abandoned')`).bind(userId).all<PainMarkRow>();
       return results.map(toPain);
     },
 
@@ -1670,7 +1672,7 @@ export function createRepo(db: Db) {
      * `starts` містить і тренування зі скороченим слотом: людина тренувалась.
      */
     async getPrescriptionHistory(userId: number, exerciseId: number, n: number, cut: CutMode = "mark"): Promise<PrescriptionHistory> {
-      if (n <= 0) return { sessions: [], latest: null, latestPain: false, unclosed: null, latestTarget: null, starts: [], activeStartedAt: null, tz: null, novelty: null, reference: false };
+      if (n <= 0) return { sessions: [], latest: null, latestPain: false, unclosed: null, halfway: null, latestTarget: null, starts: [], activeStartedAt: null, tz: null, novelty: null, reference: false };
       // Дві сусідні сесії разом не випадають (`skipCut`), тож стількох останніх вистачить на вікно n.
       const read = cut === "skip" ? 2 * n + 2 : n;
       // Останнім запитом того самого виклику - позначки «болить» (рядки з `mark`): вправу, що боліла, могли замінити, і тоді в
@@ -1744,11 +1746,14 @@ export function createRepo(db: Db) {
         last.sets.push({ setNo: r.set_no, weightKg: r.weight_kg, reps: r.reps, skipped: r.skipped === 1 });
       }
       const meta = rows[0];
+      const calm = all.filter((x) => !x.pain).map((x) => x.session);
+      const unclosed = unclosedPain(marks, calm.at(-1)?.startedAt ?? null);
       return {
         sessions: cut === "skip" ? countedSessions(all, marks).slice(-n) : all.map((s) => s.session),
         latest: all.at(-1)?.session ?? null,
         latestPain: all.at(-1)?.pain ?? false,
-        unclosed: unclosedPain(marks, all.filter((x) => !x.pain).at(-1)?.session.startedAt ?? null),
+        unclosed,
+        halfway: unclosed === null && calmLeft(calm.map((s) => s.startedAt), marks).now === 1 ? calm.at(-1)! : null,
         latestTarget,
         starts: meta ? (JSON.parse(meta.starts) as number[]).sort((a, b) => a - b) : [],
         activeStartedAt: meta?.active_started_at ?? null,

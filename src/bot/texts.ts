@@ -206,8 +206,11 @@ export interface ScreenTextModel {
   novelty?: { base: string; why: Why; surveyedKg: number | null } | null;
   /** Що з навантаженого цією вправою сьогодні вже боліло в іншій; порожньо чи немає - рядка немає. */
   strain?: readonly Limit[];
-  /** Минулого разу ця вправа боліла й спокійної ще не було; `lighter` - ціль на екрані справді легша, ніж була б. */
-  painBefore?: { sharp: boolean; lighter: boolean } | null;
+  /**
+   * Минулого разу ця вправа боліла й спокійної ще не було; `lighter` - ціль на екрані справді легша, ніж була б. Або `back` - після 🛑
+   * минуло одне спокійне тренування з двох: що ще не повне.
+   */
+  painBefore?: { sharp: boolean; lighter: boolean } | { back: "weight" | "reps" } | null;
 }
 
 const isBodyweight = (e: Pick<Exercise, "equipment">): boolean => e.equipment === "bodyweight";
@@ -500,7 +503,12 @@ export const PAIN_ANSWER = {
 /** Знахідний відмінок: «навантажує спину» (`LIMIT_LABELS` - називний). */
 const STRAINED: Record<Limit, string> = { knee: "коліна", back: "спину", shoulder: "плечі", wrist: "запʼястя" };
 /** Вправа з незакритою позначкою (phase-8-pain.md, розділ 3). Легше нікуди - про «легше» не кажемо. */
-const painBeforeLine = ({ sharp, lighter }: { sharp: boolean; lighter: boolean }): string =>
+const PAIN_BACK = {
+  weight: "🩹 Після зупинки повертаємо вагу поступово, сьогодні вона ще не повна. Заболить - зупинись.",
+  reps: "🩹 Після зупинки повертаємо повтори поступово, сьогодні їх ще менше. Заболить - зупинись.",
+} as const;
+const painBeforeLine = (b: NonNullable<ScreenTextModel["painBefore"]>): string => ("back" in b ? PAIN_BACK[b.back] : painUnclosedLine(b));
+const painUnclosedLine = ({ sharp, lighter }: { sharp: boolean; lighter: boolean }): string =>
   `🩹 Минулого разу тут ${sharp ? "зупинились" : "було неприємно"}${lighter ? ", починаємо легше" : ""}. ${sharp ? "Не минуло - пропусти й покажись лікарю." : "Заболить - зупинись."}`;
 
 /** Картка програми після повторного болю (phase-8-pain.md, розділ 3); `softer` null - мʼякшої заміни немає. */
@@ -512,6 +520,8 @@ export const painCardText = (name: string, softer: { to: string; less: readonly 
 };
 /** Хоч раз зупинялись (🛑): без умови й без заміни - пораду Е2 не помʼякшуємо. */
 export const painSharpCardText = (name: string): string => `🩹 ${esc(quoted(name))}: тут уже зупинялись через самопочуття. Покажись лікарю, перш ніж продовжувати.`;
+/** [✅ Замінити] після 🛑: та сама порада й чому нічого не сталось. */
+export const painSwapStoppedText = (advice: string): string => `${advice}\nПрограму поки не міняю.`;
 export const PAIN_CARD_BTN = { yes: "✅ Замінити", no: "Лишити як є" } as const;
 
 /** Картка обмеження (розділ 3): біль у двох різних вправах зі спільним навантаженням. */
@@ -1120,8 +1130,11 @@ export interface WeeklyReportTextModel {
   comment?: string | null;
 }
 
-/** `stopped` - останнє тренування зупинено через 🛑: порада замість заклику. Окремо від моделі, бо її поля йдуть у запит до ШІ. */
-export function weeklyReportText(m: WeeklyReportTextModel, stopped = false): string {
+/**
+ * `stopped` - останнє тренування зупинено через 🛑 (хай і ще відкрите): порада замість заклику; `resting` - тренуватись ще рано (`restingAfterStop`), тож і
+ * наступного дня не називаємо. Окремо від моделі, бо її поля йдуть у запит до ШІ.
+ */
+export function weeklyReportText(m: WeeklyReportTextModel, stopped = false, resting = false): string {
   const lines = [`📊 <b>Тиждень ${weekRangeLabel(m.weekStart, m.weekEnd)}</b>`, ...(stopped ? [STOP_PENDING] : [])];
   const next = m.next && !stopped ? `${esc(m.next)} — /trening` : "";
   if (m.workouts === 0 && stopped) lines.push("Готових тренувань цього тижня не було.");
@@ -1137,7 +1150,7 @@ export function weeklyReportText(m: WeeklyReportTextModel, stopped = false): str
   }
   if (m.comment) lines.push(`💬 ${esc(m.comment)}`);
   if (m.workouts > 0 && next) lines.push(`Далі: ${next}`);
-  if (stopped && m.next) lines.push(`${ALL_CLEAR} далі: ${esc(m.next)}.`);
+  if (stopped && !resting && m.next) lines.push(`${ALL_CLEAR} далі: ${esc(m.next)}.`);
   return clip(lines.join("\n"));
 }
 

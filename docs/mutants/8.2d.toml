@@ -1,0 +1,368 @@
+# Рішення Дениса після рев'ю Фази 8 (завдання 8.2d; docs/spec/phase-8-pain.md, правила 11-12): А - картка обмеження, Б - картка заміни,
+# В - вага за два спокійні тренування, Д - недільний звіт, К - мутанти рецензента.
+test = "npx vitest run test/pain-after-stop.test.ts --reporter=dot --testTimeout=60000 --hookTimeout=60000"
+timeout = 600
+
+[[mutant]]
+id = "A1"
+file = "src/domain/pain.ts"
+old = '''(r.open || same(r))'''
+new = '''same(r)'''
+why = '''незакрита 🛑 на іншу зону картки не спиняє'''
+
+[[mutant]]
+id = "A2"
+file = "src/domain/pain.ts"
+old = '''(r.open || same(r))'''
+new = '''r.open'''
+why = '''закрита 🛑 на ту саму зону картки не спиняє'''
+
+[[mutant]]
+id = "A3"
+file = "src/domain/pain.ts"
+old = ''' && (r.open || same(r))'''
+new = ''''''
+why = '''старе правило: будь-яка 🛑 за 60 днів'''
+
+[[mutant]]
+id = "A4"
+file = "src/domain/pain.ts"
+old = '''r.stress === null || zones === null || r.stress.some((s) => zones.includes(s))'''
+new = '''zones === null || (r.stress !== null && r.stress.some((s) => zones.includes(s)))'''
+why = '''навантаження вправи з 🛑 невідоме - вважаємо іншою зоною'''
+
+[[mutant]]
+id = "A5"
+file = "src/domain/pain.ts"
+old = '''zones === null || r.stress.some((s) => zones.includes(s))'''
+new = '''(zones !== null && r.stress.some((s) => zones.includes(s)))'''
+why = '''навантаження вправи з картки невідоме - вважаємо іншою зоною'''
+
+[[mutant]]
+id = "A6"
+file = "src/domain/pain.ts"
+old = '''r.level === "sharp" && r.createdAt >= now - PAIN_TTL_MS'''
+new = '''r.createdAt >= now - PAIN_TTL_MS'''
+why = '''дискомфорт спиняє картку'''
+
+[[mutant]]
+id = "A7"
+file = "src/domain/pain.ts"
+old = '''r.createdAt >= now - PAIN_TTL_MS'''
+new = '''r.createdAt > now - PAIN_TTL_MS'''
+why = '''рівно 60 днів - уже не рахується'''
+
+[[mutant]]
+id = "A8"
+file = "src/domain/pain.ts"
+old = ''' && r.createdAt >= now - PAIN_TTL_MS'''
+new = ''''''
+why = '''давніша за 60 днів 🛑 ще спиняє'''
+
+[[mutant]]
+id = "A9"
+file = "src/domain/pain.ts"
+old = '''stops.sort((a, b) => b.createdAt - a.createdAt)'''
+new = '''stops.sort((a, b) => a.createdAt - b.createdAt)'''
+why = '''порада називає найдавнішу'''
+
+[[mutant]]
+id = "A10"
+file = "src/bot/pain-card.ts"
+old = '''cardAdvice(repo, marks, [flag], now())'''
+new = '''cardAdvice(repo, marks, [], now())'''
+why = '''показ картки обмеження: зона не звіряється'''
+
+[[mutant]]
+id = "A11"
+file = "src/bot/onboarding.ts"
+old = '''getPainRows(userId, true), [cb.flag], now())'''
+new = '''getPainRows(userId, true), [], now())'''
+why = '''[Додати й показати план]: зона не звіряється'''
+
+[[mutant]]
+id = "A12"
+file = "src/bot/onboarding.ts"
+old = '''getPainRows(userId, true)'''
+new = '''getPainRows(userId)'''
+why = '''[Додати й показати план]: 🛑 у відкритому тренуванні не рахується'''
+
+[[mutant]]
+id = "B1"
+file = "src/domain/pain.ts"
+old = '''r.exerciseId === exerciseId || '''
+new = ''''''
+why = '''власна 🛑 вправи без навантаження в каталозі не рахується'''
+
+[[mutant]]
+id = "B2"
+file = "src/bot/pain-card.ts"
+old = '''zones.get(id) ?? null, now(), id)'''
+new = '''[], now(), id)'''
+why = '''показ картки заміни: зона не звіряється'''
+
+[[mutant]]
+id = "B3"
+file = "src/bot/pain-card.ts"
+old = '''for (const id of own) {
+      const advice'''
+new = '''for (const id of own.slice(0, 1)) {
+      const advice'''
+why = '''заміна однієї вправи випереджає пораду про іншу'''
+
+[[mutant]]
+id = "B4"
+file = "src/bot/novelty-flow.ts"
+old = '''if (!novelty && from !== undefined) {'''
+new = '''if (false) {'''
+why = '''[✅ Замінити] після 🛑 міняє програму'''
+
+[[mutant]]
+id = "B5"
+file = "src/bot/novelty-flow.ts"
+old = '''if (!novelty && from !== undefined) {'''
+new = '''if (from !== undefined) {'''
+why = '''картки новизни відповідають порадою замість «неактуальна»'''
+test = '''npx vitest run test/pain-stop.test.ts --reporter=dot --testTimeout=60000 --hookTimeout=60000 -t T3'''
+
+[[mutant]]
+id = "B6"
+file = "src/bot/novelty-flow.ts"
+old = '''(await repo.getStress([from])).get(from) ?? null'''
+new = '''[]'''
+why = '''[✅ Замінити]: зона не звіряється'''
+
+[[mutant]]
+id = "B7"
+file = "src/bot/novelty-flow.ts"
+old = '''await repo.expireNoveltyOffer(userId, id, now());
+          await quietEdit'''
+new = '''await quietEdit'''
+why = '''спинена картка лишається чинною'''
+
+[[mutant]]
+id = "B8"
+file = "src/bot/novelty-flow.ts"
+old = '''          await quietEdit(() => ctx.editMessageReplyMarkup());
+          await ctx.reply'''
+new = '''          await ctx.reply'''
+why = '''кнопки спиненої картки лишаються'''
+
+[[mutant]]
+id = "B9"
+file = "src/bot/novelty-flow.ts"
+old = '''          await ctx.reply(painSwapStoppedText(advice));
+'''
+new = ''''''
+why = '''натискання без зрозумілої відповіді'''
+
+[[mutant]]
+id = "B10"
+file = "src/bot/novelty-flow.ts"
+old = '''choice !== "n" && offer.status === "pending"'''
+new = '''offer.status === "pending"'''
+why = '''[Лишити як є] після 🛑 теж дає пораду'''
+
+[[mutant]]
+id = "C1"
+file = "src/domain/pain.ts"
+old = '''left = left > 0 || hurt.some((m) => m.level === "sharp") ? 2 : 1'''
+new = '''left = hurt.some((m) => m.level === "sharp") ? 2 : 1'''
+why = '''дискомфорт на проміжному кроці відліку не починає'''
+
+[[mutant]]
+id = "C2"
+file = "src/domain/pain.ts"
+old = '''left = left > 0 || hurt.some((m) => m.level === "sharp") ? 2 : 1'''
+new = '''left = 2'''
+why = '''після дискомфорту теж два кроки'''
+
+[[mutant]]
+id = "C3"
+file = "src/domain/pain.ts"
+old = '''left = left > 0 || hurt.some((m) => m.level === "sharp") ? 2 : 1'''
+new = '''left = 1'''
+why = '''після 🛑 знову один крок'''
+
+[[mutant]]
+id = "C4"
+file = "src/db/repo.ts"
+old = '''if (before[i]! > 0) x.session'''
+new = '''if (before[i]! > 1) x.session'''
+why = '''друга спокійна після 🛑 - звичайна: вага лишається на проміжній'''
+
+[[mutant]]
+id = "C5"
+file = "src/db/repo.ts"
+old = '''if (before[i]! > 0) x.session'''
+new = '''if (before[i]! === 1) x.session'''
+why = '''перша спокійна після 🛑 - звичайна: вага лишається на 45'''
+
+[[mutant]]
+id = "C6"
+file = "src/db/repo.ts"
+old = '''halfway: unclosed === null && calmLeft'''
+new = '''halfway: calmLeft'''
+why = '''проміжний крок і тоді, коли біль не закрито'''
+
+[[mutant]]
+id = "C7"
+file = "src/db/repo.ts"
+old = '''? calm.at(-1)! : null'''
+new = '''? calm[0]! : null'''
+why = '''проміжна рахується від найстарішої сесії'''
+
+[[mutant]]
+id = "C8"
+file = "src/bot/prescribe.ts"
+old = '''} else if (halfway && !sessions.some((s) => s.workoutId === halfway.workoutId)) {'''
+new = '''} else if (halfway) {'''
+why = '''менше за призначене теж вважаємо поверненням'''
+
+[[mutant]]
+id = "C9"
+file = "src/bot/prescribe.ts"
+old = '''if (step && isBelow(step, p)) {'''
+new = '''if (step) {'''
+why = '''проміжна важча за те, що дала б перерва'''
+
+[[mutant]]
+id = "C10"
+file = "src/bot/prescribe.ts"
+old = '''targetReps: step.targetReps, easedFrom: null };'''
+new = '''targetReps: step.targetReps };'''
+why = '''легшу після 🛑 вагу пояснює перерва'''
+
+[[mutant]]
+id = "C11"
+file = "src/bot/prescribe.ts"
+old = '''back: step.weightKg < usual.weightKg ? "weight" : "reps"'''
+new = '''back: "weight"'''
+why = '''про повтори каже «вага ще не повна»'''
+
+[[mutant]]
+id = "C12"
+file = "src/bot/prescribe.ts"
+old = '''pain = { level: "sharp", lighter: true, back'''
+new = '''pain = { level: "sharp", lighter: false, back'''
+why = '''ШІ отримує причину, що не пояснює легшої ваги'''
+
+[[mutant]]
+id = "C13"
+file = "src/bot/workout-flow.ts"
+old = '''pres.pain?.back ? (weightKg <= pres.weightKg ? { back: pres.pain.back } : null)'''
+new = '''pres.pain?.back ? { back: pres.pain.back }'''
+why = '''людина поставила повну вагу, а рядок каже «ще не повна»'''
+
+[[mutant]]
+id = "C14"
+file = "src/bot/workout-flow.ts"
+old = '''pres.pain?.back ? (weightKg <= pres.weightKg ? { back: pres.pain.back } : null)'''
+new = '''pres.pain?.back ? null'''
+why = '''проміжний крок без пояснення'''
+
+[[mutant]]
+id = "C15"
+file = "src/domain/return-break.ts"
+old = '''  if (reached(taken, top, byReps)) return null;
+'''
+new = ''''''
+why = '''повну вже взято, а крок усе одно є'''
+
+[[mutant]]
+id = "C16"
+file = "src/domain/return-break.ts"
+old = '''return reached(step, top, byReps) ? { weightKg: taken.weightKg'''
+new = '''return false ? { weightKg: taken.weightKg'''
+why = '''проміжної за кроком ваги немає - одразу повна'''
+
+[[mutant]]
+id = "C17"
+file = "src/domain/return-break.ts"
+old = '''targetReps: byReps ? Math.max(slot.repMin, taken.targetReps) : slot.repMin } : step;'''
+new = '''targetReps: slot.repMin } : step;'''
+why = '''ще раз узяте - з меншими повторами'''
+
+[[mutant]]
+id = "C18"
+file = "src/domain/return-break.ts"
+old = '''byReps ? Math.max(slot.repMin, taken.targetReps)'''
+new = '''byReps ? taken.targetReps'''
+why = '''повторів менше, ніж дозволяє програма'''
+
+[[mutant]]
+id = "C19"
+file = "src/domain/return-break.ts"
+old = '''const ladder = FROM_80.map('''
+new = '''const ladder = [80, 100].map('''
+why = '''проміжної 90 % немає'''
+
+[[mutant]]
+id = "C20"
+file = "src/domain/return-break.ts"
+old = '''const byReps = ladder[0]!.weightKg === top.weightKg;
+  if (reached(taken'''
+new = '''const byReps = false;
+  if (reached(taken'''
+why = '''легшої ваги немає - повтори повертаються за раз'''
+
+[[mutant]]
+id = "C21"
+file = "src/domain/return-break.ts"
+old = '''const step = stepUp(taken, top, ladder, ex, slot);'''
+new = '''const step = ladder[1]!;'''
+why = '''проміжна не від фактично взятого'''
+
+[[mutant]]
+id = "D1"
+file = "src/bot/texts.ts"
+old = '''if (stopped && !resting && m.next)'''
+new = '''if (stopped && m.next)'''
+why = '''звіт у день 🛑 називає наступне тренування'''
+test = '''npx vitest run test/pain-stop.test.ts --reporter=dot --testTimeout=60000 --hookTimeout=60000 -t В4'''
+
+[[mutant]]
+id = "D2"
+file = "src/reminders.ts"
+old = '''weeklyReportText(report!, stopped, resting)'''
+new = '''weeklyReportText(report!, stopped, stopped)'''
+why = '''після 🛑 наступного дня у звіті немає ніколи'''
+test = '''npx vitest run test/pain-stop.test.ts --reporter=dot --testTimeout=60000 --hookTimeout=60000 -t В4'''
+
+[[mutant]]
+id = "D3"
+file = "src/reminders.ts"
+old = '''if (kind === "train" && resting) return'''
+new = '''if (resting) return'''
+why = '''у день 🛑 звіту немає зовсім'''
+test = '''npx vitest run test/pain-stop.test.ts --reporter=dot --testTimeout=60000 --hookTimeout=60000 -t В4'''
+
+[[mutant]]
+id = "D4"
+file = "src/reminders.ts"
+old = '''stop !== null && (stop.pending || resting)'''
+new = '''stop !== null && stop.pending'''
+why = '''🛑 без [🏁]: звіт кличе на /trening і питає ШІ'''
+test = '''npx vitest run test/pain-stop.test.ts --reporter=dot --testTimeout=60000 --hookTimeout=60000 -t В4'''
+
+[[mutant]]
+id = "K1"
+file = "src/domain/pain.ts"
+old = '''hurt.some((m) => m.level === "sharp") ? 2 : 1'''
+new = '''hurt.at(-1)!.level === "sharp" ? 2 : 1'''
+why = '''дискомфорт після 🛑 дає один крок'''
+
+[[mutant]]
+id = "K4"
+file = "src/db/repo.ts"
+old = '''WHERE pn.user_id = ${userId} AND pn.exercise_id = ${exerciseId} AND w6.status'''
+new = '''WHERE pn.user_id = ${userId} AND ${exerciseId} > 0 AND w6.status'''
+why = '''🛑 на одній вправі легшає всі'''
+
+[[mutant]]
+id = "K10"
+file = "src/reminders.ts"
+old = '''const resting = stop !== null && restingAfterStop'''
+new = '''const resting = stop !== null && stop.pending && restingAfterStop'''
+why = '''доки тренування з 🛑 відкрите, «ще рано» не діє в нагадуваннях'''
+test = '''npx vitest run test/pain-stop.test.ts --reporter=dot --testTimeout=60000 --hookTimeout=60000 -t В4'''

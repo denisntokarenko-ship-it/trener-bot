@@ -1,5 +1,5 @@
 // «Болить» (docs/spec/phase-8-pain.md): що мʼякше й наскільки легше. Чисті функції без I/O.
-import { PAIN_LIGHTER_PCT, PAIN_QUIET_MS, PAIN_REST_MS } from "../config";
+import { PAIN_LIGHTER_PCT, PAIN_QUIET_MS, PAIN_REST_MS, PAIN_TTL_MS } from "../config";
 import { analyzeSession, nextPrescription, type ProgressionExercise, type ProgressionSession, type ProgressionSlot } from "./progression";
 import { LIMITS, type Limit } from "./plan";
 import { ease } from "./return-break";
@@ -41,7 +41,7 @@ export interface PainMark {
 
 /** Що біль додає до сесії вправи в історії. */
 export interface PainHistory {
-  /** Перша спокійна сесія після болю: що їй призначили. */
+  /** Спокійна сесія на шляху до повної ваги після болю (після 🛑 таких дві): що їй призначили. */
   afterPain?: Level;
   /** Спокійної сесії ще не було: це перша з болем, тримаємо її вагу. */
   painOnly?: true;
@@ -52,6 +52,28 @@ export function unclosedPain(marks: readonly PainMark[], lastCalmAt: number | nu
   const open = marks.filter((m) => lastCalmAt === null || m.at > lastCalmAt);
   if (open.length === 0) return null;
   return open.some((m) => m.level === "sharp") ? "sharp" : "mild";
+}
+
+/**
+ * Скільки спокійних тренувань вправи лишається до повної ваги (правило 12): після 🛑 - два, після дискомфорту - одне; біль посеред
+ * повернення після 🛑 починає відлік знову. `before` - скільки лишалось перед кожним спокійним, `now` - після останнього.
+ */
+export function calmLeft(calmAt: readonly number[], marks: readonly PainMark[]): { before: number[]; now: number } {
+  let left = 0;
+  let prev = -Infinity;
+  const until = (at: number): void => {
+    const hurt = marks.filter((m) => m.at > prev && m.at < at);
+    if (hurt.length > 0) left = left > 0 || hurt.some((m) => m.level === "sharp") ? 2 : 1;
+    prev = at;
+  };
+  const before = calmAt.map((at) => {
+    until(at);
+    const n = left;
+    left = Math.max(0, left - 1);
+    return n;
+  });
+  until(Infinity);
+  return { before, now: left };
 }
 
 /** Позначка з усім, від чого залежить стриманість бота; `open` - незакрита (правило 1). */
@@ -87,7 +109,18 @@ export function painGuard(rows: readonly PainRow[], now: number): PainGuard {
 }
 
 /**
- * Історія без перевірних сесій (P8.2.16). Перевірна - перша спокійна після болю, де взято не менше за призначене й менше за те,
+ * 🛑, через яку замість картки бот радить лікаря (правило 11): за 60 днів, незакрита - хай яка зона - або на ту саму зону `zones`,
+ * якої стосується картка. Навантаження невідоме (вправи чи картки) - вважаємо, що зона та сама; `exerciseId` - вправа, яку картка
+ * міняє: її власна 🛑 теж рахується, навіть без навантаження в каталозі. Кілька - найсвіжіша; немає - null.
+ */
+export function blockingStop(rows: readonly PainRow[], zones: Stress, now: number, exerciseId?: number): PainRow | null {
+  const same = (r: PainRow): boolean => r.exerciseId === exerciseId || r.stress === null || zones === null || r.stress.some((s) => zones.includes(s));
+  const stops = rows.filter((r) => r.level === "sharp" && r.createdAt >= now - PAIN_TTL_MS && (r.open || same(r)));
+  return stops.sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
+}
+
+/**
+ * Історія без перевірних сесій (P8.2.16). Перевірна - спокійна після болю (`afterPain`), де взято не менше за призначене й менше за те,
  * що було б без болю: вона лише показала, що вже не болить, і до ваги повертаємось. Взято менше, як завжди або з провалом
  * повторів - звичайна сесія.
  */

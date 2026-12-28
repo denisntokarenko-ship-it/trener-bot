@@ -3,7 +3,7 @@
 import { InlineKeyboard } from "grammy";
 import { PAIN_TTL_MS } from "../config";
 import { parseLimits, type Exercise, type ProfileRow, type Repo } from "../db/repo";
-import { limitConflicts } from "../domain/pain";
+import { blockingStop, limitConflicts, type PainRow, type Stress } from "../domain/pain";
 import { PLAN_CB } from "./pain-view";
 import { NEW_PLAN_PICK_BTN, limitTodayText, limitWarningText, painSharpCardText } from "./texts";
 
@@ -35,7 +35,13 @@ export async function todayLimitLine(repo: Repo, profile: ProfileRow | null, tod
   }
 }
 
-/** Людина зупинялась за 60 днів (🛑, будь-яка зона: тривожні ознаки не привʼязані до вправи) - порада про лікаря; інакше null. */
+/** Порада про лікаря замість картки, що стосується зон `zones` і, коли це заміна, вправи `exerciseId` (`blockingStop`); картку можна показати - null. */
+export async function cardAdvice(repo: Repo, rows: readonly PainRow[], zones: Stress, now: number, exerciseId?: number): Promise<string | null> {
+  const stop = blockingStop(rows, zones, now, exerciseId);
+  return stop && painSharpCardText((await repo.getExercise(stop.exerciseId))?.nameUk ?? "");
+}
+
+/** Людина сама просить новий план, а за 60 днів зупинялась (🛑, будь-яка зона) - порада про лікаря перед ним; інакше null. */
 export async function stopAdvice(repo: Repo, userId: number, now: number): Promise<string | null> {
   const name = await repo.getLastStop(userId, now - PAIN_TTL_MS);
   return name === null ? null : painSharpCardText(name);

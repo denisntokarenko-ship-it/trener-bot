@@ -20,11 +20,13 @@ export const BREAK_MIN_DAYS = 10;
  */
 const RHYTHM_FACTOR = 1.5;
 const RHYTHM_GAPS = 5;
+/** Від 80 %: перерва 28-55 днів і повернення після 🛑 (`halfwayStep`). */
+const FROM_80 = [80, 90, 100] as const;
 /** Сходинки (відсотки) за довжиною перерви; 100 — рівень до неї. */
 const RETURN_STEPS: readonly { from: number; pct: readonly number[] }[] = [
   { from: 180, pct: [50, 60, 70, 80, 90, 100] },
   { from: 56, pct: [70, 80, 90, 100] },
-  { from: 28, pct: [80, 90, 100] },
+  { from: 28, pct: FROM_80 },
   { from: BREAK_MIN_DAYS, pct: [90, 100] },
 ];
 /** Кожні стільки тренувань після повернення сходинка минає й для вправи, яку ще не робили: тіло вже втягнулось. */
@@ -97,6 +99,30 @@ export function ease(top: Level, pct: number, ex: ProgressionExercise, slot: Pro
 /** Легше за рівень `b`: менша вага або та сама вага й менше повторів. */
 const below = (a: Level, b: Level): boolean => a.weightKg < b.weightKg || (a.weightKg === b.weightKg && a.targetReps < b.targetReps);
 
+/** Рівень `top` взято: за вагою, а де сходинки міряються повторами (`byReps`) — і за ними. */
+const reached = (a: Level, top: Level, byReps: boolean): boolean => (byReps ? !below(a, top) : a.weightKg >= top.weightKg);
+
+/** Наступний крок від фактично взятого: перша вища сходинка, але не більш як на `MAX_JUMP` рівня `top` (щонайменше один крок ваги). */
+function stepUp(now: Level, top: Level, ladder: readonly Level[], ex: ProgressionExercise, slot: ProgressionSlot): Level {
+  const step = ladder.find((l) => below(now, l)) ?? top;
+  if (step.weightKg <= now.weightKg) return step;
+  const jump = Math.max(ex.weightStepKg, top.weightKg * MAX_JUMP);
+  const capped = ex.weightStepKg === 0 ? step.weightKg : Math.floor((now.weightKg + jump) / ex.weightStepKg + 1e-9) * ex.weightStepKg;
+  return capped < step.weightKg ? { weightKg: capped, targetReps: slot.repMin } : step;
+}
+
+/**
+ * Повернення після 🛑 (phase-8-pain.md, правило 12): узято `taken` на полегшеній вазі, повна - `top`. Проміжна - та сама сходинка, що й
+ * після перерви; немає її (крок ваги завеликий) - ще раз узяте. null - `top` уже взято.
+ */
+export function halfwayStep(taken: Level, top: Level, ex: ProgressionExercise, slot: ProgressionSlot): Level | null {
+  const ladder = FROM_80.map((pct) => ease(top, pct, ex, slot));
+  const byReps = ladder[0]!.weightKg === top.weightKg;
+  if (reached(taken, top, byReps)) return null;
+  const step = stepUp(taken, top, ladder, ex, slot);
+  return reached(step, top, byReps) ? { weightKg: taken.weightKg, targetReps: byReps ? Math.max(slot.repMin, taken.targetReps) : slot.repMin } : step;
+}
+
 interface Outcome {
   p: ReturnPrescription;
   /** Рівень, до якого людина ще повертається; null — повернення немає або закінчено. */
@@ -125,7 +151,7 @@ function resolve(history: readonly DatedSession[], ex: ProgressionExercise, slot
   // Повернення закінчує сесія на рівні до перерви або справжня невдача: далі звичайна прогресія від неї.
   const byReps = ladder[0]!.weightKg === top.weightKg;
   const levels = after.map((s) => analyzeSession(s, slot)).filter((a) => a !== null);
-  const end = levels.findIndex((a) => a.failure || (byReps ? !below({ weightKg: a.weightKg, targetReps: a.maxReps }, top) : a.weightKg >= top.weightKg));
+  const end = levels.findIndex((a) => a.failure || reached({ weightKg: a.weightKg, targetReps: a.maxReps }, top, byReps));
   if (end >= 0) return usual([...before, ...after.slice(end)]);
   // Три сесії поспіль на нижчій вазі без росту — це новий рівень людини, не підштовхуємо.
   const [x, y, z] = levels.slice(-3);
@@ -142,12 +168,7 @@ function resolve(history: readonly DatedSession[], ex: ProgressionExercise, slot
   }
 
   const a = analyzeSession(past.at(-1)!, slot)!;
-  const now: Level = { weightKg: a.weightKg, targetReps: a.maxReps };
-  const step = ladder.find((l) => below(now, l)) ?? top;
-  if (step.weightKg <= now.weightKg) return give(step);
-  const jump = Math.max(ex.weightStepKg, top.weightKg * MAX_JUMP);
-  const capped = ex.weightStepKg === 0 ? step.weightKg : Math.floor((now.weightKg + jump) / ex.weightStepKg + 1e-9) * ex.weightStepKg;
-  return give(capped < step.weightKg ? { weightKg: capped, targetReps: slot.repMin } : step);
+  return give(stepUp({ weightKg: a.weightKg, targetReps: a.maxReps }, top, ladder, ex, slot));
 }
 
 export function prescribeWithReturn(

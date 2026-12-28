@@ -11,8 +11,9 @@ import {
 } from "../domain/novelty";
 import { painGuard, type PainGuard } from "../domain/pain";
 import { fitsProfile, type PlanProfile } from "../domain/plan";
+import { cardAdvice } from "./limit-warning";
 import {
-  BTN, CHALLENGE_SKIPPED, NOVELTY_BTN, NOVELTY_STALE, OFFER_BTN, OFFER_KEPT, OFFER_MSG, blockOfferText, challengeDoneText, challengeText, noveltyOfferText, noveltySavedText, offerAppliedText, offerText, setsChangeLine,
+  BTN, CHALLENGE_SKIPPED, NOVELTY_BTN, NOVELTY_STALE, OFFER_BTN, OFFER_KEPT, OFFER_MSG, blockOfferText, challengeDoneText, challengeText, noveltyOfferText, noveltySavedText, offerAppliedText, offerText, painSwapStoppedText, setsChangeLine,
 } from "./texts";
 
 const LEVEL_CB = /^z:l:(off|some|more)$/;
@@ -225,7 +226,7 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
 
   /**
    * `z:o:<id>:<a|b|n>`; повертає відповідь на натискання. `novelty` - картка новизни, а не болю: показану до 🛑 після неї вже не
-   * приймаємо (повернутись до легшого варіанта можна).
+   * приймаємо (повернутись до легшого варіанта можна). Картку про біль 🛑 спиняє за тим самим правилом, що й показ (`blockingStop`).
    */
   async function decide(ctx: Context, userId: number, id: number, choice: "a" | "b" | "n", novelty: boolean): Promise<string | undefined> {
     const offer = await repo.getNoveltyOffer(userId, id);
@@ -235,6 +236,16 @@ export function createNoveltyFlow(repo: Repo, now: () => number, enabled: boolea
       // Обмеження, рівень чи місце могли змінити після картки: звіряємо всю заміну за поточним профілем.
       const [context, profile] = await Promise.all([repo.getNoveltyContext(userId), repo.getProfile(userId)]);
       const { catalog } = context;
+      const from = offer.payload[choice][0]?.[1];
+      if (!novelty && from !== undefined) {
+        const advice = await cardAdvice(repo, context.pain, (await repo.getStress([from])).get(from) ?? null, now());
+        if (advice !== null) {
+          await repo.expireNoveltyOffer(userId, id, now());
+          await quietEdit(() => ctx.editMessageReplyMarkup());
+          await ctx.reply(painSwapStoppedText(advice));
+          return undefined;
+        }
+      }
       applied = swapNames(context, offer.payload[choice]);
       const plan = planProfile(profile);
       const held = novelty && offer.kind !== "easier" && painGuard(context.pain, now()).quiet;
