@@ -458,6 +458,6 @@ why = '''нагадування рахує добу за Києвом'''
 [[mutant]]
 id = "T9"
 file = "src/reminders.ts"
-old = '''const stopped = stop?.pending ?? false;'''
-new = '''const stopped = (stop?.pending ?? false) && c.now - stop!.lastAt! < 14 * 86_400_000;'''
+old = '''const stopped = stop !== null && (stop.pending || resting);'''
+new = '''const stopped = stop !== null && (stop.pending || resting) && c.now - stop!.lastAt! < 14 * 86_400_000;'''
 why = '''порада в нагадуванні живе лише 14 днів'''

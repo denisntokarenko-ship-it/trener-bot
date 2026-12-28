@@ -1,5 +1,5 @@
 # Рішення Дениса після рев'ю Фази 8 (завдання 8.2d; docs/spec/phase-8-pain.md, правила 11-12): А - картка обмеження, Б - картка заміни,
-# В - вага за два спокійні тренування, Г - недільний звіт.
+# В - вага за два спокійні тренування, Д - недільний звіт, К - мутанти рецензента.
 test = "npx vitest run test/pain-after-stop.test.ts --reporter=dot --testTimeout=60000 --hookTimeout=60000"
 timeout = 600
 
@@ -335,4 +335,34 @@ file = "src/reminders.ts"
 old = '''if (kind === "train" && resting) return'''
 new = '''if (resting) return'''
 why = '''у день 🛑 звіту немає зовсім'''
+test = '''npx vitest run test/pain-stop.test.ts --reporter=dot --testTimeout=60000 --hookTimeout=60000 -t В4'''
+
+[[mutant]]
+id = "D4"
+file = "src/reminders.ts"
+old = '''stop !== null && (stop.pending || resting)'''
+new = '''stop !== null && stop.pending'''
+why = '''🛑 без [🏁]: звіт кличе на /trening і питає ШІ'''
+test = '''npx vitest run test/pain-stop.test.ts --reporter=dot --testTimeout=60000 --hookTimeout=60000 -t В4'''
+
+[[mutant]]
+id = "K1"
+file = "src/domain/pain.ts"
+old = '''hurt.some((m) => m.level === "sharp") ? 2 : 1'''
+new = '''hurt.at(-1)!.level === "sharp" ? 2 : 1'''
+why = '''дискомфорт після 🛑 дає один крок'''
+
+[[mutant]]
+id = "K4"
+file = "src/db/repo.ts"
+old = '''WHERE pn.user_id = ${userId} AND pn.exercise_id = ${exerciseId} AND w6.status'''
+new = '''WHERE pn.user_id = ${userId} AND ${exerciseId} > 0 AND w6.status'''
+why = '''🛑 на одній вправі легшає всі'''
+
+[[mutant]]
+id = "K10"
+file = "src/reminders.ts"
+old = '''const resting = stop !== null && restingAfterStop'''
+new = '''const resting = stop !== null && stop.pending && restingAfterStop'''
+why = '''доки тренування з 🛑 відкрите, «ще рано» не діє в нагадуваннях'''
 test = '''npx vitest run test/pain-stop.test.ts --reporter=dot --testTimeout=60000 --hookTimeout=60000 -t В4'''
