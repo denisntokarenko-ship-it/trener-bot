@@ -190,6 +190,7 @@ describe("P8.2.1–P8.2.7 зупинитись", () => {
 
   it("P8.2.5 [🏁]: abandoned, підходи цілі, пропусків, оцінки й карток немає; далі той самий день; повтор - «застаріла»", async () => {
     await repo.setNovelty(OWNER, "more", T0);
+    await strong();
     await bot.start();
     await bot.press("✅");
     const before = await setRows();
@@ -512,7 +513,8 @@ describe("P8.2.4 Е2 приходить завжди", () => {
     await bot.say("/trening");
     expect(bot.view().text).toBe(E2);
     await bot.press("🏁");
-    expect(bot.view().text).toBe(E3_SHARP.replace(" Цей день повториться наступного разу.", ""));
+    // Найменша вага: легше нікуди, тож «щоб почати легше» не обіцяємо (R-8, Д4).
+    expect(bot.view().text).toBe(E3_SHARP.replace(" Цей день повториться наступного разу.", "").replace(", щоб почати легше", ""));
     bot.now += DAY; // тієї ж доби тренування не починається (R-8, В1)
     await bot.say("/trening");
     expect(bot.view().text).not.toContain("оцінка");
@@ -937,6 +939,7 @@ describe("P8.2.8–P8.2.14 легше", () => {
   });
 
   it("[🏁] з дискомфорту: позначка mild, Е3 окремо, тренування закрито", async () => {
+    await strong();
     await bot.start();
     await bot.press("✅");
     await hurts();
@@ -1791,7 +1794,8 @@ describe("картка програми (8.2b)", () => {
       await profile({ limits: "shoulder" });
       const prepare = env.DB.prepare.bind(env.DB);
       vi.spyOn(env.DB, "prepare").mockImplementation((q) => {
-        if (q.includes("JOIN user_profiles up")) throw new Error("D1");
+        // /prohrama читає програму з профілем, розминка - навантаження сьогоднішніх вправ.
+        if (q.includes("JOIN user_profiles up") || q.includes('"stress" from "exercises"')) throw new Error("D1");
         return prepare(q);
       });
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -1820,11 +1824,10 @@ describe("картка програми (8.2b)", () => {
       bot.tg.calls.length = 0;
       await bot.tap(yes);
       expect(await limits()).toBe("shoulder");
-      // Спершу попередження про чинну програму, нижче - план із кнопкою прийняти.
-      expect(sent()).toHaveLength(2);
-      expect(sent()[0]).toBe(WARN);
-      expect(sent()[1]).toContain("⚠️ Враховано: плечі");
-      expect(sent()[1]).toContain("Нічого не зміниться, поки не натиснеш «Прийняти».");
+      // Лише план із кнопкою прийняти: попередження з [🔄] поруч із ним зайве (R-8, Д1).
+      expect(sent()).toHaveLength(1);
+      expect(sent()[0]).toContain("⚠️ Враховано: плечі");
+      expect(sent()[0]).toContain("Нічого не зміниться, поки не натиснеш «Прийняти».");
       expect(bot.view().buttons.map((b) => b.text)[0]).toBe("✅ Прийняти");
       expect(await programIds()).toEqual(before);
       expect(bot.tg.calls.filter((c) => c.method === "editMessageReplyMarkup").length).toBeGreaterThan(0); // кнопки картки прибрано
@@ -1884,10 +1887,11 @@ describe("картка програми (8.2b)", () => {
       expect(rows()).toEqual([[{ text: "🔄 Підібрати новий план", callback_data: "e:plan" }]]);
       const pick = bot.dataOf("Підібрати");
       await bot.say("/trening");
-      expect(bot.view().text).toContain(`\n${WARN}\n<b>Кардіо`);
+      // На розминці - лише сьогоднішній день A, а в «Коротше» - лише те, що лишилось.
+      expect(bot.view().text).toContain("\n⚠️ У програмі є вправи, що навантажують плечі: «Жим лежачи», «Жим гантелей сидячи». Змінити: /prohrama\n<b>Кардіо");
       expect(labels().join()).not.toContain("Підібрати");
       await bot.press("Коротше");
-      expect(bot.view().text).toContain(`\n${WARN}\n`);
+      expect(bot.view().text).toContain("\n⚠️ У програмі є вправи, що навантажують плечі: «Жим лежачи». Змінити: /prohrama\n");
       bot.tg.calls.length = 0;
       await bot.tap(pick);
       expect(sent().at(-1)).toContain("⚠️ Враховано: плечі");

@@ -456,14 +456,14 @@ export const stoppedTodayText = (): string =>
 /** Спливне вікно, коли сам текст Telegram не приймає; ліміт - 200 символів, без тегів. */
 export const PAIN_ALERT = "🛑 Зупинись. Біль або тиск у грудях, важко дихати, перекосило обличчя, плутається мова: телефонуй 103. Інше сильне чи раптове: до лікаря сьогодні.";
 
-/** Е3. Після 🛑 (`sharp`) - без «3 днів»: Е2 вище каже «103» або «до лікаря сьогодні». `repeats` - день не дороблено. */
-export const painDoneText = (o: { sharp: boolean; repeats: boolean }): string =>
+/** Е3. Після 🛑 (`sharp`) - без «3 днів»: Е2 вище каже «103» або «до лікаря сьогодні». `repeats` - день не дороблено, `lighter` - наступного разу справді буде легше. */
+export const painDoneText = (o: { sharp: boolean; repeats: boolean; lighter: boolean }): string =>
   [
     `Тренування зупинено, підходи збережено.${o.repeats ? " Цей день повториться наступного разу." : ""}`,
     o.sharp
       ? "Щось із написаного вище про тебе - не чекай: 103 або лікар сьогодні. Повертайся, коли нічого не болить."
       : "Повертайся, коли нічого не болить. Болить довше 3 днів - покажись лікарю.",
-    `Памʼятатиму про це ${PAIN_KEEP_DAYS} днів, щоб почати легше.`,
+    `Памʼятатиму про це ${PAIN_KEEP_DAYS} днів${o.lighter ? ", щоб почати легше" : ""}.`,
   ].join("\n");
 
 /** Е4. */
@@ -511,6 +511,8 @@ export const PAIN_LIMIT_BTN = { yes: "Додати й показати план"
 /** Борг [Z]: у програмі лишились вправи, що навантажують обмеження. */
 export const limitWarningText = (c: { flags: readonly Limit[]; names: readonly string[] }): string =>
   clip(`⚠️ У програмі є вправи, що навантажують ${c.flags.map((x) => STRAINED[x]).join(", ")}: ${c.names.map((n) => esc(quoted(n))).join(", ")}.`);
+/** Те саме на розминці: лише сьогоднішні вправи, кнопки там немає - кажемо, де змінити. */
+export const limitTodayText = (c: { flags: readonly Limit[]; names: readonly string[] }): string => `${limitWarningText(c)} Змінити: /prohrama`;
 export const NEW_PLAN_PICK_BTN = "🔄 Підібрати новий план";
 
 const painStrainLine = (l: readonly Limit[]): string => `🩹 Теж навантажує ${l.map((x) => STRAINED[x]).join(", ")}. Неприємно - пропусти.`;

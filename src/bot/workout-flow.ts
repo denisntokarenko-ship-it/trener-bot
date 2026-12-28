@@ -9,7 +9,7 @@ import { MAX_WEIGHT_KG, parseCb, type Cb } from "./callbacks";
 import { sharedStress, stoppedToday } from "../domain/pain";
 import { chooseFresh, createNoveltyFlow } from "./novelty-flow";
 import { createPainCard, parseCardCb } from "./pain-card";
-import { limitKeyboard, limitLine } from "./limit-warning";
+import { limitKeyboard, limitLine, todayLimitLine } from "./limit-warning";
 import { createPainFlow, isStopped, mildPain, type FlowDay } from "./pain-flow";
 import type { Signal } from "./pain-send";
 import { position } from "./position";
@@ -518,8 +518,8 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         if (!(await repo.shortenWorkout(userId, workout.id, plan))) return fromDb(ANSWER.started);
         // Розминка лишається: вона — третина короткого тренування.
         const [profile, tz] = await Promise.all([repo.getProfile(userId), repo.getUserTz(userId)]);
-        const today = day.slots.filter((s) => plan.get(s.id)! > 0).map((s) => s.base.nameUk);
-        await edit(ctx, warmup(workout.id, day, { profile, tz: tz ?? "Europe/Kyiv" }, today, await repo.wasLastStopped(userId), await limitLine(repo, userId)));
+        const today = day.slots.filter((s) => plan.get(s.id)! > 0).map((s) => s.base);
+        await edit(ctx, warmup(workout.id, day, { profile, tz: tz ?? "Europe/Kyiv" }, today.map((e) => e.nameUk), await repo.wasLastStopped(userId), await todayLimitLine(repo, profile, today)));
         return undefined;
       }
       case "y": {
@@ -792,7 +792,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         return;
       }
       if (fresh && about) {
-        const w = warmup(workout.id, day, about, [], await repo.wasLastStopped(userId), await limitLine(repo, userId));
+        const w = warmup(workout.id, day, about, [], await repo.wasLastStopped(userId), await todayLimitLine(repo, about.profile, day.slots.map((s) => s.exercise)));
         await ctx.reply(w.text, { reply_markup: w.keyboard });
         return;
       }

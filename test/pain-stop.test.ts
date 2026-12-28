@@ -526,3 +526,71 @@ describe("В4: нагадування й недільний звіт після 
     expect(second.asked.join()).not.toMatch(/pain|sharp|бол[іи]|самопочут|зупин/i);
   });
 });
+
+describe("Д3, Д4", () => {
+  const warned = () => bot.view().text.split("\n").filter((l) => l.startsWith("⚠️"));
+
+  it("Д3 розминка: лише сьогоднішні вправи й де змінити; день без вправ на обмеження - рядка немає", async () => {
+    await repo.upsertProfile(OWNER, { limits: "knee", level: "mid", place: "gym" }, T0);
+    await bot.say("/trening");
+    expect(warned()).toEqual(["⚠️ У програмі є вправи, що навантажують коліна: «Присідання зі штангою». Змінити: /prohrama"]);
+    await run("UPDATE workouts SET status = 'done', effort = 3, finished_at = 1");
+    // У дні B коліна навантажує лише «Жим ногами» (слот 7): без нього рядка немає, хоч у дні A присідання лишились.
+    await run("UPDATE program_exercises SET exercise_id = 25 WHERE id = 7");
+    bot.now += DAY;
+    await bot.say("/trening");
+    expect(bot.view().text).toContain("🔥 <b>Розминка</b> · <i>Все тіло B</i>");
+    expect(warned()).toEqual([]);
+    await bot.say("/prohrama");
+    expect(warned()).toEqual(["⚠️ У програмі є вправи, що навантажують коліна: «Присідання зі штангою»."]);
+  });
+
+  const KEEP = "Памʼятатиму про це 60 днів.";
+  const EASIER = "Памʼятатиму про це 60 днів, щоб почати легше.";
+  const last = () => bot.view().text.split("\n").at(-1);
+
+  it.each([["🛑", "🏁"], ["🩹 Дискомфорт", "🏁"]])("Д4 Е3 після %s: «почати легше» - лише коли наступного разу справді легше", async (level, finish) => {
+    const end = async () => {
+      await bot.start();
+      for (const b of ["⋯ Ще", "🩹 Болить", level, finish]) await bot.press(b);
+      const promised = last();
+      bot.now += 2 * DAY;
+      await bot.start();
+      return { promised, eased: bot.view().text.includes("починаємо легше") };
+    };
+    expect(await end()).toEqual({ promised: KEEP, eased: false }); // найменша вага, найменше повторів
+    await bot.fresh();
+    await repo.setStartWeight(OWNER, 1, 50, 8, T0);
+    expect(await end()).toEqual({ promised: EASIER, eased: true });
+  });
+
+  it("Д4 боліла заміна, якої в програмі немає, - легшого не обіцяємо; збій розрахунку Е3 не забирає", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await repo.setStartWeight(OWNER, 1, 50, 8, T0);
+    await repo.setStartWeight(OWNER, 7, 50, 8, T0);
+    await bot.start();
+    await bot.press("🔁 Замінити");
+    await bot.press("Жим ногами");
+    await stop("🏁");
+    expect(last()).toBe(KEEP);
+    await bot.fresh();
+    await repo.setStartWeight(OWNER, 1, 50, 8, T0);
+    await bot.start();
+    await stop();
+    const prepare = env.DB.prepare.bind(env.DB);
+    vi.spyOn(env.DB, "prepare").mockImplementation((q) => {
+      if (q.includes("active_started_at")) throw new Error("D1");
+      return prepare(q);
+    });
+    await bot.tap(bot.dataOf("🏁"));
+    expect(bot.view().text.split("\n").slice(1)).toEqual(["Щось із написаного вище про тебе - не чекай: 103 або лікар сьогодні. Повертайся, коли нічого не болить.", KEEP]);
+  });
+
+  it("Д4 мʼякша теж заболіла: легше буде вправа програми - обіцяємо", async () => {
+    await repo.setStartWeight(OWNER, 1, 50, 8, T0);
+    await bot.start();
+    for (const b of ["⋯ Ще", "🩹 Болить", "🩹 Дискомфорт", "🔁", "⋯ Ще", "🩹 Болить", "🩹 Дискомфорт", "🏁"]) await bot.press(b);
+    expect(last()).toBe(EASIER);
+    expect(await all("SELECT level FROM pain_events")).toHaveLength(2);
+  });
+});
