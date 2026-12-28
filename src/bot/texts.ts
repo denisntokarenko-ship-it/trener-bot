@@ -373,7 +373,7 @@ export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse, c
   const bpm = pulse.byAge ? `пульс ${pulse.min}–${pulse.max} уд/хв` : `пульс ≈ ${pulse.min}–${pulse.max} уд/хв`;
   return [
     `🔥 <b>Розминка</b> · <i>${esc(dayName)}</i>`,
-    ...(stoppedLast ? ["🩹 Минулого разу зупинились через самопочуття. Не минуло - тренування почекає."] : []),
+    ...(stoppedLast ? ["🩹 Минулого разу зупинились через самопочуття. Не минуло - тренування почекає.", DOCTOR_FIRST] : []),
     ...(warning === null ? [] : [warning]),
     `<b>Кардіо, 5–7 хв:</b> ${cardio}. ${bpm}; дихання частішає, але можеш говорити реченнями.`,
     "<b>Суглоби, 2–3 хв:</b> кола плечима й тазом, 10 присідань без ваги, 10 ягідичних містків.",
@@ -453,6 +453,9 @@ export const painStopText = (): string =>
 export const stoppedTodayText = (): string =>
   ["🛑 <b>Сьогодні більше не тренуйся</b>, навіть якщо вже минуло.", "", CALL_103, "", DOCTOR_TODAY, "Запаморочення не минає або повертається - теж до лікаря."].join("\n");
 
+/** Що небезпечне й тоді, коли вже минуло (джерела - phase-8-pain.md, розділ 10); стоїть скрізь, де далі кличемо тренуватись. */
+const DOCTOR_FIRST = "Боліло чи тиснуло в грудях, щось німіло - спершу лікар, навіть якщо минуло. Паморочилось і повертається - теж.";
+
 /** Спливне вікно, коли сам текст Telegram не приймає; ліміт - 200 символів, без тегів. */
 export const PAIN_ALERT = "🛑 Зупинись. Біль або тиск у грудях, важко дихати, перекосило обличчя, плутається мова: телефонуй 103. Інше сильне чи раптове: до лікаря сьогодні.";
 
@@ -511,8 +514,8 @@ export const PAIN_LIMIT_BTN = { yes: "Додати й показати план"
 /** Борг [Z]: у програмі лишились вправи, що навантажують обмеження. */
 export const limitWarningText = (c: { flags: readonly Limit[]; names: readonly string[] }): string =>
   clip(`⚠️ У програмі є вправи, що навантажують ${c.flags.map((x) => STRAINED[x]).join(", ")}: ${c.names.map((n) => esc(quoted(n))).join(", ")}.`);
-/** Те саме на розминці: лише сьогоднішні вправи, кнопки там немає - кажемо, де змінити. */
-export const limitTodayText = (c: { flags: readonly Limit[]; names: readonly string[] }): string => `${limitWarningText(c)} Змінити: /prohrama`;
+/** Те саме на розминці: лише сьогоднішні вправи. Прийняти новий план посеред тренування не можна - кажемо, коли й де змінити. */
+export const limitTodayText = (c: { flags: readonly Limit[]; names: readonly string[] }): string => `${limitWarningText(c)} Змінити після тренування: /prohrama`;
 export const NEW_PLAN_PICK_BTN = "🔄 Підібрати новий план";
 
 const painStrainLine = (l: readonly Limit[]): string => `🩹 Теж навантажує ${l.map((x) => STRAINED[x]).join(", ")}. Неприємно - пропусти.`;
@@ -1065,9 +1068,9 @@ function trainLine(l: TrainReminderLine): string {
   return l.calibration ? `${esc(l.nameUk)} — калібрування, старт ≈ ${kg} × ${reps}` : `${esc(l.nameUk)} — ${kg} × ${reps}`;
 }
 
-/** Після 🛑, доки не було спокійного готового тренування: перший рядок нагадування й недільного звіту. */
-const STOP_PENDING = "🩹 Минулого разу зупинились через самопочуття. Не минуло - не тренуйся, покажись лікарю.";
-const ALL_CLEAR = "Усе минуло й нічого не болить -";
+/** Останнє тренування зупинено через 🛑: початок нагадування й недільного звіту. */
+const STOP_PENDING = `🩹 Минулого разу зупинились через самопочуття. Не минуло - не тренуйся, покажись лікарю.\n${DOCTOR_FIRST}`;
+const ALL_CLEAR = "Було інше, і все минуло -";
 
 /** Ранкове нагадування після 🛑: без ваг і вправ. */
 export const stoppedReminderText = (day: string): string => `${STOP_PENDING}\n${ALL_CLEAR} сьогодні за планом <b>${esc(day)}</b>: /trening`;
@@ -1109,7 +1112,7 @@ export interface WeeklyReportTextModel {
   comment?: string | null;
 }
 
-/** `stopped` - після 🛑 ще не було спокійного тренування: порада замість заклику. Окремо від моделі, бо її поля йдуть у запит до ШІ. */
+/** `stopped` - останнє тренування зупинено через 🛑: порада замість заклику. Окремо від моделі, бо її поля йдуть у запит до ШІ. */
 export function weeklyReportText(m: WeeklyReportTextModel, stopped = false): string {
   const lines = [`📊 <b>Тиждень ${weekRangeLabel(m.weekStart, m.weekEnd)}</b>`, ...(stopped ? [STOP_PENDING] : [])];
   const next = m.next && !stopped ? `${esc(m.next)} — /trening` : "";
