@@ -5,6 +5,7 @@ import { createDb } from "../src/db/client";
 import { createRepo } from "../src/db/repo";
 import { prescribeSlot } from "../src/bot/prescribe";
 import { runCron } from "../src/cron";
+import { createWorkoutFlow } from "../src/bot/workout-flow";
 import { painGuard, type PainRow } from "../src/domain/pain";
 import { seedStatements } from "../scripts/seed-core";
 import { DAY, MIN, T0, createFlowBot } from "./flow-kit";
@@ -592,5 +593,78 @@ describe("Д3, Д4", () => {
     for (const b of ["⋯ Ще", "🩹 Болить", "🩹 Дискомфорт", "🔁", "⋯ Ще", "🩹 Болить", "🩹 Дискомфорт", "🏁"]) await bot.press(b);
     expect(last()).toBe(EASIER);
     expect(await all("SELECT level FROM pain_events")).toHaveLength(2);
+  });
+});
+
+describe("мутанти рецензента й борг N3, N4", () => {
+  const lines = () => bot.view().text.split("\n");
+  /** Екран, який намалював би таймер відпочинку. */
+  const timer = async () => {
+    const w = (await repo.getActiveWorkout(OWNER))!;
+    const day = (await repo.getWorkoutDay(OWNER, w))!;
+    return (await createWorkoutFlow(repo, () => bot.now, undefined, true).exerciseScreen(OWNER, w, day, await repo.getWorkoutSets(OWNER, w.id), null))!.text;
+  };
+
+  it("S1 розігрів після [🪶] - від полегшеної ваги, що на екрані", async () => {
+    await repo.setStartWeight(OWNER, 1, 60, 8, T0);
+    await bot.start();
+    const ramp = () => lines().filter((l) => l.includes("Розігрів, без запису"));
+    expect(ramp()).toEqual(["<i>Розігрів, без запису: 30 кг × 8, 45 кг × 4</i>"]);
+    for (const b of ["⋯ Ще", "🩹 Болить", "🩹 Дискомфорт", "🪶"]) await bot.press(b);
+    expect(lines()[2]).toBe("Підхід 1/3 · ціль <b>45 кг × 6</b>");
+    expect(ramp()).toEqual(["<i>Розігрів, без запису: 20 кг × 8, 30 кг × 4</i>"]);
+  });
+
+  it("S2 [Коротше] лишає рядок про минулу 🛑", async () => {
+    await past({ hurt: 1 });
+    bot.now += DAY;
+    await bot.say("/trening");
+    await bot.press("Коротше");
+    expect(bot.view().text).toContain("⏱ Сьогодні коротко");
+    expect(lines()[1]).toBe("🩹 Минулого разу зупинились через самопочуття. Не минуло - тренування почекає.");
+  });
+
+  it("S4 нагадування таймера знає про дискомфорт: легша вага й «теж навантажує», як у /trening", async () => {
+    await repo.setStartWeight(OWNER, 2, 50, 8, T0);
+    await bot.start();
+    for (let i = 0; i < 5; i++) await bot.press("✅"); // присідання й два підходи жиму
+    for (const b of ["⋯ Ще", "🩹 Болить", "🩹 Дискомфорт", "🪶"]) await bot.press(b);
+    expect(lines()[2]).toBe("Підхід 3/3 · ціль <b>40 кг × 6</b>");
+    expect((await timer()).split("\n")[2]).toBe("Підхід 3/3 · ціль <b>40 кг × 6</b>");
+    for (let i = 0; i < 5; i++) await bot.press("✅"); // жим, тяга й перший підхід жиму сидячи
+    expect(lines()).toContain("🩹 Теж навантажує плечі. Неприємно - пропусти.");
+    expect(await timer()).toContain("🩹 Теж навантажує плечі. Неприємно - пропусти.");
+  });
+
+  it("S7 мʼякша заміна, яку щойно заборонило обмеження, не записується - і позначки немає", async () => {
+    await bot.say("/trening");
+    const w = (await workouts())[0]!.id;
+    const pain = { exerciseId: 1, level: "mild", setsDone: 0, lighterKg: null } as const;
+    const slot = async () => (await repo.getWorkoutDay(OWNER, (await repo.getActiveWorkout(OWNER))!))!.slots[0]!.exercise.id;
+    await repo.upsertProfile(OWNER, { limits: "knee" }, T0);
+    expect(await repo.recordPain(OWNER, w, pain, bot.now, { id: 1, to: 7 })).toBe(false);
+    expect([await slot(), await all("SELECT id FROM pain_events")]).toEqual([1, []]);
+    await repo.upsertProfile(OWNER, { limits: "" }, T0);
+    expect(await repo.recordPain(OWNER, w, pain, bot.now, { id: 1, to: 7 })).toBe(true);
+    expect(await slot()).toBe(7);
+  });
+
+  const sore = async (...events: [number, "mild" | "sharp"][]) => {
+    for (const [hurt, level] of events) {
+      await past({ hurt, level });
+      bot.now += DAY;
+    }
+    return train({ tap: true });
+  };
+
+  it("N3 🛑 були на кількох вправах - порада називає найсвіжішу", async () => {
+    const advice = (name: string) => [`🩹 «${name}»: тут уже зупинялись через самопочуття. Покажись лікарю, перш ніж продовжувати.`];
+    expect(await sore([1, "sharp"], [3, "sharp"], [2, "mild"], [4, "mild"])).toEqual(advice("Тяга верхнього блока"));
+    await bot.fresh();
+    expect(await sore([3, "sharp"], [1, "sharp"], [2, "mild"], [4, "mild"])).toEqual(advice("Присідання зі штангою"));
+  });
+
+  it("N4 🛑 разом із болем в іншій зоні - тиша: ні картки, ні поради", async () => {
+    expect(await sore([1, "sharp"], [2, "mild"])).toEqual([]);
   });
 });
