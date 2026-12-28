@@ -37,8 +37,8 @@ match = "повну вагу"
 [[mutant]]
 id = "B7"
 file = "src/domain/return-break.ts"
-old = '''return give(capped < step.weightKg ? { weightKg: capped, targetReps: slot.repMin } : step);'''
-new = '''return give(step);'''
+old = '''return capped < step.weightKg ? { weightKg: capped, targetReps: slot.repMin } : step;'''
+new = '''return step;'''
 why = "стрибок удвічі від взятого"
 match = "значно менше"
 
@@ -109,8 +109,8 @@ match = "екран"
 [[mutant]]
 id = "B4"
 file = "src/domain/return-break.ts"
-old = '''(a) => a.failure || ('''
-new = '''(a) => ('''
+old = '''a.failure || reached('''
+new = '''reached('''
 why = "невдача на легкій вазі не закінчує повернення"
 match = "не дотягнула"
 
@@ -165,8 +165,8 @@ match = "того ж дня"
 [[mutant]]
 id = "B21"
 file = "src/domain/return-break.ts"
-old = '''(byReps ? !below({ weightKg: a.weightKg, targetReps: a.maxReps }, top) : a.weightKg >= top.weightKg)'''
-new = '''!below({ weightKg: a.weightKg, targetReps: a.maxReps }, top)'''
+old = '''reached({ weightKg: a.weightKg, targetReps: a.maxReps }, top, byReps)'''
+new = '''reached({ weightKg: a.weightKg, targetReps: a.maxReps }, top, true)'''
 why = "повна вага з меншими повторами — стрибок повторів"
 match = "меншими повторами"
 

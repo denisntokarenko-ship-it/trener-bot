@@ -430,7 +430,7 @@ describe("(в) повна вага після 🛑 - за два спокійн�
     expect([q.weightKg, q.easedFrom?.weightKg, q.pain]).toEqual([50, 60, null]);
     // Жим ногами 15 кг із кроком 5: перерва лишила б 15 і зняла повтори, після 🛑 легше - ще раз 10, і пояснює це рядок про зупинку.
     await bot.fresh();
-    await before(7, [15, 8]);
+    await before(7, [15, 10]);
     await stopOn(7, { code: "B" });
     await calm(7);
     bot.now += 9 * DAY;

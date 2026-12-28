@@ -238,8 +238,8 @@ why = '''після 🛑 просимо коментар у ШІ'''
 [[mutant]]
 id = "D8"
 file = "src/reminders.ts"
-old = '''weeklyReportText(report!, stopped);'''
-new = '''weeklyReportText(report!);'''
+old = '''weeklyReportText(report!, stopped, resting);'''
+new = '''weeklyReportText(report!, false, resting);'''
 why = '''звіт після 🛑 каже «Нічого страшного» й кличе'''
 
 [[mutant]]
@@ -351,7 +351,8 @@ why = '''рівно через 12 годин ще не можна'''
 [[mutant]]
 id = "D2"
 file = "src/reminders.ts"
-old = '''if (kind === "train" && restingAfterStop(stop!.lastAt, c.now, user.tz)) return "skipped";'''
+old = '''  if (kind === "train" && resting) return "skipped";
+'''
 new = ''''''
 why = '''після нічної 🛑 нагадуємо зранку'''
 
@@ -450,8 +451,8 @@ why = '''розминка попереджає про звичну вправу,
 [[mutant]]
 id = "T8"
 file = "src/reminders.ts"
-old = '''restingAfterStop(stop!.lastAt, c.now, user.tz)'''
-new = '''restingAfterStop(stop!.lastAt, c.now, "Europe/Kyiv")'''
+old = '''restingAfterStop(stop.lastAt, c.now, user.tz)'''
+new = '''restingAfterStop(stop.lastAt, c.now, "Europe/Kyiv")'''
 why = '''нагадування рахує добу за Києвом'''
 
 [[mutant]]

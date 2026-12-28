@@ -109,8 +109,8 @@ why = '''у попередженні всі вправи програми'''
 [[mutant]]
 id = "R1"
 file = "src/bot/pain-card.ts"
-old = '''    const advice = await stopAdvice(repo, userId, now());'''
-new = '''    const advice = marks.some((x) => x.level === "sharp" && found.ids.includes(x.exerciseId)) ? await stopAdvice(repo, userId, now()) : null;'''
+old = '''cardAdvice(repo, marks, [flag], now())'''
+new = '''cardAdvice(repo, marks.filter((x) => found.ids.includes(x.exerciseId)), [flag], now())'''
 why = '''🛑 шукається лише серед двох названих вправ'''
 
 [[mutant]]

@@ -125,12 +125,10 @@ match = "усі сесії з болем"
 id = "M8"
 file = "src/db/repo.ts"
 test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.17"'''
-old = '''
-  const calm = all.filter((x) => !x.pain);
-  calm.forEach'''
-new = '''
-  const calm = [...all];
-  calm.forEach'''
+old = '''  const calm = all.filter((x) => !x.pain);
+  const { before }'''
+new = '''  const calm = [...all];
+  const { before }'''
 why = '''сесія з болем в історії'''
 match = "P8.2.17"
 
@@ -156,8 +154,8 @@ match = "P8.2.16"
 id = "M9c"
 file = "src/db/repo.ts"
 test = '''npx vitest run test/pain.test.ts --reporter=dot -t "P8.2.16"'''
-old = '''if (marks.some((m) => m.at > prev && m.at < x.session.startedAt)) x.session'''
-new = '''if (prev === -1) x.session'''
+old = '''if (before[i]! > 0) x.session'''
+new = '''if (false) x.session'''
 why = '''спокійну після болю не позначено'''
 match = "P8.2.16"
 
@@ -318,8 +316,8 @@ match = "P8.2.20 друга"
 id = "s1"
 file = "src/bot/pain-card.ts"
 test = '''npx vitest run test/pain.test.ts --reporter=dot -t "серед подій є"'''
-old = '''if (stopped(id)) return'''
-new = '''if (false) return'''
+old = '''      if (advice !== null) return {'''
+new = '''      if (false) return {'''
 why = '''після 🛑 картка каже «і поза залом» і пропонує заміну'''
 match = "серед подій є"
 
@@ -478,7 +476,9 @@ match = "ШІ: відповіді"
 id = "s4"
 file = "src/bot/pain-card.ts"
 test = '''npx vitest run test/pain.test.ts --reporter=dot -t "болять дві вправи"'''
-old = '''[...hurt.filter(stopped), ...hurt.filter((x) => !stopped(x))]'''
-new = '''hurt'''
+old = '''for (const id of own) {
+      const advice'''
+new = '''for (const id of own.slice(0, 1)) {
+      const advice'''
 why = '''заміна іншої вправи витісняє пораду про лікаря'''
 match = "болять дві вправи"
