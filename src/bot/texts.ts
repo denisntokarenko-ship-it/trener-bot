@@ -512,6 +512,8 @@ export const painCardText = (name: string, softer: { to: string; less: readonly 
 };
 /** Хоч раз зупинялись (🛑): без умови й без заміни - пораду Е2 не помʼякшуємо. */
 export const painSharpCardText = (name: string): string => `🩹 ${esc(quoted(name))}: тут уже зупинялись через самопочуття. Покажись лікарю, перш ніж продовжувати.`;
+/** [✅ Замінити] після 🛑: та сама порада й чому нічого не сталось. */
+export const painSwapStoppedText = (advice: string): string => `${advice}\nПрограму поки не міняю.`;
 export const PAIN_CARD_BTN = { yes: "✅ Замінити", no: "Лишити як є" } as const;
 
 /** Картка обмеження (розділ 3): біль у двох різних вправах зі спільним навантаженням. */

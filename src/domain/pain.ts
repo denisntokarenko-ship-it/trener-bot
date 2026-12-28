@@ -88,10 +88,11 @@ export function painGuard(rows: readonly PainRow[], now: number): PainGuard {
 
 /**
  * 🛑, через яку замість картки бот радить лікаря (правило 11): за 60 днів, незакрита - хай яка зона - або на ту саму зону `zones`,
- * якої стосується картка. Навантаження невідоме (вправи чи картки) - вважаємо, що зона та сама. Кілька - найсвіжіша; немає - null.
+ * якої стосується картка. Навантаження невідоме (вправи чи картки) - вважаємо, що зона та сама; `exerciseId` - вправа, яку картка
+ * міняє: її власна 🛑 теж рахується, навіть без навантаження в каталозі. Кілька - найсвіжіша; немає - null.
  */
-export function blockingStop(rows: readonly PainRow[], zones: Stress, now: number): PainRow | null {
-  const same = (r: PainRow): boolean => r.stress === null || zones === null || r.stress.some((s) => zones.includes(s));
+export function blockingStop(rows: readonly PainRow[], zones: Stress, now: number, exerciseId?: number): PainRow | null {
+  const same = (r: PainRow): boolean => r.exerciseId === exerciseId || r.stress === null || zones === null || r.stress.some((s) => zones.includes(s));
   const stops = rows.filter((r) => r.level === "sharp" && r.createdAt >= now - PAIN_TTL_MS && (r.open || same(r)));
   return stops.sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
 }

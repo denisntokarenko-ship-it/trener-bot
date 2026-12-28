@@ -8,7 +8,7 @@ import { PAIN_HOLD, isSofter, painGuard, repeatedlyHurt, restrictionFrom, type P
 import { planProfile } from "./novelty-flow";
 import { cardAdvice } from "./limit-warning";
 import { limitCardCb } from "./pain-view";
-import { PAIN_CARD_BTN, PAIN_LIMIT_BTN, painCardText, painLimitText, painSharpCardText } from "./texts";
+import { PAIN_CARD_BTN, PAIN_LIMIT_BTN, painCardText, painLimitText } from "./texts";
 
 const CARD_CB = /^e:c:(\d{1,10}):([yn])$/;
 
@@ -32,13 +32,17 @@ export function createPainCard(repo: Repo, now: () => number) {
     const [context, profile, program] = await Promise.all([repo.getNoveltyContext(userId), repo.getProfile(userId), repo.getActiveProgram(userId)]);
     if (!program) return null;
     const input = { program: context.program, catalog: context.catalog, profile: planProfile(profile), hurt: context.hurt };
-    const stopped = (id: number): boolean => marks.some((m) => m.exerciseId === id && m.level === "sharp");
-    // Картка одна: порада показатись лікарю йде раніше за заміну іншої вправи, хай там біль і свіжіший.
-    for (const id of [...hurt.filter(stopped), ...hurt.filter((x) => !stopped(x))]) {
-      const slots = context.program.flatMap((d) => d.slots.filter((s) => s.exerciseId === id));
-      const ex = context.catalog.get(id);
-      if (slots.length === 0 || !ex) continue;
-      if (stopped(id)) return { send: async (ctx) => void (await ctx.reply(painSharpCardText(ex.nameUk))) };
+    const slotsOf = (id: number) => context.program.flatMap((d) => d.slots.filter((s) => s.exerciseId === id));
+    const own = hurt.filter((id) => slotsOf(id).length > 0 && context.catalog.has(id));
+    const zones = await repo.getStress(own);
+    // Картка одна: якщо заміну хоч однієї з них спиняє 🛑, порада показатись лікарю йде раніше за заміну іншої, хай там біль і свіжіший.
+    for (const id of own) {
+      const advice = await cardAdvice(repo, marks, zones.get(id) ?? null, now(), id);
+      if (advice !== null) return { send: async (ctx) => void (await ctx.reply(advice)) };
+    }
+    for (const id of own) {
+      const slots = slotsOf(id);
+      const ex = context.catalog.get(id)!;
       // Заміна йде в усі слоти з цією вправою: кандидат має годитися кожному.
       const [first, ...rest] = slots.map((s) => candidates(s, [ex.pool], input, new Set()));
       const list = first!.filter((c) => rest.every((other) => other.some((x) => x.id === c.id)));

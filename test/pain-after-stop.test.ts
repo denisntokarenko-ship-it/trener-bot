@@ -11,6 +11,7 @@ import { OWNER, env, outgoingProblems } from "./helpers";
 type Level = "mild" | "sharp";
 const repo = createRepo(createDb(env.DB));
 const bot = createFlowBot({ noveltyEnabled: true });
+const all = async <T = Record<string, unknown>>(q: string, ...b: unknown[]): Promise<T[]> => (await env.DB.prepare(q).bind(...b).all<T>()).results;
 const run = (q: string, ...b: unknown[]) => env.DB.prepare(q).bind(...b).run();
 const sent = () => bot.tg.calls.filter((c) => c.method === "sendMessage").map((c) => String(c.payload.text));
 const buttons = () => bot.view().buttons.map((b) => b.text);
@@ -150,5 +151,102 @@ describe("(а) картка обмеження після 🛑", () => {
     await bot.tap(yes);
     expect(await limits()).toBe(saved);
     expect(cards(sent())).toEqual(names.map(advice));
+  });
+});
+
+describe("(б) картка заміни після 🛑", () => {
+  const SWAP = "🩹 «Присідання зі штангою»: неприємно вже не вперше за 60 днів. Замінити в програмі на «Гоблет-присідання»? Вона менше навантажує спину.\nБолить і поза залом - покажись лікарю.";
+  const cards = (texts: string[]) => texts.filter((t) => t.startsWith("🩹"));
+  const slot = async (id: number) => (await all<{ e: number }>("SELECT exercise_id AS e FROM program_exercises WHERE id = ?", id))[0]!.e;
+  const offers = async () => (await all<{ s: string }>("SELECT status AS s FROM novelty_offers")).map((r) => r.s);
+  /** Присідання [коліна, спина] болять удруге; оцінка кнопкою. */
+  const again = (o: SessionOpts = {}) => session({ hurt: [[1, "mild"]], tap: true, ...o });
+
+  it.each([
+    ["закрита 🛑 на плечі - картка заміни", 9, true, undefined, [SWAP]],
+    ["незакрита 🛑 на плечі - порада", 9, false, undefined, [advice("Жим від грудей у тренажері")]],
+    ["закрита 🛑 на коліна (жим ногами) - порада, а не інша вправа на коліна", 7, true, undefined, [advice("Жим ногами")]],
+    ["закрита 🛑, навантаження вправи з нею невідоме - порада", 9, true, 9, [advice("Жим від грудей у тренажері")]],
+    ["закрита 🛑, навантаження самих присідань невідоме - порада", 9, true, 1, [advice("Жим від грудей у тренажері")]],
+  ] as [string, number, boolean, number | undefined, string[]][])("показ: %s", async (_name, stopped, closed, unknown, expected) => {
+    await history();
+    await session({ hurt: [[1, "mild"]] });
+    await stopOn(stopped, { code: "B" });
+    if (closed) await session({ code: "B" });
+    if (unknown) await run("UPDATE exercises SET stress = NULL WHERE id = ?", unknown);
+    expect(cards(await again())).toEqual(expected);
+    expect(await offers()).toEqual(expected[0] === SWAP ? ["pending"] : []);
+    expect(await slot(1)).toBe(1);
+  });
+
+  it("🛑 на самій вправі закрито, навантаження в каталозі порожнє - однаково порада", async () => {
+    await run("UPDATE exercises SET stress = '' WHERE id = 3");
+    await history();
+    await stopOn(3);
+    await session();
+    expect(cards(await session({ hurt: [[3, "mild"]], tap: true }))).toEqual([advice("Тяга верхнього блока")]);
+  });
+
+  it("болять удруге дві вправи, заміну однієї 🛑 спиняє, іншої - ні: порада йде першою, хай та й старіша", async () => {
+    await history();
+    await stopOn(2); // жим лежачи [плечі]; далі його роблять спокійно
+    await session({ hurt: [[1, "mild"]] });
+    await session({ hurt: [[2, "mild"]], stop: true, days: 1 });
+    expect(cards(await again())).toEqual([advice("Жим лежачи")]);
+    // Контроль: без болю в жимі та сама закрита 🛑 на плечі присідань не спиняє.
+    await bot.fresh();
+    await history();
+    await stopOn(2);
+    await session({ hurt: [[1, "mild"]] });
+    expect(cards(await again())).toEqual([SWAP]);
+  });
+
+  it.each([
+    ["незакрита на плечі - порада", 2, false, false, ["Жим лежачи"]],
+    ["закрита на плечі - заміна йде", 2, false, true, []],
+    ["закрита на коліна - порада", 7, false, true, ["Жим ногами"]],
+    ["тренування з 🛑 ще відкрите - порада", 2, true, false, ["Жим лежачи"]],
+  ] as [string, number, boolean, boolean, string[]][])("🛑 після показу картки, далі [✅ Замінити]: %s", async (_name, exercise, open, calm, names) => {
+    await history();
+    await session({ hurt: [[1, "mild"]] });
+    await again();
+    const yes = bot.dataOf("✅ Замінити");
+    const code = exercise === 7 ? "B" : "A";
+    await stopOn(exercise, { code, open });
+    if (calm) await session({ code });
+    bot.tg.calls.length = 0;
+    await bot.tap(yes);
+    const stopped = names.length > 0;
+    expect(sent()).toEqual(names.map((n) => `${advice(n)}\nПрограму поки не міняю.`));
+    expect(await slot(1)).toBe(stopped ? 1 : 11);
+    expect(await offers()).toEqual([stopped ? "expired" : "a"]);
+    if (!stopped) return;
+    expect(bot.tg.calls.filter((c) => c.method === "editMessageReplyMarkup")).toHaveLength(1);
+    // Удруге - вже неактуально, без другої поради.
+    await bot.tap(yes);
+    expect([bot.answer(), sent().length, await slot(1)]).toEqual(["Ця пропозиція вже неактуальна", 1, 1]);
+  });
+
+  it("навантаження присідань стало невідомим - [✅ Замінити] після закритої 🛑 на плечі дає пораду", async () => {
+    await history();
+    await session({ hurt: [[1, "mild"]] });
+    await again();
+    const yes = bot.dataOf("✅ Замінити");
+    await stopOn(2);
+    await session();
+    await run("UPDATE exercises SET stress = NULL WHERE id = 1");
+    await bot.tap(yes);
+    expect(await slot(1)).toBe(1);
+  });
+
+  it("[Лишити як є] після 🛑 - звичайна відповідь, без поради", async () => {
+    await history();
+    await session({ hurt: [[1, "mild"]] });
+    await again();
+    const no = bot.dataOf("Лишити як є");
+    await stopOn(2);
+    bot.tg.calls.length = 0;
+    await bot.tap(no);
+    expect([sent(), bot.view().text, await offers()]).toEqual([[], "👌 Лишаємо як є.", ["keep"]]);
   });
 });

@@ -35,9 +35,9 @@ export async function todayLimitLine(repo: Repo, profile: ProfileRow | null, tod
   }
 }
 
-/** Порада про лікаря замість картки, що стосується зон `zones` (`blockingStop`); картку можна показати - null. */
-export async function cardAdvice(repo: Repo, rows: readonly PainRow[], zones: Stress, now: number): Promise<string | null> {
-  const stop = blockingStop(rows, zones, now);
+/** Порада про лікаря замість картки, що стосується зон `zones` і, коли це заміна, вправи `exerciseId` (`blockingStop`); картку можна показати - null. */
+export async function cardAdvice(repo: Repo, rows: readonly PainRow[], zones: Stress, now: number, exerciseId?: number): Promise<string | null> {
+  const stop = blockingStop(rows, zones, now, exerciseId);
   return stop && painSharpCardText((await repo.getExercise(stop.exerciseId))?.nameUk ?? "");
 }
 
