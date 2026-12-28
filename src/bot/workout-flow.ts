@@ -6,10 +6,10 @@ import { NOVELTY_ENABLED, STALE_AFTER_MS } from "../config";
 import { noveltyLevel, referenceExercises, shortPlan } from "../domain/novelty";
 import { nextDayCode } from "../domain/progression";
 import { MAX_WEIGHT_KG, parseCb, type Cb } from "./callbacks";
-import { sharedStress } from "../domain/pain";
+import { restingAfterStop, sharedStress } from "../domain/pain";
 import { chooseFresh, createNoveltyFlow } from "./novelty-flow";
 import { createPainCard, parseCardCb } from "./pain-card";
-import { limitKeyboard, limitLine } from "./limit-warning";
+import { limitKeyboard, limitLine, todayLimitLine } from "./limit-warning";
 import { createPainFlow, isStopped, mildPain, type FlowDay } from "./pain-flow";
 import type { Signal } from "./pain-send";
 import { position } from "./position";
@@ -19,7 +19,7 @@ import { addDays, localDate } from "../domain/time";
 import { ageFromBirthYear, heavyGroup, rampSets, warmupPulse } from "../domain/warmup";
 import { unitsOf } from "../domain/units";
 import { PROGRESS_BACK_CB, PROGRESS_RECENT_CB, fullProgressText, programText, progressKeyboard, progressText, recentKeyboard, weightModel } from "./progress-view";
-import { NOVELTY_STALE, PROGRESS_EMPTY, WEIGHT_STALE, lateRatingText, recordReps, recordWeight, weightEcho, withRestHint } from "./texts";
+import { NOVELTY_STALE, PROGRESS_EMPTY, WEIGHT_STALE, lateRatingText, recordReps, recordWeight, stoppedRecentlyText, weightEcho, withRestHint } from "./texts";
 import { restDueAt, restHhmm, slotOrder, type RestTimerPort, type ScreenView } from "../domain/rest";
 import {
   ANSWER,
@@ -429,7 +429,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         const done = await repo.getWorkout(userId, workout.id);
         if (done?.status === "done") {
           // Пізня оцінка: підходи за прогресом міняємо, карток не шлемо — людина прийшла тренуватись, а не вирішувати.
-          const after = rated ? await novelty.afterRating(userId, done, sets, true, day.pain.length > 0) : null;
+          const after = rated ? await novelty.afterRating(userId, done, sets, { late: true, hurt: day.pain.length > 0, guard: await painCard.guard(userId) }) : null;
           await edit(ctx, { text: await summary(userId, done, day, sets, after?.notes) });
           return rated ? undefined : ANSWER.ratedAlready;
         }
@@ -518,8 +518,8 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         if (!(await repo.shortenWorkout(userId, workout.id, plan))) return fromDb(ANSWER.started);
         // Розминка лишається: вона — третина короткого тренування.
         const [profile, tz] = await Promise.all([repo.getProfile(userId), repo.getUserTz(userId)]);
-        const today = day.slots.filter((s) => plan.get(s.id)! > 0).map((s) => s.base.nameUk);
-        await edit(ctx, warmup(workout.id, day, { profile, tz: tz ?? "Europe/Kyiv" }, today, await repo.wasLastStopped(userId), await limitLine(repo, userId)));
+        const today = day.slots.filter((s) => plan.get(s.id)! > 0).map((s) => s.base);
+        await edit(ctx, warmup(workout.id, day, { profile, tz: tz ?? "Europe/Kyiv" }, today.map((e) => e.nameUk), await repo.wasLastStopped(userId), await todayLimitLine(repo, profile, today)));
         return undefined;
       }
       case "y": {
@@ -551,19 +551,17 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         await cancelRest(userId);
         if (!(await repo.finishWorkout(userId, workout.id, cb.q, now()))) return ANSWER.ratedAlready;
         const done = (await repo.getWorkout(userId, workout.id)) ?? workout;
-        // Картка одна: є що сказати про біль - карток новизни цього разу немає.
-        const card = await painCard.after(userId, done);
-        const after = await novelty.afterRating(userId, done, sets, false, day.pain.length > 0);
+        // Картка одна: є що сказати про біль - новизна цього разу мовчить (`guard.quiet`), і підходу не додає теж.
+        const { card, guard } = await painCard.after(userId, done);
+        const after = await novelty.afterRating(userId, done, sets, { late: false, hurt: day.pain.length > 0, guard });
         try {
           await edit(ctx, { text: await summary(userId, done, day, sets, after.notes) });
         } catch (e) {
           await after.cancel();
           throw e;
         }
-        if (card) {
-          await after.cancel();
-          await card.send(ctx);
-        } else await after.sendCard(ctx);
+        await card?.send(ctx);
+        await after.sendCard(ctx);
         return undefined;
       }
     }
@@ -749,6 +747,12 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
       // Профіль і пояс потрібні розминці нового тренування; рівень новизни читається тим самим запитом.
       let about: { profile: Awaited<ReturnType<Repo["getProfile"]>>; tz: string } | null = null;
       if (!workout) {
+        // 🛑 сьогодні чи менш як 12 годин тому: нового тренування не починаємо (Е2 каже те саме).
+        const stop = await repo.getStopState(userId);
+        if (restingAfterStop(stop.lastAt, now(), stop.tz ?? "Europe/Kyiv")) {
+          await ctx.reply(stoppedRecentlyText());
+          return;
+        }
         // Останнє пройдено до кінця, та оцінку забуто: спершу вона, інакше тренування випало б зі звіту.
         const unrated = await repo.getUnratedWorkout(userId);
         const unratedDay = unrated ? await repo.getWorkoutDay(userId, unrated) : null;
@@ -767,7 +771,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         // Конфлікт workouts_one_active повертає наявне тренування — продовження.
         const [profile, saved] = await Promise.all([repo.getProfile(userId), repo.getNovelty(userId)]);
         about = { profile, tz: saved.tz ?? "Europe/Kyiv" };
-        const picks = next ? await chooseFresh(repo, userId, noveltyLevel(saved.novelty, noveltyEnabled), next.id, profile) : [];
+        const picks = next ? await chooseFresh(repo, userId, noveltyLevel(saved.novelty, noveltyEnabled), next.id, profile, now()) : [];
         const started = next ? await repo.startWorkout(userId, next.id, now(), picks) : null;
         if (!started) {
           await ctx.reply(NO_PROGRAM);
@@ -788,7 +792,7 @@ export function createWorkoutFlow(repo: Repo, now: () => number, rest?: RestTime
         return;
       }
       if (fresh && about) {
-        const w = warmup(workout.id, day, about, [], await repo.wasLastStopped(userId), await limitLine(repo, userId));
+        const w = warmup(workout.id, day, about, [], await repo.wasLastStopped(userId), await todayLimitLine(repo, about.profile, day.slots.map((s) => s.exercise)));
         await ctx.reply(w.text, { reply_markup: w.keyboard });
         return;
       }

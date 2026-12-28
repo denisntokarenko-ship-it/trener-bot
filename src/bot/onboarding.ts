@@ -235,7 +235,7 @@ export function createOnboardingFlow(repo: Repo, now: () => number) {
     const added = await repo.addLimit(userId, cb.flag, now());
     await dropKeyboard(ctx);
     if (!added) return MSG.stale;
-    await warnLimits(ctx, userId);
+    // Без попередження з [🔄]: новий план - одразу тут.
     await showPlan(ctx, userId);
     return;
   }

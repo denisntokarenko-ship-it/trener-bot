@@ -3,12 +3,13 @@
 import { generateWeeklyComment } from "./ai/weekly-comment";
 import { prescribeSlot } from "./bot/prescribe";
 import { trendKeyboard } from "./bot/trend-flow";
-import { WEIGH_REMINDER, dayLabel, recordReps, recordWeight, trainReminderText, trendText, weeklyReportText, type TrainReminderLine, type WeeklyReportTextModel } from "./bot/texts";
+import { WEIGH_REMINDER, dayLabel, recordReps, recordWeight, stoppedReminderText, trainReminderText, trendText, weeklyReportText, type TrainReminderLine, type WeeklyReportTextModel } from "./bot/texts";
 import { NOVELTY_ENABLED, REPORT_LOCAL_MINUTES, TELEGRAM_SEND_TIMEOUT_MS, TREND_MIN_DAYS, WEEKLY_COMMENT_TIMEOUT_MS } from "./config";
 import type { ActiveProgram, ProgramDay, Repo } from "./db/repo";
 import type { ReminderKind } from "./db/schema";
 import { nextDayCode } from "./domain/progression";
 import { formatPace, trendProposal, type Goal, type TrendProposal } from "./domain/nutrition";
+import { restingAfterStop } from "./domain/pain";
 import { dueReminders, parseTrainingDays } from "./domain/reminders";
 import { addDays, localDate, localDayStartUtc, localTimeUtc } from "./domain/time";
 import { unitsOf } from "./domain/units";
@@ -126,10 +127,11 @@ async function nextProgramDay(repo: Repo, userId: number, program: ActiveProgram
   return repo.getProgramDay(userId, nextDayCode(await repo.getLastDoneWorkout(userId), program.days));
 }
 
-/** Текст нагадування про тренування; null — немає чого показати (програма зникла між перевіркою й побудовою). */
-async function buildTrain(repo: Repo, userId: number, program: ActiveProgram | null, now: number, noveltyEnabled: boolean): Promise<string | null> {
+/** Текст нагадування про тренування; null — немає чого показати (програма зникла між перевіркою й побудовою). `stopped` - після 🛑: порада, без ваг і вправ. */
+async function buildTrain(repo: Repo, userId: number, program: ActiveProgram | null, now: number, noveltyEnabled: boolean, stopped: boolean): Promise<string | null> {
   const day = await nextProgramDay(repo, userId, program);
   if (!day) return null;
+  if (stopped) return stoppedReminderText(dayLabel(day));
   const lines: TrainReminderLine[] = await Promise.all(
     day.slots.map(async (slot) => {
       const p = await prescribeSlot(repo, userId, slot.exercise, slot, now, noveltyEnabled);
@@ -209,12 +211,18 @@ async function processPair(c: PairCtx, user: UserRow, kind: ReminderKind, date: 
   }
   const program = kind === "weigh" || kind === "trend" ? null : await c.repo.getActiveProgram(user.id);
   if (kind !== "trend" && !(await wanted(c.repo, user, kind, date, program))) return "skipped";
+  // Після 🛑 (phase-8-pain.md, правила 8 і 10): доки /trening відмовляє, не кличемо зовсім, далі - порада замість заклику. Збій читання - виняток до
+  // заявки: наступний тік спробує знову, а звичайного заклику не буде.
+  const stop = kind === "train" || kind === "report" ? await c.repo.getStopState(user.id) : null;
+  if (kind === "train" && restingAfterStop(stop!.lastAt, c.now, user.tz)) return "skipped";
+  const stopped = stop?.pending ?? false;
   // Недільний звіт: дані й коментар ШІ — ДО заявки, після `wanted` (спека 4.3): виклик не подовжує вікно «заявлено, ще не надіслано».
   // Коментар ніколи не кидає й не блокує звіт: будь-яка відмова → звіт без коментаря. Коли заявку перехопив інший тік, виклик марний (≈ $0,003) — прийнято.
   let report: WeeklyReportTextModel | null = null;
   if (kind === "report") {
     report = await reportModel(c.repo, user, date, program);
-    const comment = await generateWeeklyComment({ repo: c.repo, apiKey: c.apiKey, anthropicFetch: c.anthropicFetch, timeoutMs: c.commentTimeoutMs, now: c.now }, user.id, date, report, weeklyReportText(report));
+    // Після 🛑 коментаря не просимо: про біль ШІ не знає, тож міг би кликати в зал.
+    const comment = stopped ? null : await generateWeeklyComment({ repo: c.repo, apiKey: c.apiKey, anthropicFetch: c.anthropicFetch, timeoutMs: c.commentTimeoutMs, now: c.now }, user.id, date, report, weeklyReportText(report));
     report = { ...report, comment };
   }
   // 1. Заявка: 0 рядків — інший тік уже взяв.
@@ -225,10 +233,10 @@ async function processPair(c: PairCtx, user: UserRow, kind: ReminderKind, date: 
       kind === "weigh"
         ? WEIGH_REMINDER
         : kind === "train"
-          ? await buildTrain(c.repo, user.id, program, c.now, c.noveltyEnabled)
+          ? await buildTrain(c.repo, user.id, program, c.now, c.noveltyEnabled, stopped)
           : kind === "trend"
             ? trendText({ from: formatKg(trend!.proposal.avg1Dg), to: formatKg(trend!.proposal.avg0Dg), pace: formatPace(trend!.proposal.paceCenti), delta: trend!.proposal.delta, oldKcal: trend!.oldKcal, newKcal: trend!.proposal.newKcal, carbsDeltaG: trend!.proposal.carbsDeltaG })
-            : weeklyReportText(report!);
+            : weeklyReportText(report!, stopped);
   } catch (e) {
     await c.repo.releaseReminder(user.id, kind, date); // до відправки — недоставка визначена
     throw e;

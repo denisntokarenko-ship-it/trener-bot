@@ -9,7 +9,7 @@ import type { Limit, Plan, PlanCatalogItem } from "../domain/plan";
 import type { Novelty, NoveltyExercise, Pool, ProgramDayRef, ProgramSlot, SlotSession, WorkoutRecord } from "../domain/novelty";
 import { LIMITS } from "../domain/plan";
 import { FIRST_NAME_MAX } from "../constants";
-import { dropVerifying, limitConflicts, unclosedPain, type PainEvent, type PainHistory, type PainLevel, type PainMark, type Stress } from "../domain/pain";
+import { dropVerifying, limitConflicts, unclosedPain, type PainEvent, type PainHistory, type PainLevel, type PainMark, type PainRow, type Stress } from "../domain/pain";
 import type { ProgressSetRow } from "../domain/records";
 import { unitsOf } from "../domain/units";
 import { parseReminderTime, parseTrainingDays } from "../domain/reminders";
@@ -238,6 +238,8 @@ export interface NoveltyContext {
   history: WorkoutRecord[];
   /** Вправи з позначкою «болить» за останні 60 днів. */
   hurt: Set<number>;
+  /** Самі позначки: чи незакриті, наскільки свіжі, що навантажують. */
+  pain: PainRow[];
 }
 
 export type OfferKind = "block" | "harder" | "easier" | "swap";
@@ -575,7 +577,27 @@ interface NoveltyExerciseRow {
   unilateral: number;
   pool: Pool | null;
 }
-type ContextResults = [D1Result<SlotRow>, D1Result<NoveltyExerciseRow>, D1Result<SeenRow>, D1Result<{ exercise_id: number }>];
+interface PainMarkRow {
+  exercise_id: number;
+  workout_id: number;
+  level: PainLevel;
+  created_at: number;
+  at: number;
+  stress: string | null;
+  unclosed: number;
+}
+/** Позначки «болить» людини `?1`. Незакрита - те саме правило, що `unclosedPain`: далі немає сесії вправи без болю з хоч одним зробленим підходом. */
+const PAIN_ROWS = `SELECT pn.exercise_id, pn.workout_id, pn.level, pn.created_at, w.started_at AS at, e.stress,
+    NOT EXISTS (SELECT 1 FROM workouts c JOIN workout_sets s ON s.workout_id = c.id
+      WHERE c.user_id = pn.user_id AND c.status IN ('done', 'abandoned') AND c.started_at > w.started_at AND s.exercise_id = pn.exercise_id AND s.skipped = 0
+        AND NOT EXISTS (SELECT 1 FROM pain_events p WHERE p.workout_id = c.id AND p.exercise_id = pn.exercise_id)) AS unclosed
+  FROM pain_events pn JOIN workouts w ON w.id = pn.workout_id JOIN exercises e ON e.id = pn.exercise_id
+  WHERE pn.user_id = ?1`;
+const toStress = (raw: string | null): Stress => (raw === null ? null : LIMITS.filter((l) => raw.split(",").includes(l)));
+const toPain = (r: PainMarkRow): PainRow => ({
+  exerciseId: r.exercise_id, workoutId: r.workout_id, level: r.level, createdAt: r.created_at, at: r.at, open: r.unclosed === 1, stress: toStress(r.stress),
+});
+type ContextResults = [D1Result<SlotRow>, D1Result<NoveltyExerciseRow>, D1Result<SeenRow>, D1Result<PainMarkRow>];
 
 function contextStatements(d1: D1Database, userId: number): D1PreparedStatement[] {
   return [
@@ -597,11 +619,11 @@ function contextStatements(d1: D1Database, userId: number): D1PreparedStatement[
       )
       .bind(userId, NOVELTY_LOOKBACK),
     // Позначки живуть 60 днів: такі вправи новизна сама не пропонує.
-    d1.prepare("SELECT DISTINCT exercise_id FROM pain_events WHERE user_id = ?").bind(userId),
+    d1.prepare(PAIN_ROWS).bind(userId),
   ];
 }
 
-function readContext([slots, items, seen, hurt]: ContextResults): NoveltyContext {
+function readContext([slots, items, seen, marks]: ContextResults): NoveltyContext {
   const program: ProgramDayRef[] = [];
   for (const r of slots.results) {
     const slot = { id: r.id, position: r.position, exerciseId: r.exercise_id, sets: r.sets, repMin: r.rep_min, repMax: r.rep_max };
@@ -622,7 +644,8 @@ function readContext([slots, items, seen, hurt]: ContextResults): NoveltyContext
     last.record.slots.push({ slotId: r.slot_id, fresh: r.fresh, rows: [{ exerciseId: r.exercise_id, skipped: r.skipped === 1 }] });
   }
   const dayNames = new Map(slots.results.map((r) => [r.day_id, r.day_title?.trim() ? r.day_title : `День ${r.day_code}`]));
-  return { program, dayNames, catalog, history: history.map((h) => h.record), hurt: new Set(hurt.results.map((r) => r.exercise_id)) };
+  const pain = marks.results.map(toPain);
+  return { program, dayNames, catalog, history: history.map((h) => h.record), hurt: new Set(pain.map((r) => r.exerciseId)), pain };
 }
 
 interface StateSetRow {
@@ -1474,26 +1497,45 @@ export function createRepo(db: Db) {
     },
 
     /** Позначки «болить» у закінчених тренуваннях і початок попереднього готового перед `before` (картка програми). */
-    async getPainCardInput(userId: number, before: number): Promise<{ marks: { exerciseId: number; workoutId: number; at: number; level: PainLevel }[]; since: number }> {
+    async getPainCardInput(userId: number, before: number): Promise<{ marks: PainRow[]; since: number }> {
       const [marks, prev] = await Promise.all([
-        db.all<{ exerciseId: number; workoutId: number; at: number; level: PainLevel }>(sql`
-          SELECT pn.exercise_id AS exerciseId, pn.workout_id AS workoutId, w.started_at AS at, pn.level FROM pain_events pn JOIN workouts w ON w.id = pn.workout_id
-          WHERE pn.user_id = ${userId} AND w.status IN ('done', 'abandoned')`),
+        this.getPainRows(userId),
         db.all<{ at: number | null }>(sql`SELECT MAX(started_at) AS at FROM workouts WHERE user_id = ${userId} AND status = 'done' AND started_at < ${before}`),
       ]);
       return { marks, since: prev[0]?.at ?? 0 };
     },
 
-    /** Останнє закінчене тренування, де щось зробили чи заболіло, зупинено через 🛑 (розминка наступного). */
+    /** Позначки «болить» у закінчених тренуваннях. */
+    async getPainRows(userId: number): Promise<PainRow[]> {
+      const { results } = await db.$client.prepare(`${PAIN_ROWS} AND w.status IN ('done', 'abandoned')`).bind(userId).all<PainMarkRow>();
+      return results.map(toPain);
+    },
+
+    /** Те саме `pending` для розминки. */
     async wasLastStopped(userId: number): Promise<boolean> {
-      const rows = await db.all<{ stopped: number }>(sql`
-        SELECT EXISTS (SELECT 1 FROM pain_events pn WHERE pn.workout_id = w.id AND pn.level = 'sharp') AS stopped
-        FROM workouts w
-        WHERE w.user_id = ${userId} AND w.status IN ('done', 'abandoned')
-          AND (EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = w.id AND s.skipped = 0)
-            OR EXISTS (SELECT 1 FROM pain_events p WHERE p.workout_id = w.id))
-        ORDER BY w.started_at DESC, w.id DESC LIMIT 1`);
-      return rows[0]?.stopped === 1;
+      return (await this.getStopState(userId)).pending;
+    },
+
+    /**
+     * Чи зупинялась людина (🛑): `lastAt` - коли натиснуто востаннє (немає - null), `pending` - «минулого разу зупинились»: останнє
+     * закінчене тренування, де щось зробили чи заболіло, зупинено через 🛑. Одне правило для розминки, нагадування й звіту.
+     */
+    async getStopState(userId: number): Promise<{ tz: string | null; lastAt: number | null; pending: boolean }> {
+      const row = await db.$client
+        .prepare(
+          `SELECT u.tz,
+                  (SELECT MAX(pn.created_at) FROM pain_events pn WHERE pn.user_id = u.id AND pn.level = 'sharp') AS last_at,
+                  (SELECT EXISTS (SELECT 1 FROM pain_events pn WHERE pn.workout_id = w.id AND pn.level = 'sharp')
+                   FROM workouts w
+                   WHERE w.user_id = u.id AND w.status IN ('done', 'abandoned')
+                     AND (EXISTS (SELECT 1 FROM workout_sets s WHERE s.workout_id = w.id AND s.skipped = 0)
+                       OR EXISTS (SELECT 1 FROM pain_events p WHERE p.workout_id = w.id))
+                   ORDER BY w.started_at DESC, w.id DESC LIMIT 1) AS pending
+           FROM users u WHERE u.id = ?`,
+        )
+        .bind(userId)
+        .first<{ tz: string; last_at: number | null; pending: number | null }>();
+      return { tz: usableTz(row?.tz), lastAt: row?.last_at ?? null, pending: row?.pending === 1 };
     },
 
     /** Вправи з позначкою «болить» (позначки живуть 60 днів). */
@@ -1573,7 +1615,7 @@ export function createRepo(db: Db) {
     async getStress(ids: readonly number[]): Promise<Map<number, Stress>> {
       if (ids.length === 0) return new Map();
       const rows = await db.select({ id: exercises.id, stress: exercises.stress }).from(exercises).where(inArray(exercises.id, [...ids])).all();
-      return new Map(rows.map((r) => [r.id, r.stress === null ? null : LIMITS.filter((l) => r.stress!.split(",").includes(l))]));
+      return new Map(rows.map((r) => [r.id, toStress(r.stress)]));
     },
 
     /** Слоти, скорочені в попередньому тренуванні того самого дня (лише такому, де людина справді тренувалась). */

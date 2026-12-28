@@ -7,7 +7,7 @@ import type { Cb } from "./callbacks";
 import { deliver, limited, within, type Signal } from "./pain-send";
 import { painAsk, painMild, painStop, painWhich, isPainStopCb, parsePainCb, type PainCb } from "./pain-view";
 import { position } from "./position";
-import { willStartLighter } from "./prescribe";
+import { prescribeSlot, willStartLighter } from "./prescribe";
 import { PAIN_DEDUP_MS, PAIN_WAIT_MS } from "../config";
 import { ANSWER, PAIN_ANSWER, painDoneText, withPainNote } from "./texts";
 import type { ScreenModel } from "./workout-view";
@@ -196,6 +196,16 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
     return pool.filter((x) => isSofter(stress.get(x.id) ?? null, stress.get(v.exercise.id) ?? null)).slice(0, MAX_SOFTER);
   }
 
+  /**
+   * Чи почнемо легше хоч одну вправу програми, що сьогодні боліла (тренування вже закрите, тож рахуємо те саме, що покаже екран).
+   * Свіжої чи заміни в програмі немає - наступного разу їх не буде. Збій лише прибирає обіцянку: Е3 важливіший.
+   */
+  async function nextLighter(userId: number, day: FlowDay, hurt: readonly number[]): Promise<boolean> {
+    const slots = day.slots.filter((s) => hurt.includes(s.base.id));
+    const next = await step("lighter", () => Promise.all(slots.map((s) => prescribeSlot(repo, userId, s.base, s, now()))));
+    return next?.some((p) => p.pain?.lighter) ?? false;
+  }
+
   /** Усе, крім [🩹 Болить] і 🛑. */
   async function dispatch(ctx: Context): Promise<string | undefined> {
     const userId = ctx.from!.id;
@@ -216,7 +226,8 @@ export function createPainFlow(repo: Repo, now: () => number, kit: PainKit) {
       const stopped = await repo.stopWorkout(userId, w.id, now());
       await kit.dropKeyboard(ctx);
       if (!stopped) return ANSWER.stale;
-      await ctx.reply(painDoneText({ sharp: cb.a === "z", repeats: position(day, sets) !== null }));
+      const hurt = [...day.pain, ...(e ? [e] : [])].map((p) => p.exerciseId);
+      await ctx.reply(painDoneText({ sharp: cb.a === "z", repeats: position(day, sets) !== null, lighter: await nextLighter(userId, day, hurt) }));
       return undefined;
     };
 

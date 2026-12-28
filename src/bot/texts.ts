@@ -373,7 +373,7 @@ export function warmupText(dayName: string, home: boolean, pulse: WarmupPulse, c
   const bpm = pulse.byAge ? `пульс ${pulse.min}–${pulse.max} уд/хв` : `пульс ≈ ${pulse.min}–${pulse.max} уд/хв`;
   return [
     `🔥 <b>Розминка</b> · <i>${esc(dayName)}</i>`,
-    ...(stoppedLast ? ["🩹 Минулого разу зупинились через самопочуття. Не минуло - тренування почекає."] : []),
+    ...(stoppedLast ? ["🩹 Минулого разу зупинились через самопочуття. Не минуло - тренування почекає.", DOCTOR_FIRST] : []),
     ...(warning === null ? [] : [warning]),
     `<b>Кардіо, 5–7 хв:</b> ${cardio}. ${bpm}; дихання частішає, але можеш говорити реченнями.`,
     "<b>Суглоби, 2–3 хв:</b> кола плечима й тазом, 10 присідань без ваги, 10 ягідичних містків.",
@@ -434,28 +434,47 @@ export const painAskText = (): string =>
     "Вагаєшся - обирай 🛑. Біль або тиск у грудях: телефонуй 103.",
   ].join("\n");
 
+const CALL_103 =
+  "<b>Телефонуй 103</b> і не сідай за кермо, якщо болить або тисне в грудях, важко дихати, перекосило обличчя, плутається мова, ослабла чи оніміла одна сторона тіла або обидві ноги.";
+const DOCTOR_TODAY = "Сильний біль, оніміння, рука чи нога не рухається: до лікаря сьогодні.";
+
 /** Е2. Йде до будь-якого звернення до бази, тож не залежить ні від чого. */
 export const painStopText = (): string =>
   [
     "🛑 <b>На сьогодні досить.</b> Сядь або ляж, не вставай різко.",
     "",
-    "<b>Телефонуй 103</b> і не сідай за кермо, якщо болить або тисне в грудях, важко дихати, перекосило обличчя, плутається мова, ослабла чи оніміла одна сторона тіла або обидві ноги.",
+    CALL_103,
     "",
-    "Сильний біль, оніміння, рука чи нога не рухається: до лікаря сьогодні.",
+    DOCTOR_TODAY,
     "Запаморочення минуло - сьогодні більше не тренуйся; не минає або повертається - до лікаря.",
   ].join("\n");
+
+/** /trening невдовзі після 🛑 (і вже після півночі): замість тренування - коротко те саме, що в Е2. */
+export const stoppedRecentlyText = (): string =>
+  [
+    "🛑 <b>Поки не тренуйся</b>, навіть якщо вже минуло: після зупинки пройшло замало часу.",
+    "",
+    CALL_103,
+    "",
+    DOCTOR_TODAY,
+    "Запаморочення не минає або повертається - теж до лікаря.",
+    "Повертайся, коли нічого не болить.",
+  ].join("\n");
+
+/** Що небезпечне й тоді, коли вже минуло (джерела - phase-8-pain.md, розділ 10); стоїть скрізь, де далі кличемо тренуватись. */
+const DOCTOR_FIRST = "Боліло чи тиснуло в грудях, важко дихалось, німіло, слабла рука чи нога, плуталась мова, перекосило обличчя - спершу лікар, навіть якщо минуло. Паморочилось і повертається - теж.";
 
 /** Спливне вікно, коли сам текст Telegram не приймає; ліміт - 200 символів, без тегів. */
 export const PAIN_ALERT = "🛑 Зупинись. Біль або тиск у грудях, важко дихати, перекосило обличчя, плутається мова: телефонуй 103. Інше сильне чи раптове: до лікаря сьогодні.";
 
-/** Е3. Після 🛑 (`sharp`) - без «3 днів»: Е2 вище каже «103» або «до лікаря сьогодні». `repeats` - день не дороблено. */
-export const painDoneText = (o: { sharp: boolean; repeats: boolean }): string =>
+/** Е3. Після 🛑 (`sharp`) - без «3 днів»: Е2 вище каже «103» або «до лікаря сьогодні». `repeats` - день не дороблено, `lighter` - наступного разу справді буде легше. */
+export const painDoneText = (o: { sharp: boolean; repeats: boolean; lighter: boolean }): string =>
   [
     `Тренування зупинено, підходи збережено.${o.repeats ? " Цей день повториться наступного разу." : ""}`,
     o.sharp
       ? "Щось із написаного вище про тебе - не чекай: 103 або лікар сьогодні. Повертайся, коли нічого не болить."
       : "Повертайся, коли нічого не болить. Болить довше 3 днів - покажись лікарю.",
-    `Памʼятатиму про це ${PAIN_KEEP_DAYS} днів, щоб почати легше.`,
+    `Памʼятатиму про це ${PAIN_KEEP_DAYS} днів${o.lighter ? ", щоб почати легше" : ""}.`,
   ].join("\n");
 
 /** Е4. */
@@ -503,6 +522,8 @@ export const PAIN_LIMIT_BTN = { yes: "Додати й показати план"
 /** Борг [Z]: у програмі лишились вправи, що навантажують обмеження. */
 export const limitWarningText = (c: { flags: readonly Limit[]; names: readonly string[] }): string =>
   clip(`⚠️ У програмі є вправи, що навантажують ${c.flags.map((x) => STRAINED[x]).join(", ")}: ${c.names.map((n) => esc(quoted(n))).join(", ")}.`);
+/** Те саме на розминці: лише сьогоднішні вправи. Прийняти новий план посеред тренування не можна - кажемо, коли й де змінити. */
+export const limitTodayText = (c: { flags: readonly Limit[]; names: readonly string[] }): string => `${limitWarningText(c)} Змінити після тренування: /prohrama`;
 export const NEW_PLAN_PICK_BTN = "🔄 Підібрати новий план";
 
 const painStrainLine = (l: readonly Limit[]): string => `🩹 Теж навантажує ${l.map((x) => STRAINED[x]).join(", ")}. Неприємно - пропусти.`;
@@ -1055,6 +1076,13 @@ function trainLine(l: TrainReminderLine): string {
   return l.calibration ? `${esc(l.nameUk)} — калібрування, старт ≈ ${kg} × ${reps}` : `${esc(l.nameUk)} — ${kg} × ${reps}`;
 }
 
+/** Останнє тренування зупинено через 🛑: початок нагадування й недільного звіту. */
+const STOP_PENDING = `🩹 Минулого разу зупинились через самопочуття. Не минуло - не тренуйся, покажись лікарю.\n${DOCTOR_FIRST}`;
+const ALL_CLEAR = "Було інше, і все минуло -";
+
+/** Ранкове нагадування після 🛑: без ваг і вправ. */
+export const stoppedReminderText = (day: string): string => `${STOP_PENDING}\n${ALL_CLEAR} сьогодні за планом <b>${esc(day)}</b>: /trening`;
+
 /** Нагадування про тренування. Не влізло в 4096 — список різався з кінця (N6), «Почати» лишається. */
 export function trainReminderText(m: { dayLabel: string; lines: readonly TrainReminderLine[] }): string {
   const head = `🏋️ <b>Сьогодні тренування — ${esc(m.dayLabel)}</b>`;
@@ -1092,10 +1120,12 @@ export interface WeeklyReportTextModel {
   comment?: string | null;
 }
 
-export function weeklyReportText(m: WeeklyReportTextModel): string {
-  const lines = [`📊 <b>Тиждень ${weekRangeLabel(m.weekStart, m.weekEnd)}</b>`];
-  const next = m.next ? `${esc(m.next)} — /trening` : "";
-  if (m.workouts === 0) {
+/** `stopped` - останнє тренування зупинено через 🛑: порада замість заклику. Окремо від моделі, бо її поля йдуть у запит до ШІ. */
+export function weeklyReportText(m: WeeklyReportTextModel, stopped = false): string {
+  const lines = [`📊 <b>Тиждень ${weekRangeLabel(m.weekStart, m.weekEnd)}</b>`, ...(stopped ? [STOP_PENDING] : [])];
+  const next = m.next && !stopped ? `${esc(m.next)} — /trening` : "";
+  if (m.workouts === 0 && stopped) lines.push("Готових тренувань цього тижня не було.");
+  else if (m.workouts === 0) {
     lines.push(`Цього тижня тренувань не було. Нічого страшного${next ? ` — далі: ${next}` : "."}`);
   } else {
     lines.push(`Тренувань: <b>${m.planned > 0 ? `${m.workouts} з ${m.planned}` : m.workouts}</b> · Підходів: <b>${m.sets}</b> · Обсяг: <b>${fmtInt(m.volumeKg)} кг</b>`);
@@ -1107,6 +1137,7 @@ export function weeklyReportText(m: WeeklyReportTextModel): string {
   }
   if (m.comment) lines.push(`💬 ${esc(m.comment)}`);
   if (m.workouts > 0 && next) lines.push(`Далі: ${next}`);
+  if (stopped && m.next) lines.push(`${ALL_CLEAR} далі: ${esc(m.next)}.`);
   return clip(lines.join("\n"));
 }
 
